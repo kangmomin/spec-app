@@ -1,9 +1,164 @@
-import type { ReactNode } from "react";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { EditorContent, useEditor, type Editor } from "@tiptap/react";
+import { useEffect, useId, useRef, useState } from "react";
+import { PropertiesPanel } from "@/features/properties/PropertiesPanel";
+import { useDocRename } from "@/features/shell/CurrentDocContext";
+import { getProject, toAppError, type AppError, type DocFile, type DocMeta } from "@/lib/ipc";
+import { editorExtensions, parseMarkdown, serializeMarkdown, toFileBody } from "@/lib/markdown";
+import { queryKeys } from "@/lib/queryKeys";
+import { EditorToolbar } from "./EditorToolbar";
+import { SaveConflictDialog } from "./SaveConflictDialog";
+import { useAutosave, type AutosaveView, type DocContent } from "./useAutosave";
+import { useDoc } from "./useDoc";
+import "./editor.css";
 
 export type DocEditorProps = {
   /** 문서 위치 기준 경로. 부모는 key를 projectPath + path로 준다 */
   path: string;
 };
 
-// Phase 5.1 스텁. 구현은 U6가 한다.
-export const DocEditor: (props: DocEditorProps) => ReactNode = () => null;
+const EDITOR_PROPS = {
+  attributes: { "aria-label": "문서 본문", role: "textbox", "aria-multiline": "true" },
+};
+
+function causeText(error: AppError): string {
+  if (error.code === "NOT_FOUND") return "문서가 삭제되었습니다";
+  if (error.code === "CONFLICT") return "다른 프로그램이 이 문서를 바꾸었습니다";
+  return error.message;
+}
+
+function bodyOf(editor: Editor): string {
+  return toFileBody(serializeMarkdown(editor.getJSON()));
+}
+
+export function DocEditor({ path }: DocEditorProps) {
+  const project = useQuery({ queryKey: queryKeys.project, queryFn: getProject });
+  const doc = useDoc(path);
+
+  if (doc.isError) {
+    return (
+      <p role="alert" className="px-6 py-4 text-sm text-destructive">
+        문서를 읽지 못했습니다. {causeText(toAppError(doc.error))}
+      </p>
+    );
+  }
+  if (doc.isPending || project.isPending) {
+    return <p className="px-6 py-4 text-sm text-muted-foreground">문서를 읽는 중입니다</p>;
+  }
+  const file = doc.data;
+  if (file.meta === null || file.metaError !== null) return <RawDocView file={file} />;
+  return <EditorBody path={path} file={file} meta={file.meta} />;
+}
+
+// EC-17: 앱은 이 파일을 수정하지 않는다. 편집기와 저장 제어를 만들지 않는다.
+function RawDocView({ file }: { file: DocFile }) {
+  const noticeId = useId();
+
+  return (
+    <div className="grid gap-3 px-6 py-4">
+      <div id={noticeId} className="grid gap-1 rounded-lg border border-destructive/30 bg-destructive/5 p-3 text-sm">
+        <p className="font-medium">속성을 읽을 수 없는 파일입니다. 읽기 전용입니다</p>
+        {file.metaError && <p className="text-muted-foreground">원인: {file.metaError}</p>}
+      </div>
+      <pre
+        role="textbox"
+        aria-label="문서 본문"
+        aria-readonly="true"
+        aria-multiline="true"
+        aria-describedby={noticeId}
+        tabIndex={0}
+        className="rounded-lg bg-muted p-4 font-mono text-sm whitespace-pre-wrap break-words outline-none focus-visible:ring-3 focus-visible:ring-ring/50"
+      >
+        {file.body}
+      </pre>
+    </div>
+  );
+}
+
+type EditorBodyProps = { path: string; file: DocFile; meta: DocMeta };
+
+function EditorBody({ path, file, meta: openedMeta }: EditorBodyProps) {
+  const queryClient = useQueryClient();
+  const { renaming } = useDocRename();
+  // Why: 문서마다 1번만 초기화한다. 저장 뒤 캐시가 바뀌어도 편집기 내용을 다시 넣지 않는다.
+  const [content] = useState(() => parseMarkdown(file.body));
+  const [meta, setMeta] = useState(openedMeta);
+  const [panelVersion, setPanelVersion] = useState(0);
+
+  const editor = useEditor({
+    extensions: editorExtensions,
+    content,
+    editorProps: EDITOR_PROPS,
+    onUpdate: ({ editor: changed }) => {
+      latest.current = { meta: latest.current.meta, body: bodyOf(changed) };
+      autosave.edit(latest.current);
+    },
+  });
+
+  const [opened] = useState(() => ({ meta: openedMeta, body: bodyOf(editor), hash: file.hash }));
+  const latest = useRef<DocContent>(opened);
+  const autosave = useAutosave({ path, opened });
+
+  useEffect(() => {
+    // Why: 이름 변경 중의 입력은 옮기기 전 경로에 저장된다. 읽기 전용 전환은 변경이 아니므로 update를 보내지 않는다.
+    editor.setEditable(!renaming, false);
+  }, [editor, renaming]);
+
+  function changeMeta(next: DocMeta) {
+    setMeta(next);
+    latest.current = { meta: next, body: latest.current.body };
+    autosave.edit(latest.current);
+  }
+
+  function takeFile() {
+    void autosave.takeFile((next) => {
+      queryClient.setQueryData(queryKeys.doc(path), next);
+      // Why: 속성을 읽을 수 없게 바뀐 파일은 DocEditor가 읽기 전용 화면으로 바꾼다.
+      if (next.meta === null || next.metaError !== null) return null;
+      editor.commands.setContent(parseMarkdown(next.body), { emitUpdate: false });
+      const reloaded = { meta: next.meta, body: bodyOf(editor) };
+      latest.current = reloaded;
+      setMeta(next.meta);
+      setPanelVersion((v) => v + 1);
+      return reloaded;
+    });
+  }
+
+  return (
+    <div className="flex flex-col">
+      <SaveStatus view={autosave.view} renaming={renaming} />
+      <fieldset disabled={renaming} className="m-0 min-w-0 border-0 p-0">
+        <PropertiesPanel key={panelVersion} meta={meta} onChange={changeMeta} />
+      </fieldset>
+      <EditorToolbar editor={editor} disabled={renaming} />
+      <EditorContent editor={editor} className="doc-editor" />
+      <SaveConflictDialog
+        open={autosave.view.conflictOpen}
+        busy={autosave.view.resolving}
+        onKeepApp={() => void autosave.keepApp(latest.current)}
+        onUseFile={takeFile}
+        onDefer={autosave.deferConflict}
+      />
+    </div>
+  );
+}
+
+function SaveStatus({ view, renaming }: { view: AutosaveView; renaming: boolean }) {
+  const failure = view.saving ? null : view.error;
+  const saved = view.saved && !view.dirty && !view.saving && !failure;
+
+  return (
+    <div className="flex min-h-8 flex-wrap items-center justify-end gap-x-3 px-6 pt-2 text-sm">
+      {renaming && <span className="text-muted-foreground">이름을 바꾸는 중입니다. 끝날 때까지 읽기 전용입니다</span>}
+      {view.saving && <span className="text-muted-foreground">저장 중</span>}
+      <span aria-live="polite" className="text-muted-foreground">
+        {saved ? "저장됨" : ""}
+      </span>
+      {failure && (
+        <p role="alert" className="text-destructive">
+          저장하지 못했습니다. {causeText(failure)}
+        </p>
+      )}
+    </div>
+  );
+}
