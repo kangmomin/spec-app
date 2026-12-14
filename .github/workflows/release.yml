@@ -57,7 +57,8 @@ jobs:
       - name: Build connect program
         run: cargo build -p spec-app-connect --release --manifest-path src-tauri/Cargo.toml
 
-      - name: Build and publish release
+      # Why: 초안으로 만든다. 초안은 releases/latest에 잡히지 않으므로, 연결 프로그램까지 올리기 전에는 자동 업데이트가 이 버전을 받지 않는다.
+      - name: Build and upload draft release
         uses: tauri-apps/tauri-action@v1
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -66,7 +67,7 @@ jobs:
         with:
           tagName: ${{ github.ref_name }}
           releaseName: spec-app ${{ github.ref_name }}
-          releaseDraft: false
+          releaseDraft: true
           prerelease: false
           uploadUpdaterJson: true
           updaterJsonPreferNsis: true
@@ -78,4 +79,15 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           TAG_NAME: ${{ github.ref_name }}
-        run: gh release upload "$TAG_NAME" src-tauri/target/release/spec-app-connect.exe --clobber --repo "$GITHUB_REPOSITORY"
+        working-directory: src-tauri/target/release
+        run: |
+          sha256sum spec-app-connect.exe > spec-app-connect.exe.sha256
+          gh release upload "$TAG_NAME" spec-app-connect.exe spec-app-connect.exe.sha256 --clobber --repo "$GITHUB_REPOSITORY"
+
+      # Why: 모든 파일을 올린 뒤에만 공개한다. 앞 단계가 실패하면 초안으로 남아 사용자에게 배포되지 않는다.
+      - name: Publish release
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG_NAME: ${{ github.ref_name }}
+        run: gh release edit "$TAG_NAME" --draft=false --repo "$GITHUB_REPOSITORY"
