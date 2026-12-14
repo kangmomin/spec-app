@@ -1,9 +1,9 @@
 mod commands;
+pub mod mcp;
 
 use commands::{AppPaths, ProjectState};
 use spec_core::author::{CONFIG_DIR_ENV, choose_config_dir};
 use tauri::Manager;
-use tauri::async_runtime::Mutex;
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
@@ -19,7 +19,7 @@ pub fn run() {
         }))
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_updater::Builder::new().build())
-        .manage(ProjectState(Mutex::new(None)))
+        .manage(ProjectState::default())
         .setup(|app| {
             let config_dir = choose_config_dir(std::env::var_os(CONFIG_DIR_ENV), app.path().app_config_dir().ok())
                 .ok_or("앱 설정 폴더를 찾을 수 없습니다")?;

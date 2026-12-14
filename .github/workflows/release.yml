@@ -51,7 +51,7 @@ jobs:
         run: npx vitest run
 
       - name: Rust tests
-        run: cargo test -p spec_core --manifest-path src-tauri/Cargo.toml
+        run: cargo test --workspace --manifest-path src-tauri/Cargo.toml
 
       - name: Build and publish release
         uses: tauri-apps/tauri-action@v1
