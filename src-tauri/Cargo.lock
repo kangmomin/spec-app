@@ -4729,6 +4729,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "spec-app-connect"
+version = "0.1.0"
+dependencies = [
+ "iroh",
+ "serde_json",
+ "spec_remote_proto",
+ "tokio",
+]
+
+[[package]]
 name = "spec_core"
 version = "0.1.0"
 dependencies = [

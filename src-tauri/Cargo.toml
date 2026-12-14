@@ -1,5 +1,5 @@
 [workspace]
-members = [".", "core", "remote-proto"]
+members = [".", "core", "remote-proto", "connect"]
 resolver = "3"
 
 [package]
