@@ -84,7 +84,8 @@ function McpForm({ status, warningId }: { status: McpStatus; warningId: string }
   const error = outcome?.error ?? null;
   const shownPortError = portError ?? (error?.code === "NAME_INVALID" ? error.message : null);
   const otherError = error?.code === "NAME_INVALID" ? null : error;
-  const portApplied = outcome?.action === "port" && outcome.error === null;
+  // Why: 포트는 저장되어도 서버를 시작하지 못할 수 있다. 그때는 상태 문구가 오류를 알린다.
+  const portApplied = outcome?.action === "port" && outcome.error === null && !status.error;
   const failedToStart = status.enabled && !status.running;
 
   async function run(action: Action, enabled: boolean, port: number | null) {
@@ -96,6 +97,8 @@ function McpForm({ status, warningId }: { status: McpStatus; warningId: string }
       setOutcome({ action, error: null });
     } catch (e) {
       setOutcome({ action, error: toAppError(e) });
+      // Why: Rust는 설정 저장에 실패해도 끄기를 먼저 실행한다. 화면이 실제 실행 상태를 보여 주도록 다시 읽는다.
+      void queryClient.invalidateQueries({ queryKey: queryKeys.mcp });
     } finally {
       setBusy(false);
     }

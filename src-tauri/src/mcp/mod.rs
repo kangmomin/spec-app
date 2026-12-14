@@ -61,6 +61,13 @@ impl McpState {
         let port = port.map(check_port).transpose()?;
         let mut inner = self.inner.lock().await;
         let next = McpConfig { enabled, port: port.unwrap_or(inner.config.port) };
+        // Why: 설정을 저장하지 못해도 끄기는 바로 멈춘다. 저장 오류 때문에 AI가 계속 문서를 바꿀 수 있으면 안 된다.
+        if !enabled {
+            if let Some(server) = inner.server.take() {
+                server.stop().await;
+            }
+            inner.error = None;
+        }
         let dir = self.config_dir.clone();
         blocking(move || config::save(&dir, &next)).await?;
         inner.config = next;

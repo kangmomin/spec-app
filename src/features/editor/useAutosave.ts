@@ -196,8 +196,11 @@ function createAutosave(deps: Deps, opened: DocContent & { hash: string }) {
     }
     // Why: 읽는 동안 들어온 입력을 덮지 않는다. 그 입력은 이전 해시로 저장되어 CONFLICT로 선택을 받는다.
     if (file.hash === lastHash || !isClean() || !canApply()) return;
+    const applied = apply(file);
+    // Why: 편집기 내용을 파일 내용으로 바꾸지 못했으면 옛 해시를 둔다. 읽기 전용 화면으로 바뀌기 전의 입력은 CONFLICT가 되어 새 파일을 덮지 않는다.
+    if (applied === null) return;
     lastHash = file.hash;
-    baseline = apply(file);
+    baseline = applied;
     update({ saved: false, error: null });
   }
 
@@ -219,8 +222,12 @@ function createAutosave(deps: Deps, opened: DocContent & { hash: string }) {
     clearTimer();
     pending = null;
     conflict = null;
-    lastHash = file.hash;
-    baseline = apply(file);
+    const applied = apply(file);
+    // Why: 다시 읽기와 같다. 편집기 내용을 바꾸지 못했으면 그 뒤의 입력이 옛 해시로 저장되어 CONFLICT가 된다.
+    if (applied !== null) {
+      lastHash = file.hash;
+      baseline = applied;
+    }
     update({ resolving: false, conflictOpen: false, error: null, saved: false });
   }
 

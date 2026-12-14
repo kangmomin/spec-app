@@ -343,6 +343,22 @@ async fn mcp_rename_move_delete_and_record_changes() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn mcp_write_tool_failing_after_disk_change_notifies_full_reload() {
+    let e = env(true);
+    call(e.port(), "create_folder", json!({ "parentPath": "", "name": "결제", "prefix": "PAY" })).await.unwrap();
+    create_doc(&e, "결제", "환불").await;
+    // Why: 폴더를 지운 다음 단계(설정 저장)가 실패하게 한다. 임시 파일 자리에 폴더가 있으면 파일을 만들 수 없다.
+    fs::create_dir(e.root.join(".spec").join("config.json.spec-tmp")).unwrap();
+
+    let err = call(e.port(), "delete_entry", json!({ "path": "결제" })).await.unwrap_err();
+
+    assert_eq!(err["code"], "IO");
+    assert!(!e.docs().join("결제").exists(), "폴더는 이미 지워졌다");
+    assert_eq!(e.events(), vec![vec!["결제".to_string()], vec!["결제/환불.md".to_string()], vec![]]);
+    e.server.stop().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn mcp_start_on_busy_port_fails_and_stop_releases_port() {
     let e = env(true);
     let port = e.port();
@@ -401,6 +417,23 @@ async fn mcp_state_enable_starts_server_and_disable_stops_it() {
     assert_eq!(off, McpStatus { enabled: false, running: false, port, url: url(port), error: None });
     assert!(TcpStream::connect(("127.0.0.1", port)).await.is_err());
     assert_eq!(saved(dir.path()), Some(json!({ "enabled": false, "port": port })));
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn mcp_state_disable_stops_server_even_when_saving_fails() {
+    let dir = tempfile::tempdir().unwrap();
+    let state = state_in(dir.path());
+    let port = free_port();
+    state.set_enabled(true, Some(i64::from(port))).await.unwrap();
+    let config_dir = dir.path().join("app-config");
+    fs::remove_dir_all(&config_dir).unwrap();
+    fs::write(&config_dir, "설정 폴더 자리에 파일").unwrap();
+
+    let err = state.set_enabled(false, None).await.unwrap_err();
+
+    assert_eq!(serde_json::to_value(&err).unwrap()["code"], "IO");
+    assert!(!state.status().await.running);
+    assert!(TcpStream::connect(("127.0.0.1", port)).await.is_err(), "저장에 실패해도 끈 뒤에는 연결을 받지 않아야 한다");
 }
 
 #[tokio::test(flavor = "multi_thread")]

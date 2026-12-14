@@ -2,7 +2,7 @@ import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it } from "vitest";
 import type { McpStatus } from "@/lib/ipc";
-import { callsOf, mockCommands, type IpcHandler } from "@/test/ipcMock";
+import { appError, callsOf, mockCommands, type IpcHandler } from "@/test/ipcMock";
 import { renderWithClient } from "@/test/render";
 import { McpSection } from "./McpSection";
 
@@ -85,6 +85,41 @@ describe("McpSection", () => {
     expect(await screen.findByText("실행 중: http://127.0.0.1:47601/mcp")).toBeInTheDocument();
     expect(callsOf(calls, "set_mcp_enabled").map((c) => c.args)).toEqual([{ enabled: true, port: 47601 }]);
     expect(screen.queryByText("포트 47600을 사용할 수 없습니다")).not.toBeInTheDocument();
+  });
+
+  it("새 포트를 저장했지만 서버를 시작하지 못하면 적용했습니다를 표시하지 않고 오류 문구를 표시한다", async () => {
+    const { user } = await renderSection(status({ enabled: true, running: true }), ({ enabled, port }) =>
+      status({ enabled: enabled as boolean, port: port as number, error: `포트 ${port as number}을 사용할 수 없습니다` }),
+    );
+    const portInput = screen.getByRole("textbox", { name: "포트" });
+
+    await user.clear(portInput);
+    await user.type(portInput, "47601");
+    await user.click(screen.getByRole("button", { name: "적용" }));
+
+    expect(await screen.findByText("포트 47601을 사용할 수 없습니다")).toHaveAttribute("role", "status");
+    expect(screen.queryByText("적용했습니다")).not.toBeInTheDocument();
+  });
+
+  it("끄기가 실패하면 오류를 표시하고 서버 상태를 다시 읽는다", async () => {
+    let current = status({ enabled: true, running: true });
+    const { calls } = mockCommands({
+      get_mcp_status: () => current,
+      set_mcp_enabled: () => {
+        // Why: Rust는 설정 저장에 실패해도 서버를 먼저 멈춘다.
+        current = status({ enabled: true, running: false });
+        throw appError("IO", "설정을 저장하지 못했습니다");
+      },
+    });
+    const user = userEvent.setup();
+    renderWithClient(<McpSection />);
+    await screen.findByText("실행 중: http://127.0.0.1:47600/mcp");
+
+    await user.click(screen.getByRole("checkbox", { name: "AI 연결 사용" }));
+
+    expect(await screen.findByText("켜져 있지만 실행 중이 아닙니다")).toHaveAttribute("role", "status");
+    expect(screen.getByRole("alert")).toHaveTextContent("설정을 저장하지 못했습니다");
+    expect(callsOf(calls, "get_mcp_status")).toHaveLength(2);
   });
 
   it("범위 밖이거나 숫자가 아닌 포트는 호출하지 않고 입력란에 오류를 연결한다", async () => {

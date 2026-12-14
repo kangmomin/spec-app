@@ -1,4 +1,5 @@
 import { emit } from "@tauri-apps/api/event";
+import type { Editor } from "@tiptap/react";
 import { act, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -12,6 +13,21 @@ import { useStatus } from "./useStatus";
 
 // 속성 패널은 이 파일의 대상이 아니다. 본문 다시 읽기와 저장만 검증한다.
 vi.mock("@/features/properties/PropertiesPanel", () => ({ PropertiesPanel: () => null }));
+
+const unsupportedHook = vi.hoisted(() => ({ current: null as (() => void) | null }));
+
+// Why: 표시할 수 없다고 판정한 순간을 테스트가 알도록 감싼다. 판정 결과는 바꾸지 않는다.
+vi.mock("@/lib/markdown", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@/lib/markdown")>();
+  return {
+    ...actual,
+    hasUnsupportedMarkdown: (body: string) => {
+      const unsupported = actual.hasUnsupportedMarkdown(body);
+      if (unsupported) unsupportedHook.current?.();
+      return unsupported;
+    },
+  };
+});
 
 const project: ProjectInfo = { path: "C:\\specs\\naesin", name: "내신인강", prefix: "NSI", docsRoot: "docs" };
 const PATH_A = "수강/수강권.md";
@@ -103,11 +119,26 @@ async function renderOpenDoc(world: World) {
   return { ...ipc, user, body };
 }
 
+// Why: 읽기 전용 화면으로 바뀌기 전의 순간에 입력 1번을 넣는다. React의 화면 갱신도 microtask라서,
+// 판정 중에 넣은 microtask가 그보다 먼저 실행된다.
+function typeOnceBeforeReadOnly(body: HTMLElement): { typed: boolean } {
+  const state = { typed: false };
+  unsupportedHook.current = () => {
+    unsupportedHook.current = null;
+    queueMicrotask(() => {
+      (body as HTMLElement & { editor: Editor }).editor.commands.insertContent("한 글자");
+      state.typed = true;
+    });
+  };
+  return state;
+}
+
 beforeEach(() => {
   vi.useFakeTimers({ shouldAdvanceTime: true });
 });
 
 afterEach(() => {
+  unsupportedHook.current = null;
   vi.useRealTimers();
 });
 
@@ -268,5 +299,42 @@ describe("useDocsChanged 열린 문서", () => {
     await emitDocsChanged([]);
 
     await waitFor(() => expect(screen.getByLabelText("문서 본문")).toHaveTextContent("유예 기간 14일"));
+  });
+
+  const UNSUPPORTED_AI = "# 수강권\n\n![구성도](a.png)\n\nAI가 바꾼 본문\n";
+
+  it("표시할 수 없는 내용으로 다시 읽은 직후의 입력은 편집기가 내려가도 AI 변경을 덮어쓰지 않는다", async () => {
+    const world: World = { docs: { [PATH_A]: docFile(PATH_A, "# 수강권\n\n유예 기간 7일\n", "hash-1") } };
+    const { body, calls } = await renderOpenDoc(world);
+    const aiFile = docFile(PATH_A, UNSUPPORTED_AI, "hash-ai");
+    world.docs[PATH_A] = aiFile;
+    const input = typeOnceBeforeReadOnly(body);
+
+    await emitDocsChanged([PATH_A]);
+    await advance(1100);
+
+    expect(input.typed).toBe(true);
+    expect(screen.getByText("이 앱이 표시할 수 없는 내용이 있습니다. 읽기 전용입니다")).toBeInTheDocument();
+    expect(callsOf(calls, "write_doc").map((w) => w.args.baseHash)).not.toContain("hash-ai");
+    expect(world.docs[PATH_A]).toEqual(aiFile);
+  });
+
+  it("충돌에서 파일 내용 사용을 골랐는데 표시할 수 없는 내용이면, 그 직후의 입력이 AI 변경을 덮어쓰지 않는다", async () => {
+    const world: World = { docs: { [PATH_A]: docFile(PATH_A, "# 수강권\n\n유예 기간 7일\n", "hash-1") } };
+    const { user, body, calls } = await renderOpenDoc(world);
+    await user.type(body, "추가 문장");
+    const aiFile = docFile(PATH_A, UNSUPPORTED_AI, "hash-ai");
+    world.docs[PATH_A] = aiFile;
+    await advance(1100);
+    const dialog = await screen.findByRole("alertdialog");
+    const input = typeOnceBeforeReadOnly(body);
+
+    await user.click(within(dialog).getByRole("button", { name: "파일 내용 사용" }));
+    await advance(1100);
+
+    expect(input.typed).toBe(true);
+    expect(screen.getByText("이 앱이 표시할 수 없는 내용이 있습니다. 읽기 전용입니다")).toBeInTheDocument();
+    expect(callsOf(calls, "write_doc").map((w) => w.args.baseHash)).not.toContain("hash-ai");
+    expect(world.docs[PATH_A]).toEqual(aiFile);
   });
 });

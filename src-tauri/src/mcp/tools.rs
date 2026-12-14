@@ -140,6 +140,28 @@ fn json_text<T: Serialize>(value: &T) -> String {
     serde_json::to_string(value).unwrap_or_else(|e| format!("{{\"code\":\"IO\",\"message\":\"{e}\"}}"))
 }
 
+// Why: 쓰기 도구에서 이 오류들은 파일·기록을 바꾸기 전의 검사에서만 나온다. 새 코드를 더하면 여기서 다시 판단하도록 모든 코드를 적는다.
+fn fails_before_change(code: ErrorCode) -> bool {
+    match code {
+        ErrorCode::NotAProject
+        | ErrorCode::PathOutsideProject
+        | ErrorCode::NotFound
+        | ErrorCode::NameInvalid
+        | ErrorCode::Conflict
+        | ErrorCode::FrontmatterInvalid
+        | ErrorCode::PrefixInvalid
+        | ErrorCode::PrefixDuplicate
+        | ErrorCode::PathNotEmpty
+        | ErrorCode::ConfigInvalid
+        | ErrorCode::NoChanges
+        | ErrorCode::ReasonEmpty
+        | ErrorCode::AuthorMissing
+        | ErrorCode::AuthorInvalid => true,
+        // Why: 문서 만들기는 번호를 config에 저장한 뒤 같은 이름 파일을 만나면 PATH_EXISTS를 돌려준다.
+        ErrorCode::PathExists | ErrorCode::Io => false,
+    }
+}
+
 // Why: AI가 오류 원인을 코드로 구분하도록 기존 AppError JSON을 그대로 도구 오류로 돌려준다.
 fn to_result<T: Serialize>(result: Result<T, AppError>) -> Result<CallToolResult, ErrorData> {
     Ok(match result {
@@ -158,11 +180,20 @@ impl SpecTools {
         F: FnOnce(&ProjectCtx) -> Result<T, AppError> + Send + 'static,
         T: Serialize + Send + 'static,
     {
-        self.write(f, |_| None).await
+        self.run(f, |_| None, false).await
+    }
+
+    async fn write<T, F, P>(&self, f: F, changed: P) -> Result<CallToolResult, ErrorData>
+    where
+        F: FnOnce(&ProjectCtx) -> Result<T, AppError> + Send + 'static,
+        T: Serialize + Send + 'static,
+        P: FnOnce(&T) -> Option<Vec<String>> + Send + 'static,
+    {
+        self.run(f, changed, true).await
     }
 
     // Why: 연결이 끊겨 도구 실행이 취소되어도 파일 작업이 끝날 때까지 잠금을 쥐고, 바뀐 뒤에는 화면에 알리도록 별도 작업으로 실행한다.
-    async fn write<T, F, P>(&self, f: F, changed: P) -> Result<CallToolResult, ErrorData>
+    async fn run<T, F, P>(&self, f: F, changed: P, writes: bool) -> Result<CallToolResult, ErrorData>
     where
         F: FnOnce(&ProjectCtx) -> Result<T, AppError> + Send + 'static,
         T: Serialize + Send + 'static,
@@ -172,7 +203,13 @@ impl SpecTools {
         let notify = self.deps.notify.clone();
         let task = tauri::async_runtime::spawn(async move {
             let result = with_project(&project, f).await;
-            if let Some(paths) = result.as_ref().ok().and_then(changed) {
+            let paths = match &result {
+                Ok(value) => changed(value),
+                // Why: 일부만 바꾼 채 실패했을 수 있다(예: 폴더를 지운 뒤 설정 저장 실패). 무엇이 바뀌었는지 모르므로 화면이 전체를 다시 읽게 한다.
+                Err(e) if writes && !fails_before_change(e.code) => Some(Vec::new()),
+                Err(_) => None,
+            };
+            if let Some(paths) = paths {
                 notify(paths);
             }
             result
