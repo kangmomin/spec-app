@@ -1,0 +1,69 @@
+name: release
+
+on:
+  push:
+    tags:
+      - "v*"
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: lts/*
+          cache: npm
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Check versions (tag = package.json = Cargo.toml)
+        shell: pwsh
+        env:
+          TAG_NAME: ${{ github.ref_name }}
+        run: |
+          # Why: cargo는 UTF-8로 출력하고 Cargo.toml 설명은 한국어이다. 콘솔 코드 페이지로 읽으면 JSON이 깨진다.
+          [Console]::OutputEncoding = [System.Text.Encoding]::UTF8
+          $tagVersion = $env:TAG_NAME -replace '^v', ''
+          $packageVersion = (Get-Content package.json -Raw | ConvertFrom-Json).version
+          $metadata = cargo metadata --no-deps --format-version 1 --manifest-path src-tauri/Cargo.toml | ConvertFrom-Json
+          $cargoVersion = ($metadata.packages | Where-Object { $_.name -eq 'spec-app' }).version
+          Write-Output "tag=$tagVersion package.json=$packageVersion Cargo.toml=$cargoVersion"
+          if ($tagVersion -ne $packageVersion -or $tagVersion -ne $cargoVersion) {
+            Write-Output "::error::Version mismatch. tag=$tagVersion package.json=$packageVersion Cargo.toml=$cargoVersion"
+            exit 1
+          }
+
+      - name: Unit tests
+        run: npx vitest run
+
+      - name: Rust tests
+        run: cargo test -p spec_core --manifest-path src-tauri/Cargo.toml
+
+      - name: Build and publish release
+        uses: tauri-apps/tauri-action@v1
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+        with:
+          tagName: ${{ github.ref_name }}
+          releaseName: spec-app ${{ github.ref_name }}
+          releaseDraft: false
+          prerelease: false
+          uploadUpdaterJson: true
+          updaterJsonPreferNsis: true
+          generateReleaseNotes: true

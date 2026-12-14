@@ -1,0 +1,49 @@
+mod commands;
+
+use commands::{AppPaths, ProjectState};
+use spec_core::author::{CONFIG_DIR_ENV, choose_config_dir};
+use tauri::Manager;
+use tauri::async_runtime::Mutex;
+
+#[cfg_attr(mobile, tauri::mobile_entry_point)]
+pub fn run() {
+    tauri::Builder::default()
+        // Why: 두 번째 앱이 시작하며 업데이트를 설치하면 설치 프로그램이 첫 창을 강제로 끝내 저장 전 입력을 잃는다.
+        // 다른 플러그인 setup보다 먼저 두 번째 실행을 찾아야 해서 첫 번째로 등록한다.
+        .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {
+            if let Some(window) = app.get_webview_window("main") {
+                let _ = window.unminimize();
+                let _ = window.show();
+                let _ = window.set_focus();
+            }
+        }))
+        .plugin(tauri_plugin_dialog::init())
+        .plugin(tauri_plugin_updater::Builder::new().build())
+        .manage(ProjectState(Mutex::new(None)))
+        .setup(|app| {
+            let config_dir = choose_config_dir(std::env::var_os(CONFIG_DIR_ENV), app.path().app_config_dir().ok())
+                .ok_or("앱 설정 폴더를 찾을 수 없습니다")?;
+            app.manage(AppPaths { config_dir });
+            Ok(())
+        })
+        .invoke_handler(tauri::generate_handler![
+            commands::project::get_project,
+            commands::project::create_project,
+            commands::project::open_project,
+            commands::docs::get_tree,
+            commands::docs::create_folder,
+            commands::docs::create_doc,
+            commands::docs::read_doc,
+            commands::docs::write_doc,
+            commands::docs::rename_entry,
+            commands::docs::move_doc,
+            commands::docs::delete_entry,
+            commands::vcs::get_status,
+            commands::vcs::record_changes,
+            commands::vcs::get_author,
+            commands::vcs::set_author,
+            commands::update::update_enabled,
+        ])
+        .run(tauri::generate_context!())
+        .expect("error while running tauri application");
+}

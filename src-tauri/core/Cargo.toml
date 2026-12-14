@@ -1,0 +1,17 @@
+[package]
+name = "spec_core"
+version = "0.1.0"
+edition = "2024"
+description = "spec-app의 프로젝트·문서·변경 기록 로직 (tauri 의존 없음)"
+
+[dependencies]
+git2 = { version = "0.21.0", default-features = false, features = ["vendored-libgit2"] }
+hex = "0.4.3"
+serde = { version = "1.0.230", features = ["derive"] }
+serde_json = "1.0.157"
+serde_yaml_ng = "0.10.0"
+sha2 = "0.11.3"
+thiserror = "2.0.21"
+
+[dev-dependencies]
+tempfile = "3.27.0"
