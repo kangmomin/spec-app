@@ -191,7 +191,7 @@ function McpForm({ status, warningId }: { status: McpStatus; warningId: string }
 }
 
 // Why: key로 text마다 새로 그린다. 주소가 바뀌면 이전 주소의 복사 결과 문구를 지운다.
-function CopyBlock({ label, text }: { label: string; text: string }) {
+export function CopyBlock({ label, text }: { label: string; text: string }) {
   const labelId = useId();
   const [copied, setCopied] = useState<"done" | "failed" | null>(null);
 

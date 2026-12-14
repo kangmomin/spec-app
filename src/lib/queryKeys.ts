@@ -6,4 +6,5 @@ export const queryKeys = {
   status: ["status"] as const,
   author: ["author"] as const,
   mcp: ["mcp"] as const,
+  remote: ["remote"] as const,
 };
