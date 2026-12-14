@@ -1,6 +1,7 @@
 pub mod docs;
 pub mod mcp;
 pub mod project;
+pub mod remote;
 pub mod update;
 pub mod vcs;
 

@@ -1,8 +1,10 @@
 mod commands;
 mod mcp;
+mod remote;
 
 use commands::{AppPaths, ProjectState};
 use mcp::{McpState, ToolDeps};
+use remote::{RemoteOptions, RemoteState};
 use spec_core::author::{CONFIG_DIR_ENV, choose_config_dir};
 use tauri::Manager;
 
@@ -30,6 +32,10 @@ pub fn run() {
                 sources: paths.author_sources(),
                 notify: commands::mcp::docs_changed_notifier(app.handle().clone()),
             };
+            // Why: 격리 실행(E2E·수동 확인)에서는 사용자의 실제 신원 키를 쓰지 않는다.
+            let isolated = std::env::var_os(CONFIG_DIR_ENV).is_some_and(|dir| !dir.is_empty());
+            let identity = remote::identity::default_store(isolated);
+            app.manage(RemoteState::init(deps.clone(), paths.config_dir.clone(), identity, RemoteOptions::n0()));
             app.manage(McpState::init(deps, paths.config_dir.clone()));
             app.manage(paths);
             Ok(())
@@ -53,6 +59,10 @@ pub fn run() {
             commands::update::update_enabled,
             commands::mcp::get_mcp_status,
             commands::mcp::set_mcp_enabled,
+            commands::remote::get_remote_status,
+            commands::remote::set_remote_enabled,
+            commands::remote::create_access_key,
+            commands::remote::delete_access_key,
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");

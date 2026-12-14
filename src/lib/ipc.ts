@@ -46,6 +46,20 @@ export type CreatedDoc = { path: string; meta: DocMeta };
 export type WriteResult = { hash: string; written: boolean };
 /** Why: url은 꺼져 있어도 저장된 포트로 채워진다. 포트를 쓸 수 없으면 enabled는 true, running은 false, error에 문구가 있다 */
 export type McpStatus = { enabled: boolean; running: boolean; port: number; url: string; error: string | null };
+export type RemoteScope = "read" | "full";
+// Why: 시각은 RFC 3339 UTC이다. 화면에서 사용자의 지역 시간으로 바꾼다.
+export type AccessKeyInfo = { id: string; name: string; scope: RemoteScope; createdAt: string; lastUsedAt: string | null };
+// Why: 시작하지 못하면 enabled는 true, running은 false, error에 문구가 있다. connections는 인증된 연결 수이다.
+export type RemoteStatus = {
+  enabled: boolean;
+  running: boolean;
+  endpointId: string | null;
+  error: string | null;
+  keys: AccessKeyInfo[];
+  connections: number;
+};
+// Why: connectionString에는 access key 원문이 있다. Query 캐시와 저장소에 넣지 않고 화면 상태에만 둔다.
+export type CreatedAccessKey = { key: AccessKeyInfo; connectionString: string };
 
 export type ErrorCode =
   | "NOT_A_PROJECT"
@@ -104,3 +118,9 @@ export const getMcpStatus = () => invoke<McpStatus>("get_mcp_status");
 /** Why: port가 null이면 Rust가 저장된 포트를 그대로 쓴다 */
 export const setMcpEnabled = (enabled: boolean, port: number | null = null) =>
   invoke<McpStatus>("set_mcp_enabled", { enabled, port });
+
+export const getRemoteStatus = () => invoke<RemoteStatus>("get_remote_status");
+export const setRemoteEnabled = (enabled: boolean) => invoke<RemoteStatus>("set_remote_enabled", { enabled });
+export const createAccessKey = (name: string, scope: RemoteScope) =>
+  invoke<CreatedAccessKey>("create_access_key", { name, scope });
+export const deleteAccessKey = (id: string) => invoke<RemoteStatus>("delete_access_key", { id });

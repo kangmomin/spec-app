@@ -1,8 +1,9 @@
 pub mod config;
+mod direct;
 mod tools;
 
 #[cfg(test)]
-mod tests;
+pub(crate) mod tests;
 
 use std::net::{Ipv4Addr, TcpListener};
 use std::path::PathBuf;
@@ -18,6 +19,7 @@ use tokio_util::sync::CancellationToken;
 
 use crate::commands::blocking;
 use config::McpConfig;
+pub use direct::JsonHandler;
 pub use tools::{Notify, ToolDeps};
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]

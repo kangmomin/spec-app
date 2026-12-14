@@ -5,6 +5,7 @@ import { AuthorFields } from "@/features/project/AuthorFields";
 import { getAuthor, setAuthor, toAppError, type AppError, type Author } from "@/lib/ipc";
 import { queryKeys } from "@/lib/queryKeys";
 import { McpSection } from "./McpSection";
+import { RemoteSection } from "./RemoteSection";
 
 // shortcut: 원격 백업 설정은 PR 3에서 추가한다.
 export function SettingsView() {
@@ -17,6 +18,7 @@ export function SettingsView() {
       </h2>
       <AuthorSection />
       <McpSection />
+      <RemoteSection />
     </section>
   );
 }

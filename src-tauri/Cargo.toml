@@ -1,5 +1,5 @@
 [workspace]
-members = [".", "core"]
+members = [".", "core", "remote-proto", "connect"]
 resolver = "3"
 
 [package]
@@ -24,14 +24,21 @@ tauri-plugin-updater = "2"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 spec_core = { path = "core" }
+spec_remote_proto = { path = "remote-proto" }
+# Why: metrics·portmapper(UPnP 탐색)·Apple 전용 기능은 쓰지 않는다. 암호 구현은 iroh 기본값(ring + ML-KEM)과 같다.
+iroh = { version = "1.7.0", default-features = false, features = ["tls-ring-ml-kem"] }
+# Why: 원격 연결의 신원 키를 Windows 자격 증명 관리자에 둔다. 다른 OS의 저장소 구현은 넣지 않는다.
+keyring = { version = "3.6.3", default-features = false, features = ["windows-native"] }
+time = { version = "0.3.55", default-features = false, features = ["std", "formatting"] }
 # Why: chrono는 기본 기능에서 빼서 RUSTSEC-2026-0543 대상이 되지 않게 한다.
 rmcp = { version = "3.13.0", default-features = false, features = ["macros", "server", "transport-streamable-http-server"] }
 axum = { version = "0.8.9", default-features = false, features = ["http1", "tokio"] }
-tokio = { version = "1.54.2", features = ["net", "sync", "time"] }
+tokio = { version = "1.54.2", features = ["macros", "net", "sync", "time"] }
 tokio-util = "0.7.20"
 schemars = "1.2.3"
 
 [dev-dependencies]
+spec-app-connect = { path = "connect" }
 git2 = { version = "0.21.0", default-features = false, features = ["vendored-libgit2"] }
 tempfile = "3.27.0"
 tokio = { version = "1.54.2", features = ["io-util", "macros", "rt-multi-thread"] }

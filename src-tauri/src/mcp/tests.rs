@@ -5,14 +5,16 @@ use std::sync::{Arc, Mutex, Once};
 use serde_json::{Value, json};
 use spec_core::author::{Author, AuthorSources};
 use spec_core::project::create_project;
+use spec_remote_proto::Scope;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::TcpStream;
+use tokio_util::sync::CancellationToken;
 
 use super::config::{self, MCP_FILE, McpConfig};
-use super::{McpState, McpStatus, ServerHandle, ToolDeps, port_unavailable, start, url};
+use super::{JsonHandler, McpState, McpStatus, ServerHandle, ToolDeps, port_unavailable, start, url};
 use crate::commands::ProjectState;
 
-const TOOL_NAMES: [&str; 11] = [
+pub(crate) const TOOL_NAMES: [&str; 11] = [
     "create_doc",
     "create_folder",
     "delete_entry",
@@ -63,7 +65,15 @@ fn sources_in(dir: &Path) -> AuthorSources {
     AuthorSources { app_config_dir: dir.join("app-config"), global_git_configs: Vec::new() }
 }
 
-fn env(with_project: bool) -> Env {
+pub(crate) struct Setup {
+    pub dir: tempfile::TempDir,
+    pub root: PathBuf,
+    pub events: Arc<Mutex<Vec<Vec<String>>>>,
+    pub deps: ToolDeps,
+}
+
+// Why: 원격 연결 테스트도 같은 방식으로 임시 프로젝트와 알림 기록을 만든다.
+pub(crate) fn setup(with_project: bool) -> Setup {
     isolate_git();
     let dir = tempfile::tempdir().unwrap();
     let root = dir.path().join("proj");
@@ -78,6 +88,11 @@ fn env(with_project: bool) -> Env {
     let events = Arc::new(Mutex::new(Vec::new()));
     let sink = events.clone();
     let deps = ToolDeps { project, sources, notify: Arc::new(move |paths| sink.lock().unwrap().push(paths)) };
+    Setup { dir, root, events, deps }
+}
+
+fn env(with_project: bool) -> Env {
+    let Setup { dir, root, events, deps } = setup(with_project);
     let server = start(deps, 0).unwrap();
     Env { _dir: dir, root, events, server }
 }
@@ -498,4 +513,154 @@ fn contract_mcp_status_serializes_camel_case() {
         serde_json::to_value(status).unwrap(),
         json!({ "enabled": true, "running": false, "port": 47600, "url": "http://127.0.0.1:47600/mcp", "error": "e" })
     );
+}
+
+// Why: 아래는 원격 연결이 HTTP 없이 부르는 경로(handle_json)의 테스트이다.
+const READ_TOOLS: [&str; 4] = ["get_status", "list_docs", "read_doc", "search_docs"];
+
+fn json_handler(s: &Setup) -> JsonHandler {
+    JsonHandler::new(s.deps.clone(), CancellationToken::new())
+}
+
+async fn json_rpc(h: &JsonHandler, scope: Scope, method: &str, params: Value) -> Value {
+    let body = json!({ "jsonrpc": "2.0", "id": 7, "method": method, "params": params }).to_string();
+    let out = h.handle_json(scope, body.as_bytes()).await.expect("요청에는 응답이 있어야 한다");
+    serde_json::from_slice(&out).unwrap()
+}
+
+fn tool_names(response: &Value) -> Vec<String> {
+    let mut names: Vec<String> =
+        response["result"]["tools"].as_array().unwrap().iter().map(|t| t["name"].as_str().unwrap().to_string()).collect();
+    names.sort();
+    names
+}
+
+fn snapshot(dir: &Path) -> Vec<(PathBuf, Vec<u8>)> {
+    let mut files = Vec::new();
+    let mut stack = vec![dir.to_path_buf()];
+    while let Some(next) = stack.pop() {
+        for entry in fs::read_dir(&next).unwrap() {
+            let path = entry.unwrap().path();
+            if path.file_name().is_some_and(|n| n == ".git") {
+                continue;
+            }
+            if path.is_dir() {
+                stack.push(path);
+            } else {
+                files.push((path.clone(), fs::read(&path).unwrap()));
+            }
+        }
+    }
+    files.sort();
+    files
+}
+
+fn git_head(root: &Path) -> Option<git2::Oid> {
+    git2::Repository::open(root).unwrap().head().ok().and_then(|h| h.target())
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn mcp_json_full_scope_initializes_and_lists_eleven_tools() {
+    let s = setup(true);
+    let h = json_handler(&s);
+
+    let init = json_rpc(
+        &h,
+        Scope::Full,
+        "initialize",
+        json!({ "protocolVersion": "2025-06-18", "capabilities": {}, "clientInfo": { "name": "test", "version": "1" } }),
+    )
+    .await;
+    let listed = json_rpc(&h, Scope::Full, "tools/list", json!({})).await;
+
+    assert_eq!(init["id"], 7);
+    assert_eq!(init["result"]["serverInfo"]["name"], "spec-app");
+    assert_eq!(tool_names(&listed), TOOL_NAMES);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn mcp_json_read_scope_lists_and_runs_only_read_tools() {
+    let s = setup(true);
+    let h = json_handler(&s);
+    let created = json_rpc(&h, Scope::Full, "tools/call", json!({ "name": "create_doc", "arguments": { "folderPath": "", "title": "개요" } })).await;
+    assert_eq!(created["result"]["isError"], false, "{created}");
+
+    let listed = json_rpc(&h, Scope::Read, "tools/list", json!({})).await;
+    let read = json_rpc(&h, Scope::Read, "tools/call", json!({ "name": "read_doc", "arguments": { "path": "개요.md" } })).await;
+    let tree = json_rpc(&h, Scope::Read, "tools/call", json!({ "name": "list_docs", "arguments": {} })).await;
+
+    assert_eq!(tool_names(&listed), READ_TOOLS);
+    assert_eq!(read["result"]["isError"], false, "{read}");
+    assert_eq!(tree["result"]["isError"], false, "{tree}");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn mcp_json_read_scope_rejects_every_write_tool_without_running_it() {
+    let s = setup(true);
+    let h = json_handler(&s);
+    json_rpc(&h, Scope::Full, "tools/call", json!({ "name": "create_folder", "arguments": { "parentPath": "", "name": "결제", "prefix": "PAY" } }))
+        .await;
+    json_rpc(&h, Scope::Full, "tools/call", json!({ "name": "create_doc", "arguments": { "folderPath": "", "title": "개요" } })).await;
+    let doc = json_rpc(&h, Scope::Read, "tools/call", json!({ "name": "read_doc", "arguments": { "path": "개요.md" } })).await;
+    let doc: Value = serde_json::from_str(doc["result"]["content"][0]["text"].as_str().unwrap()).unwrap();
+    let before = (snapshot(&s.root), s.events.lock().unwrap().len(), git_head(&s.root));
+    let writes = [
+        ("create_folder", json!({ "parentPath": "", "name": "새 폴더", "prefix": "NEW" })),
+        ("create_doc", json!({ "folderPath": "", "title": "새 문서" })),
+        ("update_doc", json!({ "path": "개요.md", "baseHash": doc["hash"], "body": "바뀐 본문\n", "meta": doc["meta"] })),
+        ("rename_entry", json!({ "path": "개요.md", "newName": "바뀐 이름" })),
+        ("move_doc", json!({ "path": "개요.md", "targetFolderPath": "결제" })),
+        ("delete_entry", json!({ "path": "개요.md" })),
+        ("record_changes", json!({ "reason": "원격에서 기록" })),
+    ];
+    let mut write_names: Vec<&str> = writes.iter().map(|(n, _)| *n).chain(READ_TOOLS).collect();
+    write_names.sort();
+    assert_eq!(write_names, TOOL_NAMES, "도구가 늘면 이 테스트에 더해야 한다");
+
+    for (name, args) in writes {
+        let response = json_rpc(&h, Scope::Read, "tools/call", json!({ "name": name, "arguments": args })).await;
+        assert!(response["error"].is_object(), "{name}: {response}");
+        assert!(response.get("result").is_none(), "{name}: {response}");
+    }
+    for name in ["UPDATE_DOC", "update_doc ", "delete_entry\u{0}", "", "tools/call"] {
+        let response = json_rpc(&h, Scope::Read, "tools/call", json!({ "name": name, "arguments": { "path": "개요.md" } })).await;
+        assert!(response["error"].is_object(), "{name:?}: {response}");
+    }
+
+    assert_eq!((snapshot(&s.root), s.events.lock().unwrap().len(), git_head(&s.root)), before);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn mcp_json_rejects_batch_without_running_any_request() {
+    let s = setup(true);
+    let h = json_handler(&s);
+    let batch = json!([
+        { "jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": { "name": "create_doc", "arguments": { "folderPath": "", "title": "배치" } } },
+        { "jsonrpc": "2.0", "id": 2, "method": "tools/list", "params": {} }
+    ])
+    .to_string();
+
+    for scope in [Scope::Read, Scope::Full] {
+        for body in [batch.as_str(), "  [ ]", "[]"] {
+            let out = h.handle_json(scope, body.as_bytes()).await.expect("배치에도 오류 응답이 있어야 한다");
+            let response: Value = serde_json::from_slice(&out).unwrap();
+            assert_eq!(response["error"]["code"], -32600, "{scope:?} {body}: {response}");
+            assert_eq!(response["id"], Value::Null);
+        }
+    }
+
+    assert!(!s.root.join("docs").join("배치.md").exists());
+    assert!(s.events.lock().unwrap().is_empty());
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn mcp_json_notification_has_no_response_and_broken_json_is_parse_error() {
+    let s = setup(true);
+    let h = json_handler(&s);
+
+    let note = h.handle_json(Scope::Read, br#"{"jsonrpc":"2.0","method":"notifications/initialized"}"#).await;
+    let broken: Value = serde_json::from_slice(&h.handle_json(Scope::Full, b"{ broken").await.unwrap()).unwrap();
+
+    assert_eq!(note, None);
+    assert_eq!(broken["error"]["code"], -32700, "{broken}");
 }
