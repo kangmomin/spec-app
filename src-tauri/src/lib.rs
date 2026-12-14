@@ -8,6 +8,15 @@ use tauri::async_runtime::Mutex;
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
+        // Why: 두 번째 앱이 시작하며 업데이트를 설치하면 설치 프로그램이 첫 창을 강제로 끝내 저장 전 입력을 잃는다.
+        // 다른 플러그인 setup보다 먼저 두 번째 실행을 찾아야 해서 첫 번째로 등록한다.
+        .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {
+            if let Some(window) = app.get_webview_window("main") {
+                let _ = window.unminimize();
+                let _ = window.show();
+                let _ = window.set_focus();
+            }
+        }))
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_updater::Builder::new().build())
         .manage(ProjectState(Mutex::new(None)))
