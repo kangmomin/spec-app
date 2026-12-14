@@ -1,0 +1,8 @@
+export const queryKeys = {
+  project: ["project"] as const,
+  tree: ["tree"] as const,
+  doc: (path: string) => ["doc", path] as const,
+  docs: ["doc"] as const,
+  status: ["status"] as const,
+  author: ["author"] as const,
+};
