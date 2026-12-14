@@ -9,7 +9,11 @@ import { useSaveGuard } from "@/lib/saveGuard";
 import { useCurrentDoc, useDocRename } from "./CurrentDocContext";
 import { useStatus } from "./useStatus";
 
-export function DocHeader() {
+type DocHeaderProps = {
+  focusAfterRecord?: () => HTMLElement | null;
+};
+
+export function DocHeader({ focusAfterRecord }: DocHeaderProps) {
   const { path } = useCurrentDoc();
   const [recordOpen, setRecordOpen] = useState(false);
 
@@ -17,7 +21,7 @@ export function DocHeader() {
     <header className="flex items-start gap-4 border-b px-6 py-3">
       <div className="min-w-0 flex-1">{path && <DocTitle path={path} />}</div>
       <RecordStatus onRecord={() => setRecordOpen(true)} />
-      <RecordDialog open={recordOpen} onOpenChange={setRecordOpen} />
+      <RecordDialog open={recordOpen} onOpenChange={setRecordOpen} focusAfterRecord={focusAfterRecord} />
     </header>
   );
 }

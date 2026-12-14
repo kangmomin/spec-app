@@ -217,7 +217,7 @@ export function DocTree() {
             if (itemEls.current.get(node.path) === el) itemEls.current.delete(node.path);
           };
         }}
-        className="outline-none [&:focus-visible>[data-tree-row]]:ring-2 [&:focus-visible>[data-tree-row]]:ring-ring/50"
+        className="outline-none [&:focus-visible>[data-tree-row]]:ring-2 [&:focus-visible>[data-tree-row]]:ring-ring"
       >
         <div
           data-tree-row=""

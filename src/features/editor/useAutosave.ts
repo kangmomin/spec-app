@@ -16,6 +16,7 @@ export type AutosaveView = {
   saved: boolean;
   error: AppError | null;
   conflictOpen: boolean;
+  conflictPending: boolean;
   resolving: boolean;
 };
 
@@ -63,12 +64,13 @@ function createAutosave(deps: Deps, opened: DocContent & { hash: string }) {
     saved: false,
     error: null,
     conflictOpen: false,
+    conflictPending: false,
     resolving: false,
   };
   const listeners = new Set<() => void>();
 
   function update(patch: Partial<AutosaveView> = {}) {
-    view = { ...view, ...patch, dirty: pending !== null };
+    view = { ...view, ...patch, dirty: pending !== null, conflictPending: conflict !== null };
     listeners.forEach((listener) => listener());
   }
 
@@ -82,13 +84,13 @@ function createAutosave(deps: Deps, opened: DocContent & { hash: string }) {
     if (pending === null || paused) return;
     timer = setTimeout(() => {
       timer = null;
-      void enqueue();
+      void enqueue(false);
     }, AUTOSAVE_DELAY_MS);
   }
 
   // Why: 저장은 1개씩 실행한다. 다음 저장은 앞 저장이 돌려준 해시를 baseHash로 쓴다.
-  function enqueue(): Promise<FlushResult> {
-    const run = chain.then(saveOnce);
+  function enqueue(askOnConflict: boolean): Promise<FlushResult> {
+    const run = chain.then(() => saveOnce(askOnConflict));
     chain = run.then(
       () => undefined,
       () => undefined,
@@ -96,12 +98,12 @@ function createAutosave(deps: Deps, opened: DocContent & { hash: string }) {
     return run;
   }
 
-  async function saveOnce(): Promise<FlushResult> {
+  async function saveOnce(askOnConflict: boolean): Promise<FlushResult> {
     const p = pending;
     if (p === null || paused) return OK;
     if (conflict) {
-      // Why: 선택하기 전에는 쓰지 않는다. 대화 상자를 다시 열어 사용자가 갇히지 않게 한다.
-      update({ conflictOpen: true });
+      // Why: 선택하기 전에는 쓰지 않는다. 보류한 선택은 타이머가 아니라 사용자 동작(flush)에서만 다시 묻는다.
+      if (askOnConflict) update({ conflictOpen: true });
       return { ok: false, error: conflict };
     }
     if (p.projectPath === null || p.projectPath !== deps.getProjectPath()) {
@@ -175,7 +177,7 @@ function createAutosave(deps: Deps, opened: DocContent & { hash: string }) {
     conflict = null;
     pending ??= { ...current, projectPath: deps.getProjectPath(), path: deps.path };
     update({ conflictOpen: false });
-    await enqueue();
+    await enqueue(false);
     update({ resolving: false });
   }
 
@@ -195,7 +197,7 @@ function createAutosave(deps: Deps, opened: DocContent & { hash: string }) {
   const guard: SaveGuard = {
     flush: () => {
       clearTimer();
-      return enqueue();
+      return enqueue(true);
     },
     cancel: () => {
       clearTimer();
@@ -223,6 +225,9 @@ function createAutosave(deps: Deps, opened: DocContent & { hash: string }) {
     deferConflict: () => {
       if (!view.resolving) update({ conflictOpen: false });
     },
+    reopenConflict: () => {
+      if (conflict !== null && !view.resolving) update({ conflictOpen: true });
+    },
     subscribe: (listener: () => void) => {
       listeners.add(listener);
       return () => {
@@ -233,7 +238,7 @@ function createAutosave(deps: Deps, opened: DocContent & { hash: string }) {
     /** Why: 대기 데이터를 버리는 것은 cancel과 `저장하지 않고 계속`뿐이다. 편집기가 내려가도 남은 입력을 저장한다 */
     dispose: () => {
       clearTimer();
-      if (pending !== null && !paused && conflict === null) void enqueue();
+      if (pending !== null && !paused && conflict === null) void enqueue(false);
     },
   };
 }
@@ -279,5 +284,6 @@ export function useAutosave({ path, opened }: UseAutosaveOptions) {
     keepApp: autosave.keepApp,
     takeFile: autosave.takeFile,
     deferConflict: autosave.deferConflict,
+    reopenConflict: autosave.reopenConflict,
   };
 }

@@ -30,11 +30,14 @@ type Tool = {
   icon: LucideIcon;
   pressed?: boolean;
   disabled?: boolean;
+  describedBy?: string;
+  opensDialog?: boolean;
   run: () => void;
 };
 
 export function EditorToolbar({ editor, disabled }: { editor: Editor; disabled: boolean }) {
   const [linkOpen, setLinkOpen] = useState(false);
+  const tableReasonId = useId();
   const active = useEditorState({
     editor,
     selector: ({ editor: e }) => ({
@@ -46,7 +49,6 @@ export function EditorToolbar({ editor, disabled }: { editor: Editor; disabled: 
       table: e.isActive("table"),
       codeBlock: e.isActive("codeBlock"),
       blockquote: e.isActive("blockquote"),
-      link: e.isActive("link"),
     }),
   });
 
@@ -86,6 +88,7 @@ export function EditorToolbar({ editor, disabled }: { editor: Editor; disabled: 
       icon: TableIcon,
       // Why: 표 안에는 표를 넣을 수 없다(Markdown 표는 중첩이 없다).
       disabled: active.table,
+      describedBy: active.table ? tableReasonId : undefined,
       run: () => editor.chain().focus().insertTable({ rows: 3, cols: 2, withHeaderRow: true }).run(),
     },
     {
@@ -100,12 +103,12 @@ export function EditorToolbar({ editor, disabled }: { editor: Editor; disabled: 
       pressed: active.blockquote,
       run: () => editor.chain().focus().toggleBlockquote().run(),
     },
-    { label: "링크", icon: LinkIcon, pressed: active.link, run: () => setLinkOpen(true) },
+    { label: "링크", icon: LinkIcon, opensDialog: true, run: () => setLinkOpen(true) },
   ];
 
   return (
     <div role="group" aria-label="편집 도구" className="flex flex-wrap items-center gap-0.5 border-y px-5 py-1">
-      {tools.map(({ label, icon: Icon, pressed, disabled: toolDisabled, run }) => (
+      {tools.map(({ label, icon: Icon, pressed, disabled: toolDisabled, describedBy, opensDialog, run }) => (
         <Button
           key={label}
           type="button"
@@ -114,13 +117,20 @@ export function EditorToolbar({ editor, disabled }: { editor: Editor; disabled: 
           aria-label={label}
           title={label}
           aria-pressed={pressed}
+          aria-haspopup={opensDialog ? "dialog" : undefined}
+          aria-describedby={describedBy}
           disabled={disabled || toolDisabled}
-          className="aria-pressed:bg-muted aria-pressed:text-foreground"
+          className="aria-pressed:bg-primary aria-pressed:text-primary-foreground"
           onClick={run}
         >
           <Icon aria-hidden />
         </Button>
       ))}
+      {active.table && (
+        <span id={tableReasonId} className="ml-2 text-xs text-muted-foreground">
+          표 안에는 표를 넣을 수 없습니다
+        </span>
+      )}
       <LinkDialog editor={editor} open={linkOpen} onOpenChange={setLinkOpen} />
     </div>
   );

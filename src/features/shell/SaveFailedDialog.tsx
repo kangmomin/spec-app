@@ -47,7 +47,11 @@ export function SaveFailedDialog({ open, error, notice, onRetry, onCopy, onDisca
           <Button variant="outline" onClick={onCopy}>
             내용 복사
           </Button>
-          <Button variant="destructive" onClick={onDiscard}>
+          <Button
+            variant="destructive"
+            className="bg-red-700 text-white hover:bg-red-800 focus-visible:border-ring focus-visible:ring-ring/50"
+            onClick={onDiscard}
+          >
             저장하지 않고 계속
           </Button>
           <Button ref={retryRef} onClick={onRetry}>

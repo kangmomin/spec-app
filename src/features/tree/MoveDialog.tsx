@@ -9,8 +9,8 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
-import type { TreeNode } from "@/lib/ipc";
-import { displayName, folderPaths, parentOf, useEntryActions, useTree } from "./useTree";
+import { toAppError, type TreeNode } from "@/lib/ipc";
+import { displayName, folderPaths, parentOf, useEntryActions, useTree, type EntryResult } from "./useTree";
 
 type MoveDialogProps = {
   open: boolean;
@@ -71,8 +71,16 @@ function MoveForm({ node, busy, setBusy, onMoved, onDone }: MoveFormProps) {
     if (busy || target === null) return;
     setBusy(true);
     setError(null);
-    const result = await actions.move(node, target);
-    setBusy(false);
+    let result: EntryResult;
+    try {
+      result = await actions.move(node, target);
+    } catch (e) {
+      setError(toAppError(e).message);
+      return;
+    } finally {
+      // Why: 예상하지 못한 오류에도 실행 중 상태를 풀어야 대화 상자를 닫을 수 있다.
+      setBusy(false);
+    }
     if (result.status === "failed") {
       setError(result.message);
       return;

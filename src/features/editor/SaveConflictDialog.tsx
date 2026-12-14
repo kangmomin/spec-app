@@ -15,9 +15,10 @@ export type SaveConflictDialogProps = {
   onKeepApp: () => void;
   onUseFile: () => void;
   onDefer: () => void;
+  finalFocus?: () => HTMLElement | boolean;
 };
 
-export function SaveConflictDialog({ open, busy, onKeepApp, onUseFile, onDefer }: SaveConflictDialogProps) {
+export function SaveConflictDialog({ open, busy, onKeepApp, onUseFile, onDefer, finalFocus }: SaveConflictDialogProps) {
   // Why: 두 선택 모두 한쪽 내용을 버린다. 처음 포커스는 아무것도 버리지 않는 버튼에 둔다.
   const deferRef = useRef<HTMLButtonElement>(null);
 
@@ -28,7 +29,7 @@ export function SaveConflictDialog({ open, busy, onKeepApp, onUseFile, onDefer }
         if (!next && !busy) onDefer();
       }}
     >
-      <AlertDialogContent initialFocus={deferRef}>
+      <AlertDialogContent initialFocus={deferRef} finalFocus={finalFocus}>
         <AlertDialogHeader>
           <AlertDialogTitle>다른 프로그램이 이 문서를 바꾸었습니다</AlertDialogTitle>
           <AlertDialogDescription>

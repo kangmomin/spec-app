@@ -12,7 +12,7 @@ import {
 } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { createProject, getAuthor, type AppError, type ErrorCode } from "@/lib/ipc";
+import { createProject, getAuthor, type ErrorCode } from "@/lib/ipc";
 import { queryKeys } from "@/lib/queryKeys";
 import { AuthorFields } from "./AuthorFields";
 import { FolderPathField } from "./FolderPathField";
@@ -37,11 +37,16 @@ export function CreateProjectDialog({ open, onOpenChange }: CreateProjectDialogP
   );
 }
 
-type ErrorField = "path" | "prefix" | "author" | "form";
+type ErrorField = "path" | "name" | "prefix" | "author" | "form";
+type FormError = { field: ErrorField; message: string };
 
-// Why: NAME_INVALID는 경로(절대 경로 아님)와 이름(빈 값) 양쪽에서 오므로 입력란 하나에 붙이지 않는다.
-function fieldOf(code: ErrorCode): ErrorField {
+const WINDOWS_ABSOLUTE_PATH = /^(?:[A-Za-z]:[\\/]|[\\/]{2})/;
+
+function fieldOf(code: ErrorCode, path: string, name: string): ErrorField {
   switch (code) {
+    // Why: Rust는 폴더 경로(절대 경로인지)를 이름보다 먼저 검사하고 둘 다 NAME_INVALID로 거부한다.
+    case "NAME_INVALID":
+      return WINDOWS_ABSOLUTE_PATH.test(path) && name.trim() === "" ? "name" : "path";
     case "PATH_NOT_EMPTY":
     case "NOT_FOUND":
       return "path";
@@ -65,11 +70,12 @@ function CreateProjectForm({ onDone }: { onDone: () => void }) {
   const [authorName, setAuthorName] = useState("");
   const [authorEmail, setAuthorEmail] = useState("");
   const [authorMissing, setAuthorMissing] = useState(false);
-  const [error, setError] = useState<AppError | null>(null);
+  const [error, setError] = useState<FormError | null>(null);
   const [pending, setPending] = useState(false);
 
   const needAuthor = savedAuthor.data === null || authorMissing;
-  const errorField = error ? fieldOf(error.code) : null;
+  const errorField = error?.field ?? null;
+  const nameErrorId = `${id}-name-error`;
   const prefixErrorId = `${id}-prefix-error`;
   const authorErrorId = `${id}-author-error`;
 
@@ -87,7 +93,7 @@ function CreateProjectForm({ onDone }: { onDone: () => void }) {
     setPending(false);
     if (result.status === "cancelled") return;
     if (result.error.code === "AUTHOR_MISSING") setAuthorMissing(true);
-    setError(result.error);
+    setError({ field: fieldOf(result.error.code, path, name), message: result.error.message });
   }
 
   return (
@@ -95,7 +101,19 @@ function CreateProjectForm({ onDone }: { onDone: () => void }) {
       <FolderPathField value={path} onChange={setPath} error={errorField === "path" ? error?.message : null} />
       <div className="grid gap-2">
         <Label htmlFor={`${id}-name`}>프로젝트 이름</Label>
-        <Input id={`${id}-name`} value={name} onChange={(e) => setName(e.target.value)} autoComplete="off" />
+        <Input
+          id={`${id}-name`}
+          value={name}
+          onChange={(e) => setName(e.target.value)}
+          autoComplete="off"
+          aria-invalid={errorField === "name" ? true : undefined}
+          aria-describedby={errorField === "name" ? nameErrorId : undefined}
+        />
+        {errorField === "name" && (
+          <p id={nameErrorId} role="alert" className="text-sm text-destructive">
+            {error?.message}
+          </p>
+        )}
       </div>
       <div className="grid gap-2">
         <Label htmlFor={`${id}-prefix`}>프로젝트 접두어</Label>

@@ -9,8 +9,8 @@ import {
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
 import { Button } from "@/components/ui/button";
-import type { TreeNode } from "@/lib/ipc";
-import { displayName, useEntryActions } from "./useTree";
+import { toAppError, type TreeNode } from "@/lib/ipc";
+import { displayName, useEntryActions, type EntryResult } from "./useTree";
 
 type DeleteEntryDialogProps = {
   open: boolean;
@@ -64,8 +64,16 @@ function DeleteEntryBody({ node, busy, setBusy, onDeleted, onDone }: DeleteEntry
     if (busy) return;
     setBusy(true);
     setError(null);
-    const result = await actions.remove(node);
-    setBusy(false);
+    let result: EntryResult;
+    try {
+      result = await actions.remove(node);
+    } catch (e) {
+      setError(toAppError(e).message);
+      return;
+    } finally {
+      // Why: 예상하지 못한 오류에도 실행 중 상태를 풀어야 대화 상자를 닫을 수 있다.
+      setBusy(false);
+    }
     if (result.status === "failed") {
       setError(result.message);
       return;
@@ -89,7 +97,12 @@ function DeleteEntryBody({ node, busy, setBusy, onDeleted, onDone }: DeleteEntry
       )}
       <AlertDialogFooter>
         <AlertDialogCancel disabled={busy}>취소</AlertDialogCancel>
-        <Button variant="destructive" disabled={busy} onClick={() => void confirm()}>
+        <Button
+          variant="destructive"
+          className="bg-red-700 text-white hover:bg-red-800 focus-visible:border-ring focus-visible:ring-ring/50"
+          disabled={busy}
+          onClick={() => void confirm()}
+        >
           삭제
         </Button>
       </AlertDialogFooter>

@@ -66,7 +66,8 @@
     --destructive: oklch(0.577 0.245 27.325);
     --border: oklch(0.922 0 0);
     --input: oklch(0.922 0 0);
-    --ring: oklch(0.708 0 0);
+    /* Why: 포커스 표시는 흰 배경과 3:1 이상이어야 한다. 0.708은 약 2.6:1, 0.556은 약 4.7:1이다. */
+    --ring: oklch(0.556 0 0);
     --chart-1: oklch(0.87 0 0);
     --chart-2: oklch(0.556 0 0);
     --chart-3: oklch(0.439 0 0);

@@ -1,10 +1,11 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { EditorContent, useEditor, type Editor } from "@tiptap/react";
 import { useEffect, useId, useRef, useState } from "react";
+import { Button } from "@/components/ui/button";
 import { PropertiesPanel } from "@/features/properties/PropertiesPanel";
 import { useDocRename } from "@/features/shell/CurrentDocContext";
 import { getProject, toAppError, type AppError, type DocFile, type DocMeta } from "@/lib/ipc";
-import { editorExtensions, parseMarkdown, serializeMarkdown, toFileBody } from "@/lib/markdown";
+import { editorExtensions, hasUnsupportedMarkdown, parseMarkdown, serializeMarkdown, toFileBody } from "@/lib/markdown";
 import { queryKeys } from "@/lib/queryKeys";
 import { EditorToolbar } from "./EditorToolbar";
 import { SaveConflictDialog } from "./SaveConflictDialog";
@@ -45,20 +46,31 @@ export function DocEditor({ path }: DocEditorProps) {
   if (doc.isPending || project.isPending) {
     return <p className="px-6 py-4 text-sm text-muted-foreground">문서를 읽는 중입니다</p>;
   }
-  const file = doc.data;
-  if (file.meta === null || file.metaError !== null) return <RawDocView file={file} />;
-  return <EditorBody path={path} file={file} meta={file.meta} />;
+  return <DocView path={path} file={doc.data} />;
 }
 
-// Why: 앱은 속성을 읽을 수 없는 파일을 수정하지 않는다. 저장 제어를 등록하지 않으면 flush가 파일에 쓰지 않는다.
-function RawDocView({ file }: { file: DocFile }) {
+function DocView({ path, file }: { path: string; file: DocFile }) {
+  // Why: 앱이 저장한 본문으로 다시 판정하면 입력 중에 편집기가 사라질 수 있다. 판정은 파일에서 읽은 본문으로만 한다.
+  const [unsupported, setUnsupported] = useState(() => hasUnsupportedMarkdown(file.body));
+
+  if (file.meta === null || file.metaError !== null) {
+    return <RawDocView file={file} notice="속성을 읽을 수 없는 파일입니다. 읽기 전용입니다" cause={file.metaError} />;
+  }
+  if (unsupported) return <RawDocView file={file} notice="이 앱이 표시할 수 없는 내용이 있습니다. 읽기 전용입니다" />;
+  return <EditorBody path={path} file={file} meta={file.meta} onUnsupported={() => setUnsupported(true)} />;
+}
+
+type RawDocViewProps = { file: DocFile; notice: string; cause?: string | null };
+
+// Why: 앱은 이 파일을 수정하지 않는다. 저장 제어를 등록하지 않으면 flush가 파일에 쓰지 않는다.
+function RawDocView({ file, notice, cause }: RawDocViewProps) {
   const noticeId = useId();
 
   return (
     <div className="grid gap-3 px-6 py-4">
       <div id={noticeId} className="grid gap-1 rounded-lg border border-destructive/30 bg-destructive/5 p-3 text-sm">
-        <p className="font-medium">속성을 읽을 수 없는 파일입니다. 읽기 전용입니다</p>
-        {file.metaError && <p className="text-muted-foreground">원인: {file.metaError}</p>}
+        <p className="font-medium">{notice}</p>
+        {cause && <p className="text-muted-foreground">원인: {cause}</p>}
       </div>
       <pre
         role="textbox"
@@ -67,7 +79,7 @@ function RawDocView({ file }: { file: DocFile }) {
         aria-multiline="true"
         aria-describedby={noticeId}
         tabIndex={0}
-        className="rounded-lg bg-muted p-4 font-mono text-sm whitespace-pre-wrap break-words outline-none focus-visible:ring-3 focus-visible:ring-ring/50"
+        className="rounded-lg bg-muted p-4 font-mono text-sm whitespace-pre-wrap break-words outline-none focus-visible:ring-2 focus-visible:ring-ring"
       >
         {file.body}
       </pre>
@@ -75,9 +87,9 @@ function RawDocView({ file }: { file: DocFile }) {
   );
 }
 
-type EditorBodyProps = { path: string; file: DocFile; meta: DocMeta };
+type EditorBodyProps = { path: string; file: DocFile; meta: DocMeta; onUnsupported: () => void };
 
-function EditorBody({ path, file, meta: openedMeta }: EditorBodyProps) {
+function EditorBody({ path, file, meta: openedMeta, onUnsupported }: EditorBodyProps) {
   const queryClient = useQueryClient();
   const { renaming } = useDocRename();
   // Why: 문서마다 1번만 초기화한다. 저장 뒤 캐시가 바뀌어도 편집기 내용을 다시 넣지 않는다.
@@ -115,6 +127,10 @@ function EditorBody({ path, file, meta: openedMeta }: EditorBodyProps) {
       queryClient.setQueryData(queryKeys.doc(path), next);
       // Why: 속성을 읽을 수 없게 바뀐 파일은 DocEditor가 읽기 전용 화면으로 바꾼다.
       if (next.meta === null || next.metaError !== null) return null;
+      if (hasUnsupportedMarkdown(next.body)) {
+        onUnsupported();
+        return null;
+      }
       editor.commands.setContent(parseMarkdown(next.body), { emitUpdate: false });
       const reloaded = { meta: next.meta, body: bodyOf(editor) };
       latest.current = reloaded;
@@ -126,7 +142,7 @@ function EditorBody({ path, file, meta: openedMeta }: EditorBodyProps) {
 
   return (
     <div className="flex flex-col">
-      <SaveStatus view={autosave.view} renaming={renaming} />
+      <SaveStatus view={autosave.view} renaming={renaming} onChooseConflict={autosave.reopenConflict} />
       <fieldset disabled={renaming} className="m-0 min-w-0 border-0 p-0">
         <PropertiesPanel key={panelVersion} meta={meta} onChange={changeMeta} />
       </fieldset>
@@ -138,12 +154,16 @@ function EditorBody({ path, file, meta: openedMeta }: EditorBodyProps) {
         onKeepApp={() => void autosave.keepApp(latest.current)}
         onUseFile={takeFile}
         onDefer={autosave.deferConflict}
+        // Why: `선택하기`로 연 다음 고르면 그 버튼이 사라진다. 고른 뒤에는 이어서 입력할 본문으로 간다.
+        finalFocus={() => (autosave.view.conflictPending ? true : editor.view.dom)}
       />
     </div>
   );
 }
 
-function SaveStatus({ view, renaming }: { view: AutosaveView; renaming: boolean }) {
+type SaveStatusProps = { view: AutosaveView; renaming: boolean; onChooseConflict: () => void };
+
+function SaveStatus({ view, renaming, onChooseConflict }: SaveStatusProps) {
   const failure = view.saving ? null : view.error;
   const saved = view.saved && !view.dirty && !view.saving && !failure;
 
@@ -158,6 +178,12 @@ function SaveStatus({ view, renaming }: { view: AutosaveView; renaming: boolean 
         <p role="alert" className="text-destructive">
           저장하지 못했습니다. {causeText(failure)}
         </p>
+      )}
+      {/* Why: 대화 상자가 열린 동안에도 그린다. 보류해서 닫히면 포커스가 같은 버튼으로 돌아온다. */}
+      {view.conflictPending && (
+        <Button type="button" variant="outline" size="sm" onClick={onChooseConflict}>
+          선택하기
+        </Button>
       )}
     </div>
   );

@@ -59,7 +59,11 @@ export function EntryMenu({ node, label, open, onOpenChange, onSelect, getReturn
         )}
         <DropdownMenuItem onClick={() => pick("rename")}>이름 변경</DropdownMenuItem>
         {node.kind === "doc" && <DropdownMenuItem onClick={() => pick("move")}>이동</DropdownMenuItem>}
-        <DropdownMenuItem variant="destructive" onClick={() => pick("delete")}>
+        <DropdownMenuItem
+          variant="destructive"
+          className="data-[variant=destructive]:text-red-700 data-[variant=destructive]:focus:text-red-700"
+          onClick={() => pick("delete")}
+        >
           삭제
         </DropdownMenuItem>
       </DropdownMenuContent>

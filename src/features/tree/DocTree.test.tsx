@@ -189,3 +189,61 @@ describe("DocTree 메뉴 (EntryMenu)", () => {
     expect(current.closeDoc).not.toHaveBeenCalled();
   });
 });
+
+type UnexpectedCase = {
+  item: string;
+  role: "dialog" | "alertdialog";
+  submit: (user: UserEvent, dialog: HTMLElement) => Promise<void>;
+};
+
+const unexpectedCases: UnexpectedCase[] = [
+  {
+    item: "이름 변경",
+    role: "dialog",
+    submit: async (user, dialog) => {
+      const input = within(dialog).getByRole("textbox", { name: "새 이름" });
+      await user.clear(input);
+      await user.type(input, "개요 정리");
+      await user.click(within(dialog).getByRole("button", { name: "변경" }));
+    },
+  },
+  {
+    item: "이동",
+    role: "dialog",
+    submit: async (user, dialog) => {
+      await user.click(within(dialog).getByRole("radio", { name: "수강" }));
+      await user.click(within(dialog).getByRole("button", { name: "이동" }));
+    },
+  },
+  {
+    item: "삭제",
+    role: "alertdialog",
+    submit: async (user, dialog) => {
+      await user.click(within(dialog).getByRole("button", { name: "삭제" }));
+    },
+  },
+];
+
+describe("DocTree 대화 상자 예외", () => {
+  it.each(unexpectedCases)(
+    "AC-07 $item 중 예상하지 못한 예외가 나도 대화 상자를 닫을 수 있다",
+    async ({ item, role, submit }) => {
+      const guard = installFakeGuard([]);
+      const unexpected = async () => {
+        throw new Error("예상하지 못한 오류");
+      };
+      guard.flush.mockImplementation(unexpected);
+      guard.pause.mockImplementation(unexpected);
+      const { user } = renderTree();
+
+      await chooseMenu(user, "개요", item);
+      const dialog = await screen.findByRole(role);
+      await submit(user, dialog);
+      const cancel = within(dialog).getByRole("button", { name: "취소" });
+      await waitFor(() => expect(cancel).toBeEnabled());
+      await user.click(cancel);
+
+      await waitFor(() => expect(screen.queryByRole(role)).not.toBeInTheDocument());
+    },
+  );
+});

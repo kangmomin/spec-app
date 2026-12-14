@@ -10,7 +10,7 @@
 }
 
 .doc-editor .ProseMirror:focus-visible {
-  box-shadow: inset 0 0 0 2px color-mix(in oklch, var(--ring) 50%, transparent);
+  box-shadow: inset 0 0 0 2px var(--ring);
 }
 
 .doc-editor .ProseMirror > * + * {

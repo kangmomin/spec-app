@@ -9,9 +9,9 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
-import type { TreeNode } from "@/lib/ipc";
+import { toAppError, type TreeNode } from "@/lib/ipc";
 import { TextField } from "./TextField";
-import { displayName, useEntryActions } from "./useTree";
+import { displayName, useEntryActions, type EntryResult } from "./useTree";
 
 type RenameDialogProps = {
   open: boolean;
@@ -74,8 +74,16 @@ function RenameForm({ node, busy, setBusy, onRenamed, onDone }: RenameFormProps)
     }
     setBusy(true);
     setError(null);
-    const result = await actions.rename(node, name);
-    setBusy(false);
+    let result: EntryResult;
+    try {
+      result = await actions.rename(node, name);
+    } catch (e) {
+      setError(toAppError(e).message);
+      return;
+    } finally {
+      // Why: 예상하지 못한 오류에도 실행 중 상태를 풀어야 대화 상자를 닫을 수 있다.
+      setBusy(false);
+    }
     if (result.status === "failed") {
       setError(result.message);
       return;

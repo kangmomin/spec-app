@@ -21,15 +21,17 @@ import { queryKeys } from "@/lib/queryKeys";
 export type RecordDialogProps = {
   open: boolean;
   onOpenChange: (open: boolean) => void;
+  focusAfterRecord?: () => HTMLElement | null;
 };
 
 const AUTHOR_PROMPT = "작성자 이름과 이메일을 입력하십시오";
 const NOTICE_MS = 4000;
 
-export function RecordDialog({ open, onOpenChange }: RecordDialogProps) {
+export function RecordDialog({ open, onOpenChange, focusAfterRecord }: RecordDialogProps) {
   const [busy, setBusy] = useState(false);
   // Why: 같은 알림을 연달아 띄워도 다시 읽히도록 문구 대신 표시 시각을 key로 쓴다.
   const [noticeAt, setNoticeAt] = useState<number | null>(null);
+  const recorded = useRef(false);
 
   useEffect(() => {
     if (noticeAt === null) return;
@@ -46,7 +48,16 @@ export function RecordDialog({ open, onOpenChange }: RecordDialogProps) {
           if (next || !busy) onOpenChange(next);
         }}
       >
-        <DialogContent showCloseButton={false} className="sm:max-w-md">
+        <DialogContent
+          showCloseButton={false}
+          className="sm:max-w-md"
+          // Why: 기록이 끝나면 변경이 없어져 `변경 기록` 버튼이 비활성이 되고, 그 버튼으로 돌아간 포커스가 사라진다.
+          finalFocus={() => {
+            const moveFocus = recorded.current;
+            recorded.current = false;
+            return (moveFocus && focusAfterRecord?.()) || true;
+          }}
+        >
           <DialogHeader>
             <DialogTitle>변경 기록</DialogTitle>
             <DialogDescription>기록 안 한 변경을 모두 1개의 기록으로 저장합니다. 무엇을 왜 바꾸었는지 적으십시오.</DialogDescription>
@@ -55,6 +66,7 @@ export function RecordDialog({ open, onOpenChange }: RecordDialogProps) {
             busy={busy}
             setBusy={setBusy}
             onRecorded={() => {
+              recorded.current = true;
               setNoticeAt(Date.now());
               onOpenChange(false);
             }}

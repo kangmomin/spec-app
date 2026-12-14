@@ -1,5 +1,5 @@
 import { getCurrentWindow } from "@tauri-apps/api/window";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { DocEditor } from "@/features/editor/DocEditor";
 import { SettingsView } from "@/features/settings/SettingsView";
@@ -31,6 +31,7 @@ type ShellLayoutProps = {
 function ShellLayout({ project, view, onViewChange }: ShellLayoutProps) {
   const { path } = useCurrentDoc();
   const flushBeforeAction = useFlushBeforeAction();
+  const mainRef = useRef<HTMLElement>(null);
   useCloseGuard(flushBeforeAction);
 
   async function openSettings() {
@@ -38,14 +39,20 @@ function ShellLayout({ project, view, onViewChange }: ShellLayoutProps) {
     if (await flushBeforeAction()) onViewChange("settings");
   }
 
+  function backToDoc() {
+    onViewChange("doc");
+    // Why: 누른 버튼이 화면에서 사라지면 포커스를 잃는다. 문서 화면을 담는 주 영역으로 옮긴다.
+    mainRef.current?.focus();
+  }
+
   return (
     <div className="flex h-screen overflow-hidden bg-background text-foreground">
       <Sidebar project={project} settingsOpen={view === "settings"} onOpenSettings={() => void openSettings()} />
-      <main className="flex min-w-0 flex-1 flex-col">
+      <main ref={mainRef} tabIndex={-1} className="flex min-w-0 flex-1 flex-col outline-none">
         {view === "settings" ? (
           <div className="grid min-h-0 flex-1 content-start gap-4 overflow-auto p-6">
             <div>
-              <Button variant="ghost" onClick={() => onViewChange("doc")}>
+              <Button variant="ghost" onClick={backToDoc}>
                 문서로 돌아가기
               </Button>
             </div>
@@ -53,7 +60,7 @@ function ShellLayout({ project, view, onViewChange }: ShellLayoutProps) {
           </div>
         ) : (
           <>
-            <DocHeader />
+            <DocHeader focusAfterRecord={() => mainRef.current} />
             <div className="min-h-0 flex-1 overflow-auto">
               {path ? (
                 // Why: 속성 패널의 meta와 자동 저장은 편집기가 가지므로 패널은 DocEditor 안에 둔다.

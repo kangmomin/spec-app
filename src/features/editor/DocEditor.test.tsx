@@ -1,4 +1,4 @@
-import { act, screen, waitFor } from "@testing-library/react";
+import { act, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { DocFile, DocMeta, ProjectInfo, WriteResult } from "@/lib/ipc";
@@ -326,6 +326,78 @@ describe("DocEditor 열기만 할 때", () => {
     unmount();
     await advance(1000);
 
+    expect(callsOf(calls, "write_doc")).toHaveLength(0);
+  });
+});
+
+async function deferConflict() {
+  const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+  const dialog = await screen.findByRole("alertdialog");
+  await user.click(within(dialog).getByRole("button", { name: "나중에 고르기" }));
+  await waitFor(() => expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument());
+}
+
+describe("DocEditor 충돌 선택 보류", () => {
+  const conflictSetup: Setup = {
+    docs: { [PATH_A]: docFile(PATH_A, BODY_A, "hash-1") },
+    write: () => {
+      throw appError("CONFLICT");
+    },
+  };
+
+  it("EC-11 나중에 고르기 뒤에는 입력해도 자동 저장이 대화 상자를 다시 열지 않고 파일에 쓰지 않는다", async () => {
+    const { user, body, calls } = await renderEditor(PATH_A, conflictSetup);
+    await user.type(body, "첫 입력");
+    await advance(1100);
+    await deferConflict();
+
+    await user.type(body, "둘째 입력");
+    await advance(3000);
+
+    expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
+    expect(callsOf(calls, "write_doc")).toHaveLength(1);
+    expect(screen.getByText(/다른 프로그램이 이 문서를 바꾸었습니다/)).toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: "선택하기" }));
+    expect(await screen.findByRole("alertdialog")).toBeInTheDocument();
+    expect(callsOf(calls, "write_doc")).toHaveLength(1);
+  });
+
+  it("EC-11 나중에 고르기 뒤의 flush는 대화 상자를 다시 열고 CONFLICT를 돌려준다", async () => {
+    const { user, body, calls } = await renderEditor(PATH_A, conflictSetup);
+    await user.type(body, "첫 입력");
+    await advance(1100);
+    await deferConflict();
+
+    let result: FlushResult | undefined;
+    await act(async () => {
+      result = await getSaveGuard().flush();
+    });
+
+    expect(result).toEqual({ ok: false, error: expect.objectContaining({ code: "CONFLICT" }) });
+    expect(await screen.findByRole("alertdialog")).toBeInTheDocument();
+    expect(callsOf(calls, "write_doc")).toHaveLength(1);
+  });
+});
+
+describe("DocEditor 표시할 수 없는 Markdown", () => {
+  it("C-8 이미지가 있는 문서는 안내 문구를 표시하고 입력해도 write_doc을 호출하지 않는다", async () => {
+    const markdown = "# 도식\n\n![구성도](a.png)\n\n유예 기간 7일\n";
+    const { user, body, calls } = await renderEditor("도식.md", {
+      docs: { "도식.md": docFile("도식.md", markdown, "hash-1") },
+    });
+
+    expect(screen.getByText("이 앱이 표시할 수 없는 내용이 있습니다. 읽기 전용입니다")).toBeInTheDocument();
+    expect(body).toHaveTextContent("![구성도](a.png)");
+    await user.type(body, "추가 문장");
+    await advance(2000);
+    let result: FlushResult | undefined;
+    await act(async () => {
+      result = await getSaveGuard().flush();
+    });
+
+    expect(body).not.toHaveTextContent("추가 문장");
+    expect(result).toEqual({ ok: true });
     expect(callsOf(calls, "write_doc")).toHaveLength(0);
   });
 });
