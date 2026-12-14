@@ -1,4 +1,5 @@
 pub mod docs;
+pub mod mcp;
 pub mod project;
 pub mod update;
 pub mod vcs;

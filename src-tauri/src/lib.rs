@@ -1,7 +1,8 @@
 mod commands;
-pub mod mcp;
+mod mcp;
 
 use commands::{AppPaths, ProjectState};
+use mcp::{McpState, ToolDeps};
 use spec_core::author::{CONFIG_DIR_ENV, choose_config_dir};
 use tauri::Manager;
 
@@ -23,7 +24,14 @@ pub fn run() {
         .setup(|app| {
             let config_dir = choose_config_dir(std::env::var_os(CONFIG_DIR_ENV), app.path().app_config_dir().ok())
                 .ok_or("앱 설정 폴더를 찾을 수 없습니다")?;
-            app.manage(AppPaths { config_dir });
+            let paths = AppPaths { config_dir };
+            let deps = ToolDeps {
+                project: app.state::<ProjectState>().inner().clone(),
+                sources: paths.author_sources(),
+                notify: commands::mcp::docs_changed_notifier(app.handle().clone()),
+            };
+            app.manage(McpState::init(deps, paths.config_dir.clone()));
+            app.manage(paths);
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
@@ -43,6 +51,8 @@ pub fn run() {
             commands::vcs::get_author,
             commands::vcs::set_author,
             commands::update::update_enabled,
+            commands::mcp::get_mcp_status,
+            commands::mcp::set_mcp_enabled,
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");

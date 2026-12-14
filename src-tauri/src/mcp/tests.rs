@@ -8,7 +8,8 @@ use spec_core::project::create_project;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::TcpStream;
 
-use super::{ServerHandle, ToolDeps, start};
+use super::config::{self, MCP_FILE, McpConfig};
+use super::{McpState, McpStatus, ServerHandle, ToolDeps, port_unavailable, start, url};
 use crate::commands::ProjectState;
 
 const TOOL_NAMES: [&str; 11] = [
@@ -357,4 +358,111 @@ async fn mcp_start_on_busy_port_fails_and_stop_releases_port() {
     assert_eq!(response["result"]["tools"].as_array().unwrap().len(), TOOL_NAMES.len());
     again.stop().await;
     assert!(TcpStream::connect(("127.0.0.1", port)).await.is_err(), "끈 뒤에는 연결을 받지 않아야 한다");
+}
+
+fn free_port() -> u16 {
+    std::net::TcpListener::bind(("127.0.0.1", 0)).unwrap().local_addr().unwrap().port()
+}
+
+fn state_in(dir: &Path) -> McpState {
+    let deps = ToolDeps { project: ProjectState::default(), sources: sources_in(dir), notify: Arc::new(|_| {}) };
+    McpState::init(deps, dir.join("app-config"))
+}
+
+fn saved(dir: &Path) -> Option<Value> {
+    fs::read(dir.join("app-config").join(MCP_FILE)).ok().map(|b| serde_json::from_slice(&b).unwrap())
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn mcp_state_is_off_by_default() {
+    let dir = tempfile::tempdir().unwrap();
+
+    let status = state_in(dir.path()).status().await;
+
+    assert_eq!(
+        status,
+        McpStatus { enabled: false, running: false, port: 47600, url: "http://127.0.0.1:47600/mcp".into(), error: None }
+    );
+    assert_eq!(saved(dir.path()), None);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn mcp_state_enable_starts_server_and_disable_stops_it() {
+    let dir = tempfile::tempdir().unwrap();
+    let state = state_in(dir.path());
+    let port = free_port();
+
+    let on = state.set_enabled(true, Some(i64::from(port))).await.unwrap();
+    let listed = rpc(port, "tools/list", json!({})).await;
+    let off = state.set_enabled(false, None).await.unwrap();
+
+    assert_eq!(on, McpStatus { enabled: true, running: true, port, url: url(port), error: None });
+    assert_eq!(listed["result"]["tools"].as_array().unwrap().len(), TOOL_NAMES.len());
+    assert_eq!(off, McpStatus { enabled: false, running: false, port, url: url(port), error: None });
+    assert!(TcpStream::connect(("127.0.0.1", port)).await.is_err());
+    assert_eq!(saved(dir.path()), Some(json!({ "enabled": false, "port": port })));
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn mcp_state_busy_port_saves_enabled_and_reports_error_then_retry_starts() {
+    let dir = tempfile::tempdir().unwrap();
+    let state = state_in(dir.path());
+    let blocker = std::net::TcpListener::bind(("127.0.0.1", 0)).unwrap();
+    let port = blocker.local_addr().unwrap().port();
+
+    let failed = state.set_enabled(true, Some(i64::from(port))).await.unwrap();
+
+    assert_eq!(failed, McpStatus { enabled: true, running: false, port, url: url(port), error: Some(port_unavailable(port)) });
+    assert_eq!(saved(dir.path()), Some(json!({ "enabled": true, "port": port })));
+    drop(blocker);
+    let retried = state.set_enabled(true, None).await.unwrap();
+    assert_eq!((retried.running, retried.error), (true, None));
+    state.set_enabled(false, None).await.unwrap();
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn mcp_state_rejects_port_out_of_range_without_saving() {
+    let dir = tempfile::tempdir().unwrap();
+    let state = state_in(dir.path());
+
+    for port in [-1, 0, 80, 1023, 65536, 70000] {
+        let err = state.set_enabled(true, Some(port)).await.unwrap_err();
+        assert_eq!(serde_json::to_value(&err).unwrap()["code"], "NAME_INVALID", "{port}");
+    }
+    assert_eq!(saved(dir.path()), None);
+    assert!(!state.status().await.running);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn mcp_state_init_starts_server_when_saved_enabled() {
+    let dir = tempfile::tempdir().unwrap();
+    let port = free_port();
+    config::save(&dir.path().join("app-config"), &McpConfig { enabled: true, port }).unwrap();
+
+    let state = state_in(dir.path());
+
+    assert_eq!(state.status().await, McpStatus { enabled: true, running: true, port, url: url(port), error: None });
+    let listed = rpc(port, "tools/list", json!({})).await;
+    assert!(listed["result"]["tools"].is_array());
+    state.set_enabled(false, None).await.unwrap();
+}
+
+#[test]
+fn mcp_port_unavailable_message_uses_korean_particle() {
+    assert_eq!(port_unavailable(47600), "포트 47600을 사용할 수 없습니다");
+    assert_eq!(port_unavailable(47601), "포트 47601을 사용할 수 없습니다");
+    assert_eq!(port_unavailable(47602), "포트 47602를 사용할 수 없습니다");
+    assert_eq!(port_unavailable(50004), "포트 50004를 사용할 수 없습니다");
+    assert_eq!(port_unavailable(50005), "포트 50005를 사용할 수 없습니다");
+    assert_eq!(port_unavailable(50009), "포트 50009를 사용할 수 없습니다");
+    assert_eq!(port_unavailable(50010), "포트 50010을 사용할 수 없습니다");
+}
+
+#[test]
+fn contract_mcp_status_serializes_camel_case() {
+    let status = McpStatus { enabled: true, running: false, port: 47600, url: url(47600), error: Some("e".into()) };
+    assert_eq!(
+        serde_json::to_value(status).unwrap(),
+        json!({ "enabled": true, "running": false, "port": 47600, "url": "http://127.0.0.1:47600/mcp", "error": "e" })
+    );
 }
