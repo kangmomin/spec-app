@@ -1,6 +1,7 @@
 //! spec-app의 핵심 로직. Tauri에 의존하지 않는다.
 
 pub mod author;
+pub mod docs;
 pub mod error;
 pub mod fsio;
 pub mod project;

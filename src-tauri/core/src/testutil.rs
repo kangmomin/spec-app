@@ -1,9 +1,46 @@
+use std::fs;
 use std::path::Path;
 use std::sync::Once;
 
 use git2::{ConfigLevel, Repository};
 
 use crate::author::{Author, AuthorSources};
+use crate::project::{ProjectCtx, create_project};
+
+pub(crate) struct TestProject {
+    _dir: tempfile::TempDir,
+    pub ctx: ProjectCtx,
+}
+
+impl TestProject {
+    pub fn root(&self) -> &Path {
+        self.ctx.root()
+    }
+
+    pub fn docs(&self) -> &Path {
+        self.ctx.docs_dir()
+    }
+}
+
+// Why: 프로젝트 폴더 옆에 앱 설정 폴더와 "문서 위치 밖" 폴더를 둘 수 있도록 하위 폴더에 만든다.
+pub(crate) fn new_project() -> TestProject {
+    let dir = tempfile::tempdir().unwrap();
+    let proj = dir.path().join("proj");
+    fs::create_dir(&proj).unwrap();
+    let sources = sources_in(dir.path());
+    let ctx = create_project(&path_str(&proj), "내신인강", "NSI", Some(test_author()), &sources).unwrap();
+    TestProject { _dir: dir, ctx }
+}
+
+pub(crate) fn write_doc_file(t: &TestProject, rel: &str, text: &str) {
+    let path = t.docs().join(rel);
+    fs::create_dir_all(path.parent().unwrap()).unwrap();
+    fs::write(path, text).unwrap();
+}
+
+pub(crate) fn read_text(t: &TestProject, rel: &str) -> String {
+    fs::read_to_string(t.docs().join(rel)).unwrap()
+}
 
 // Why: 테스트가 PC의 전역 Git 설정을 읽지 않게 한다. git2를 쓰는 테스트는 먼저 부른다.
 pub(crate) fn isolate_git() {

@@ -73,7 +73,7 @@ impl RelPath {
 }
 
 // Why: `.` 시작 요소를 막으면 `..`와 `.git`이 함께 막히고, `\`·`:` 금지로 절대 경로·드라이브 표기가 막힌다.
-fn is_valid_segment(seg: &str) -> bool {
+pub(crate) fn is_valid_segment(seg: &str) -> bool {
     !seg.is_empty() && !seg.starts_with('.') && !seg.chars().any(|c| c == '\\' || c == ':' || c.is_control())
 }
 
