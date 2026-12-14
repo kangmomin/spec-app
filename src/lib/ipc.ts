@@ -95,3 +95,5 @@ export const getStatus = () => invoke<StatusInfo>("get_status");
 export const recordChanges = (reason: string) => invoke<RecordInfo>("record_changes", { reason });
 export const getAuthor = () => invoke<Author | null>("get_author");
 export const setAuthor = (name: string, email: string) => invoke<void>("set_author", { name, email });
+
+export const updateEnabled = () => invoke<boolean>("update_enabled");

@@ -9,6 +9,7 @@ use tauri::async_runtime::Mutex;
 pub fn run() {
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
+        .plugin(tauri_plugin_updater::Builder::new().build())
         .manage(ProjectState(Mutex::new(None)))
         .setup(|app| {
             let config_dir = choose_config_dir(std::env::var_os(CONFIG_DIR_ENV), app.path().app_config_dir().ok())
@@ -32,6 +33,7 @@ pub fn run() {
             commands::vcs::record_changes,
             commands::vcs::get_author,
             commands::vcs::set_author,
+            commands::update::update_enabled,
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");

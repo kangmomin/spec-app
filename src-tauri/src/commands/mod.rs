@@ -1,5 +1,6 @@
 pub mod docs;
 pub mod project;
+pub mod update;
 pub mod vcs;
 
 use std::path::PathBuf;
