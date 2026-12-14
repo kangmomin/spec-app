@@ -24,7 +24,7 @@ export function mockCommands(handlers: Record<string, IpcHandler>): { calls: Ipc
 }
 
 /** 명령 처리기 안에서 던지는 AppError를 만든다 */
-export function appError(code: ErrorCode, message = code): AppError {
+export function appError(code: ErrorCode, message: string = code): AppError {
   return { code, message };
 }
 
