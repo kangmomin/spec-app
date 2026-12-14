@@ -1,5 +1,6 @@
 use std::sync::Arc;
 
+use rmcp::handler::server::router::tool::ToolRouter;
 use rmcp::handler::server::wrapper::Parameters;
 use rmcp::model::{CallToolResult, ContentBlock};
 use rmcp::{ErrorData, ServerHandler, schemars, tool, tool_handler, tool_router};
@@ -9,6 +10,7 @@ use spec_core::docs::{self, DocMeta, DocStatus};
 use spec_core::project::ProjectCtx;
 use spec_core::vcs::record;
 use spec_core::{AppError, ErrorCode};
+use spec_remote_proto::Scope;
 
 use crate::commands::vcs::record_with_author;
 use crate::commands::{ProjectState, with_project};
@@ -17,6 +19,8 @@ pub type Notify = Arc<dyn Fn(Vec<String>) + Send + Sync>;
 
 const DEFAULT_SEARCH_LIMIT: usize = 20;
 const MAX_SEARCH_LIMIT: usize = 100;
+// Why: 허용 목록이다. 새 도구를 더해도 여기 적지 않으면 읽기 전용 key에는 보이지도 실행되지도 않는다.
+pub const READ_TOOLS: [&str; 4] = ["list_docs", "read_doc", "search_docs", "get_status"];
 
 #[derive(Clone)]
 pub struct ToolDeps {
@@ -28,6 +32,7 @@ pub struct ToolDeps {
 #[derive(Clone)]
 pub struct SpecTools {
     deps: ToolDeps,
+    scope: Scope,
 }
 
 #[derive(Deserialize, schemars::JsonSchema)]
@@ -172,7 +177,20 @@ fn to_result<T: Serialize>(result: Result<T, AppError>) -> Result<CallToolResult
 
 impl SpecTools {
     pub fn new(deps: ToolDeps) -> Self {
-        Self { deps }
+        Self::with_scope(deps, Scope::Full)
+    }
+
+    pub fn with_scope(deps: ToolDeps, scope: Scope) -> Self {
+        Self { deps, scope }
+    }
+
+    // Why: 도구 목록·실행·조회가 모두 이 라우터를 거친다. 라우터에 없는 도구는 목록에 없고 실행하면 JSON-RPC 오류가 된다.
+    fn router(&self) -> ToolRouter<Self> {
+        let mut router = Self::tool_router();
+        if self.scope == Scope::Read {
+            router.map.retain(|name, _| READ_TOOLS.contains(&name.as_ref()));
+        }
+        router
     }
 
     async fn read<T, F>(&self, f: F) -> Result<CallToolResult, ErrorData>
@@ -327,6 +345,7 @@ impl SpecTools {
 }
 
 #[tool_handler(
+    router = self.router(),
     name = "spec-app",
     instructions = "Planning documents of the project that is open in the spec-app desktop app. \
         Paths are relative to the docs folder, use '/', and '' means the docs folder itself. \

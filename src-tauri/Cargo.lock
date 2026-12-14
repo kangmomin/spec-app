@@ -4717,6 +4717,7 @@ dependencies = [
  "serde",
  "serde_json",
  "spec_core",
+ "spec_remote_proto",
  "tauri",
  "tauri-build",
  "tauri-plugin-dialog",

@@ -1,4 +1,7 @@
 pub mod config;
+// Why: 원격 연결 모듈을 더하기 전까지는 테스트만 쓴다.
+#[cfg_attr(not(test), allow(dead_code, unused_imports))]
+mod direct;
 mod tools;
 
 #[cfg(test)]
@@ -18,6 +21,8 @@ use tokio_util::sync::CancellationToken;
 
 use crate::commands::blocking;
 use config::McpConfig;
+#[cfg_attr(not(test), allow(unused_imports))]
+pub use direct::JsonHandler;
 pub use tools::{Notify, ToolDeps};
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
