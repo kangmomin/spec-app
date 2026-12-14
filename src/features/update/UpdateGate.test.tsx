@@ -112,6 +112,25 @@ describe("UpdateGate", () => {
     expect(screen.queryByRole("alert")).not.toBeInTheDocument();
   });
 
+  it("5초 제한 뒤에 새 버전 확인 결과가 늦게 와도 설치하지 않고 주 화면을 유지한다", async () => {
+    vi.useFakeTimers();
+    mockCommands({ update_enabled: () => true });
+    let resolveCheck: (value: Update | null) => void = () => {};
+    checkMock.mockReturnValue(new Promise((resolve) => (resolveCheck = resolve)));
+    const { update, install } = fakeUpdate("0.2.0", () => new Promise<void>(() => {}));
+    renderGate();
+
+    await act(() => vi.advanceTimersByTimeAsync(5_000));
+    expect(screen.getByText("주 화면")).toBeInTheDocument();
+
+    resolveCheck(update);
+    await act(() => vi.advanceTimersByTimeAsync(0));
+
+    expect(install).not.toHaveBeenCalled();
+    expect(screen.getByText("주 화면")).toBeInTheDocument();
+    expect(screen.queryByRole("status")).not.toBeInTheDocument();
+  });
+
   it("내려받기 또는 설치가 실패하면 주 화면과 알림 1개를 표시하고 알림을 닫을 수 있다", async () => {
     mockCommands({ update_enabled: () => true });
     const { update, install } = fakeUpdate("0.2.0", () => Promise.reject(new Error("signature verification failed")));

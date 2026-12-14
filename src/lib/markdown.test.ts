@@ -113,3 +113,33 @@ describe("hasUnsupportedMarkdown", () => {
     expect(hasUnsupportedMarkdown(markdown)).toBe(false);
   });
 });
+
+const BR_TABLE = "| 항목 | 값 |\n| --- | --- |\n| 유예 | 14일<br>연장 가능 |\n";
+
+// Why: 왕복 결과에 같은 종류가 하나라도 남으면 다른 곳의 손실을 놓친다. 표 직렬화기는 칸의 줄바꿈을 `<br>`로 다시 쓴다.
+const partlyLost: { label: string; markdown: string }[] = [
+  { label: "표 칸 <br>과 다른 줄의 이미지 HTML", markdown: `${BR_TABLE}\n<img src="flow.png" width="400">\n` },
+  { label: "표 칸 <br>과 HTML 주석", markdown: `${BR_TABLE}\n<!-- 검토 필요 -->\n\n본문\n` },
+  { label: "표 칸 <br>과 details", markdown: `${BR_TABLE}\n<details>\n<summary>더보기</summary>\n\n내용\n\n</details>\n` },
+  { label: "제목과 목록 항목 안의 제목", markdown: "# 정책\n\n- # 목록 안 제목\n- 둘째\n" },
+  { label: "머리글보다 칸이 많은 표 행", markdown: "| 항목 | 값 |\n|---|---|\n| 유예 | 14일 | 비고: 환불 불가 |\n" },
+  { label: "인용 안 표의 머리글보다 칸이 많은 행", markdown: "> | 항목 | 값 |\n> | --- | --- |\n> | 유예 | 14일 | 비고 |\n" },
+];
+
+const keptTables: { label: string; markdown: string }[] = [
+  { label: "표 칸 <br>만 있는 문서", markdown: BR_TABLE },
+  { label: "칸 수가 맞고 \\| 이스케이프가 있는 표", markdown: "| 항목 | 값 |\n| --- | --- |\n| 기호 | a \\| b |\n" },
+  { label: "칸 안 코드에 | 가 있는 표", markdown: "| 항목 | 값 |\n| --- | --- |\n| 코드 | `a|b` |\n" },
+  { label: "머리글보다 칸이 적은 표 행", markdown: "| 항목 | 값 | 비고 |\n| --- | --- | --- |\n| 유예 | 14일 |\n" },
+  { label: "머리글 밖의 칸이 비어 있는 표 행", markdown: "| 항목 | 값 |\n| --- | --- |\n| 유예 | 14일 | |\n" },
+];
+
+describe("hasUnsupportedMarkdown 일부 손실", () => {
+  it.each(partlyLost)("C-8 $label 이 있는 문서는 표시할 수 없는 Markdown으로 판정한다", ({ markdown }) => {
+    expect(hasUnsupportedMarkdown(markdown)).toBe(true);
+  });
+
+  it.each(keptTables)("C-8 $label 은 편집할 수 있는 Markdown으로 판정한다", ({ markdown }) => {
+    expect(hasUnsupportedMarkdown(markdown)).toBe(false);
+  });
+});
