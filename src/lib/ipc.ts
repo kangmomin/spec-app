@@ -44,6 +44,8 @@ export type RecordInfo = { commitId: string; fileCount: number };
 export type Author = { name: string; email: string };
 export type CreatedDoc = { path: string; meta: DocMeta };
 export type WriteResult = { hash: string; written: boolean };
+/** Why: url은 꺼져 있어도 저장된 포트로 채워진다. 포트를 쓸 수 없으면 enabled는 true, running은 false, error에 문구가 있다 */
+export type McpStatus = { enabled: boolean; running: boolean; port: number; url: string; error: string | null };
 
 export type ErrorCode =
   | "NOT_A_PROJECT"
@@ -97,3 +99,8 @@ export const getAuthor = () => invoke<Author | null>("get_author");
 export const setAuthor = (name: string, email: string) => invoke<void>("set_author", { name, email });
 
 export const updateEnabled = () => invoke<boolean>("update_enabled");
+
+export const getMcpStatus = () => invoke<McpStatus>("get_mcp_status");
+/** Why: port가 null이면 Rust가 저장된 포트를 그대로 쓴다 */
+export const setMcpEnabled = (enabled: boolean, port: number | null = null) =>
+  invoke<McpStatus>("set_mcp_enabled", { enabled, port });

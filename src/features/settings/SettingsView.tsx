@@ -4,8 +4,9 @@ import { Button } from "@/components/ui/button";
 import { AuthorFields } from "@/features/project/AuthorFields";
 import { getAuthor, setAuthor, toAppError, type AppError, type Author } from "@/lib/ipc";
 import { queryKeys } from "@/lib/queryKeys";
+import { McpSection } from "./McpSection";
 
-// shortcut: 작성자 이름·이메일만 둔다, 원격 백업 설정은 PR 3에서 추가한다.
+// shortcut: 원격 백업 설정은 PR 3에서 추가한다.
 export function SettingsView() {
   const headingId = useId();
 
@@ -15,6 +16,7 @@ export function SettingsView() {
         설정
       </h2>
       <AuthorSection />
+      <McpSection />
     </section>
   );
 }

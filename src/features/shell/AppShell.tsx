@@ -8,6 +8,7 @@ import { CurrentDocProvider, useCurrentDoc } from "./CurrentDocContext";
 import { DocHeader } from "./DocHeader";
 import { useFlushBeforeAction } from "./SaveFailedDialog";
 import { Sidebar } from "./Sidebar";
+import { useDocsChanged } from "./useDocsChanged";
 
 type View = "doc" | "settings";
 
@@ -33,6 +34,7 @@ function ShellLayout({ project, view, onViewChange }: ShellLayoutProps) {
   const flushBeforeAction = useFlushBeforeAction();
   const mainRef = useRef<HTMLElement>(null);
   useCloseGuard(flushBeforeAction);
+  useDocsChanged();
 
   async function openSettings() {
     if (view === "settings") return;
