@@ -22,7 +22,10 @@ const CONNECT_TIMEOUT: Duration = Duration::from_secs(20);
 const AUTH_TIMEOUT: Duration = Duration::from_secs(10);
 // Why: 앱이 연결 1개에 허용하는 동시 스트림 수와 같다. 더 보내도 앱 쪽에서 기다린다.
 const MAX_IN_FLIGHT: usize = 8;
+// Why: 앱이 받는 요청 크기와 같다. 이보다 긴 줄은 보낼 수 없으므로 끝까지 모으지 않고 버린다.
+const MAX_LINE_BYTES: usize = MAX_REQUEST_BYTES;
 const PARSE_ERROR: i64 = -32700;
+const INTERNAL_ERROR: i64 = -32603;
 const CONNECT_FAILED: i64 = -32000;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -179,17 +182,68 @@ fn error_line(id: Value, code: i64, message: &str) -> Vec<u8> {
     json!({ "jsonrpc": "2.0", "id": id, "error": { "code": code, "message": message } }).to_string().into_bytes()
 }
 
+// Why: 앱의 응답을 그대로 쓰지 않는다. 이 요청에 대한 응답 객체인지 확인하고 다시 직렬화해서 1줄로 쓴다.
+// 줄바꿈으로 다른 메시지를 끼워 넣거나 AI 도구에 요청을 보내지 못한다.
+fn checked_response(response: &[u8], request_id: Option<&Value>) -> Option<Vec<u8>> {
+    let value = serde_json::from_slice::<Value>(response).ok()?;
+    let object = value.as_object()?;
+    let same_id = object.get("id") == Some(request_id.unwrap_or(&Value::Null));
+    let is_response = (object.contains_key("result") || object.contains_key("error")) && !object.contains_key("method");
+    if !(same_id && is_response) {
+        return None;
+    }
+    serde_json::to_vec(&value).ok()
+}
+
 // Why: 응답을 받을 쪽(id가 있는 요청)에만 오류를 돌려준다. 알림에 응답을 쓰면 AI 도구가 모르는 메시지를 받는다.
 async fn handle_line(client: &Client, line: &[u8]) -> Option<Vec<u8>> {
     let Ok(message) = serde_json::from_slice::<Value>(line) else {
         return Some(error_line(Value::Null, PARSE_ERROR, "Parse error"));
     };
-    match client.request(line).await {
-        Ok(response) => response,
-        Err(e) => {
-            eprintln!("spec-app-connect: {e}");
-            let id = message.get("id").filter(|_| message.get("method").is_some()).cloned()?;
-            Some(error_line(id, CONNECT_FAILED, &e.to_string()))
+    let (code, error) = match client.request(line).await {
+        Ok(None) => return None,
+        Ok(Some(response)) => match checked_response(&response, message.get("id")) {
+            Some(checked) => return Some(checked),
+            None => (INTERNAL_ERROR, ClientError::Protocol),
+        },
+        Err(e) => (CONNECT_FAILED, e),
+    };
+    eprintln!("spec-app-connect: {error}");
+    let id = message.get("id").filter(|_| message.get("method").is_some()).cloned()?;
+    Some(error_line(id, code, &error.to_string()))
+}
+
+enum Line {
+    Text,
+    TooLong,
+    End,
+}
+
+// Why: 줄 1개를 상한까지만 모은다. 상한을 넘으면 그 줄의 나머지는 읽고 버리기만 해서 메모리를 더 쓰지 않는다.
+async fn read_line<R: AsyncBufRead + Unpin>(input: &mut R, buf: &mut Vec<u8>) -> io::Result<Line> {
+    buf.clear();
+    let mut too_long = false;
+    loop {
+        let chunk = input.fill_buf().await?;
+        if chunk.is_empty() {
+            return Ok(match (too_long, buf.is_empty()) {
+                (true, _) => Line::TooLong,
+                (false, true) => Line::End,
+                (false, false) => Line::Text,
+            });
+        }
+        let newline = chunk.iter().position(|&b| b == b'\n');
+        let end = newline.unwrap_or(chunk.len());
+        if !too_long && buf.len() + end > MAX_LINE_BYTES {
+            too_long = true;
+            buf.clear();
+        }
+        if !too_long {
+            buf.extend_from_slice(&chunk[..end]);
+        }
+        input.consume(newline.map_or(end, |i| i + 1));
+        if newline.is_some() {
+            return Ok(if too_long { Line::TooLong } else { Line::Text });
         }
     }
 }
@@ -214,9 +268,14 @@ where
     let mut tasks = JoinSet::new();
     let mut buf = Vec::new();
     loop {
-        buf.clear();
-        if input.read_until(b'\n', &mut buf).await? == 0 {
-            break;
+        match read_line(&mut input, &mut buf).await? {
+            Line::End => break,
+            Line::TooLong => {
+                eprintln!("spec-app-connect: {}", ClientError::TooLarge);
+                let _ = tx.send(error_line(Value::Null, CONNECT_FAILED, &ClientError::TooLarge.to_string()));
+                continue;
+            }
+            Line::Text => {}
         }
         let line = buf.trim_ascii().to_vec();
         if line.is_empty() {

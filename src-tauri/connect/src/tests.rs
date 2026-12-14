@@ -19,6 +19,32 @@ use super::{Client, ClientError, run};
 enum Mode {
     Echo,
     CloseAfterEachRequest,
+    Reply(Reply),
+}
+
+// Why: 앱이 보낼 수 있는 이상한 응답이다. 연결 프로그램이 이를 AI 도구에 그대로 넘기지 않는지 확인한다.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+enum Reply {
+    TwoLines,
+    OtherId,
+    ServerRequest,
+    Pretty,
+}
+
+impl Reply {
+    fn body(self, id: &Value) -> Vec<u8> {
+        let text = match self {
+            Self::TwoLines => format!(
+                "{}\n{}",
+                json!({ "jsonrpc": "2.0", "id": id, "result": {} }),
+                json!({ "jsonrpc": "2.0", "id": 999, "method": "sampling/createMessage", "params": {} })
+            ),
+            Self::OtherId => json!({ "jsonrpc": "2.0", "id": 999, "result": {} }).to_string(),
+            Self::ServerRequest => json!({ "jsonrpc": "2.0", "id": id, "method": "sampling/createMessage", "params": {} }).to_string(),
+            Self::Pretty => serde_json::to_string_pretty(&json!({ "jsonrpc": "2.0", "id": id, "result": { "text": "줄\n바꿈" } })).unwrap(),
+        };
+        text.into_bytes()
+    }
 }
 
 // Why: 앱 대신 같은 전송 형식으로 답하는 가짜 앱이다. 연결 수와 받은 스트림 수를 센다.
@@ -82,9 +108,10 @@ async fn serve(conn: Connection, key: AccessKey, mode: Mode, streams: Arc<Atomic
         streams.fetch_add(1, Ordering::SeqCst);
         let Ok(body) = read_frame(&mut recv, MAX_REQUEST_BYTES).await else { return };
         let message: Value = serde_json::from_slice(&body).unwrap();
-        let out = match message.get("id") {
-            Some(id) => json!({ "jsonrpc": "2.0", "id": id, "result": { "method": message["method"] } }).to_string().into_bytes(),
-            None => Vec::new(),
+        let out = match (mode, message.get("id")) {
+            (_, None) => Vec::new(),
+            (Mode::Reply(reply), Some(id)) => reply.body(id),
+            (_, Some(id)) => json!({ "jsonrpc": "2.0", "id": id, "result": { "method": message["method"] } }).to_string().into_bytes(),
         };
         let _ = write_frame(&mut send, &out).await;
         if mode == Mode::CloseAfterEachRequest {
@@ -99,8 +126,8 @@ fn request(id: u64, method: &str) -> String {
     json!({ "jsonrpc": "2.0", "id": id, "method": method, "params": {} }).to_string()
 }
 
-// Why: stdin 대신 줄 묶음을, stdout 대신 메모리 파이프를 넘겨 실행 결과 줄을 모은다.
-async fn run_lines(client: Client, input: &str) -> Vec<Value> {
+// Why: stdin 대신 줄 묶음을, stdout 대신 메모리 파이프를 넘겨 실행 결과를 모은다.
+async fn run_output(client: Client, input: &str) -> String {
     let (writer, mut reader) = tokio::io::duplex(1 << 20);
     let collect = tokio::spawn(async move {
         let mut out = String::new();
@@ -110,6 +137,11 @@ async fn run_lines(client: Client, input: &str) -> Vec<Value> {
     run(Arc::new(client), BufReader::new(input.as_bytes()), writer).await.unwrap();
     let out = collect.await.unwrap();
     assert!(out.is_empty() || out.ends_with('\n'), "{out:?}");
+    out
+}
+
+async fn run_lines(client: Client, input: &str) -> Vec<Value> {
+    let out = run_output(client, input).await;
     let mut lines: Vec<Value> = out.lines().map(|l| serde_json::from_str(l).unwrap()).collect();
     lines.sort_by_key(|v| v["id"].as_u64());
     lines
@@ -207,6 +239,51 @@ async fn connect_too_large_request_is_refused_before_sending() {
 
     assert_eq!(err, ClientError::TooLarge);
     assert_eq!(app.connections.load(Ordering::SeqCst), 0);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn connect_writes_only_one_error_line_for_a_broken_app_response() {
+    for reply in [Reply::TwoLines, Reply::OtherId, Reply::ServerRequest] {
+        let app = FakeApp::start(Mode::Reply(reply)).await;
+        let client = app.client(app.key.clone(), app.id()).await;
+
+        let out = run_output(client, &format!("{}\n", request(1, "tools/list"))).await;
+
+        assert_eq!(out.lines().count(), 1, "{reply:?} {out:?}");
+        let line: Value = serde_json::from_str(out.trim_end()).unwrap();
+        assert_eq!(line["id"], 1, "{reply:?} {out:?}");
+        assert_eq!(line["error"]["code"], -32603, "{reply:?} {out:?}");
+        assert!(line.get("result").is_none() && line.get("method").is_none(), "{reply:?} {out:?}");
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn connect_rewrites_a_multi_line_app_response_as_one_line() {
+    let app = FakeApp::start(Mode::Reply(Reply::Pretty)).await;
+    let client = app.client(app.key.clone(), app.id()).await;
+
+    let out = run_output(client, &format!("{}\n", request(1, "a"))).await;
+
+    assert_eq!(out.lines().count(), 1, "{out:?}");
+    assert_eq!(
+        serde_json::from_str::<Value>(out.trim_end()).unwrap(),
+        json!({ "jsonrpc": "2.0", "id": 1, "result": { "text": "줄\n바꿈" } })
+    );
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn connect_drops_a_stdin_line_over_four_mib_and_keeps_reading() {
+    let app = FakeApp::start(Mode::Echo).await;
+    let client = app.client(app.key.clone(), app.id()).await;
+    let big = format!("{{\"jsonrpc\":\"2.0\",\"id\":7,\"method\":\"x\",\"params\":\"{}\"}}", "a".repeat(MAX_REQUEST_BYTES));
+
+    let lines = run_lines(client, &format!("{big}\n{}\n", request(2, "tools/list"))).await;
+
+    assert_eq!(lines.len(), 2, "{lines:?}");
+    assert_eq!(lines[0]["id"], Value::Null, "버린 줄의 id는 알 수 없다");
+    assert_eq!(lines[0]["error"]["message"], ClientError::TooLarge.to_string());
+    assert_eq!(lines[1], json!({ "jsonrpc": "2.0", "id": 2, "result": { "method": "tools/list" } }));
+    assert_eq!(app.streams.load(Ordering::SeqCst), 2, "인증 1 + 요청 1");
 }
 
 #[test]
