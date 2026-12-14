@@ -23,7 +23,7 @@ use crate::mcp::ToolDeps;
 use identity::IdentityStore;
 use keys::{MAX_KEYS, RemoteConfig, StoredKey};
 use limit::Limiter;
-use server::{ServerHandle, Timeouts};
+use server::{MAX_CONNECTIONS, MAX_CONNECTIONS_PER_KEY, ServerHandle, Timeouts};
 
 const IDENTITY_FAILED: &str = "원격 연결의 신원 키를 Windows 자격 증명 관리자에서 읽거나 저장할 수 없습니다";
 const START_FAILED: &str = "원격 연결을 시작할 수 없습니다. 네트워크 연결을 확인하세요";
@@ -36,11 +36,17 @@ pub struct RemoteOptions {
     pub network: Network,
     pub auth_timeout: Duration,
     pub idle_timeout: Duration,
+    pub write_timeout: Duration,
 }
 
 impl RemoteOptions {
     pub fn n0() -> Self {
-        Self { network: Network::N0 { relay: None }, auth_timeout: Duration::from_secs(10), idle_timeout: Duration::from_secs(10 * 60) }
+        Self {
+            network: Network::N0 { relay: None },
+            auth_timeout: Duration::from_secs(5),
+            idle_timeout: Duration::from_secs(10 * 60),
+            write_timeout: Duration::from_secs(60),
+        }
     }
 }
 
@@ -105,6 +111,11 @@ pub(crate) struct Authed {
     _registration: Registration,
 }
 
+pub(crate) enum Denied {
+    UnknownKey,
+    Busy,
+}
+
 // Why: 연결 작업이 어떻게 끝나든(끊김, 중지, 작업 취소) 연결 목록에서 빠지게 한다.
 struct Registration {
     shared: Arc<Shared>,
@@ -126,9 +137,18 @@ impl Shared {
         self.limiter.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
-    fn authenticate(self: &Arc<Self>, hash: &KeyHash, conn: &Connection) -> Option<Authed> {
+    fn is_full(&self) -> bool {
+        self.table().conns.len() >= MAX_CONNECTIONS
+    }
+
+    // Why: key 1개가 인증 후 자리를 모두 차지하지 못하게 key마다 연결 수를 제한한다. 자리가 없으면 마지막 사용 시각도 바꾸지 않는다.
+    fn authenticate(self: &Arc<Self>, hash: &KeyHash, conn: &Connection) -> Result<Authed, Denied> {
         let mut table = self.table();
-        let (key_id, scope) = keys::find(&table.config.keys, hash).map(|k| (k.id.clone(), k.scope))?;
+        let (key_id, scope) = keys::find(&table.config.keys, hash).map(|k| (k.id.clone(), k.scope)).ok_or(Denied::UnknownKey)?;
+        let same_key = table.conns.values().filter(|c| c.key_id == key_id).count();
+        if table.conns.len() >= MAX_CONNECTIONS || same_key >= MAX_CONNECTIONS_PER_KEY {
+            return Err(Denied::Busy);
+        }
         if let Some(key) = table.config.keys.iter_mut().find(|k| k.id == key_id) {
             key.last_used_at = Some(keys::now());
         }
@@ -140,7 +160,7 @@ impl Shared {
         let id = table.next_conn;
         table.next_conn += 1;
         table.conns.insert(id, LiveConn { key_id, conn: conn.clone() });
-        Some(Authed { scope, save_usage, _registration: Registration { shared: self.clone(), id } })
+        Ok(Authed { scope, save_usage, _registration: Registration { shared: self.clone(), id } })
     }
 
     // Why: 저장을 1개씩 하고, 저장 직전의 메모리 상태를 쓴다. 늦게 끝난 저장이 새 상태를 옛 상태로 덮지 않는다.
@@ -324,7 +344,8 @@ impl RemoteState {
             },
             (network, _) => network.clone(),
         };
-        let timeouts = Timeouts { auth: self.0.options.auth_timeout, idle: self.0.options.idle_timeout };
+        let options = &self.0.options;
+        let timeouts = Timeouts { auth: options.auth_timeout, idle: options.idle_timeout, write: options.write_timeout };
         match server::start(self.0.shared.clone(), self.0.deps.clone(), secret, &network, timeouts).await {
             Ok(handle) => slot.handle = Some(handle),
             Err(_) => slot.error = Some(START_FAILED.into()),

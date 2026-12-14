@@ -142,6 +142,8 @@ describe("RemoteSection", () => {
       /이 PC의 IP 주소와 앱의 공개 키가 iroh 운영사\(n0\)의 공개 서버에 전달됩니다/,
       /문서 내용과 access key는 암호화되어/,
       /연결 문자열을 가진 사람은 그 key의 권한으로 문서를 읽거나 바꿀 수 있습니다/,
+      /access key는 프로젝트에 묶이지 않습니다\. 연결한 AI 도구는 앱이 지금 연 프로젝트에 접근합니다/,
+      /전에 연결 문자열을 받은 사람 포함\)은 access key 없이도 이 PC의 IP 주소를 알 수 있습니다/,
       /Windows 방화벽이 허용을 물을 수 있습니다/,
     ];
     for (const notice of notices) expect(screen.getByText(notice)).toBeInTheDocument();
@@ -324,6 +326,7 @@ describe("RemoteSection", () => {
     await user.click(remove);
     const confirm = await screen.findByRole("alertdialog", { name: "access key를 삭제하시겠습니까?" });
     expect(confirm).toHaveTextContent("노트북");
+    expect(confirm).toHaveTextContent("이미 시작한 작업 1개는 끝까지 실행될 수 있습니다");
     await user.click(within(confirm).getByRole("button", { name: "취소" }));
     await waitFor(() => expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument());
     expect(callsOf(calls, "delete_access_key")).toHaveLength(0);

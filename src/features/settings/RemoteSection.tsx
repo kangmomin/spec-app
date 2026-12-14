@@ -107,6 +107,11 @@ function Notice({ id }: { id: string }) {
         암호화되어 그 서버가 읽을 수 없습니다.
       </li>
       <li>연결 문자열을 가진 사람은 그 key의 권한으로 문서를 읽거나 바꿀 수 있습니다. 비밀번호처럼 다루세요.</li>
+      <li>access key는 프로젝트에 묶이지 않습니다. 연결한 AI 도구는 앱이 지금 연 프로젝트에 접근합니다.</li>
+      <li>
+        켜 두면 앱의 공개 키를 아는 사람(전에 연결 문자열을 받은 사람 포함)은 access key 없이도 이 PC의 IP 주소를 알 수
+        있습니다.
+      </li>
       <li>처음 켤 때 Windows 방화벽이 허용을 물을 수 있습니다.</li>
     </ul>
   );
@@ -233,7 +238,7 @@ function RemoteForm({ status, noticeId }: { status: RemoteStatus; noticeId: stri
                 <AlertDialogTitle>access key를 삭제하시겠습니까?</AlertDialogTitle>
                 <AlertDialogDescription>
                   &quot;{deleting.key.name}&quot; key를 삭제합니다. 이 key로 열린 연결은 바로 끊기고, 이 key의 연결 문자열로
-                  다시 연결할 수 없습니다.
+                  다시 연결할 수 없습니다. 이미 시작한 작업 1개는 끝까지 실행될 수 있습니다.
                 </AlertDialogDescription>
               </AlertDialogHeader>
               <AlertDialogFooter>

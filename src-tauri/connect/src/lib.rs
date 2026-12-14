@@ -41,7 +41,7 @@ impl fmt::Display for ClientError {
         f.write_str(match self {
             Self::Unreachable => "앱에 연결할 수 없습니다",
             Self::AuthRejected => "access key가 맞지 않거나 삭제되었습니다",
-            Self::Blocked => "실패한 연결 시도가 많아 앱이 잠시 연결을 거부합니다. 몇 분 뒤 다시 시도하세요",
+            Self::Blocked => "이 연결 프로그램이 연결에 여러 번 실패해서 앱이 잠시 거부합니다. 연결 문자열이 맞는지 확인하고 몇 분 뒤 다시 시도하세요",
             Self::Revoked => "access key가 삭제되어 연결이 끊겼습니다",
             Self::Lost => "앱과의 연결이 끊겼습니다. 다시 시도하세요",
             Self::TooLarge => "메시지가 너무 큽니다(최대 4 MiB)",

@@ -31,6 +31,7 @@ pub mod close {
     pub const PROTOCOL: u32 = 4;
     pub const TOO_LARGE: u32 = 5;
     pub const IDLE: u32 = 6;
+    pub const BUSY: u32 = 7;
 }
 
 // Why: 비밀 값을 담은 타입이 Debug를 구현하지 않는지 테스트에서 컴파일 시점에 확인한다.

@@ -8,8 +8,8 @@ use serde_json::{Value, json};
 use spec_app_connect::{Client, ClientError};
 use spec_core::ErrorCode;
 use spec_remote_proto::{
-    ALPN, AccessKey, AuthRequest, AuthResponse, ConnectionInfo, MAX_AUTH_BYTES, MAX_REQUEST_BYTES, Network, Scope, close,
-    read_frame, write_frame,
+    ALPN, AccessKey, AuthRequest, AuthResponse, ConnectionInfo, FrameError, MAX_AUTH_BYTES, MAX_REQUEST_BYTES, MAX_RESPONSE_BYTES,
+    Network, Scope, close, read_frame, write_frame,
 };
 
 use super::identity::MemoryStore;
@@ -18,7 +18,12 @@ use super::{CreatedAccessKey, RemoteOptions, RemoteState, RemoteStatus};
 use crate::mcp::tests::{Setup, TOOL_NAMES, setup};
 
 fn options() -> RemoteOptions {
-    RemoteOptions { network: Network::Local, auth_timeout: Duration::from_secs(5), idle_timeout: Duration::from_secs(600) }
+    RemoteOptions {
+        network: Network::Local,
+        auth_timeout: Duration::from_secs(5),
+        idle_timeout: Duration::from_secs(600),
+        write_timeout: Duration::from_secs(60),
+    }
 }
 
 fn state_with(s: &Setup, options: RemoteOptions) -> RemoteState {
@@ -82,10 +87,18 @@ async fn raw_connect(state: &RemoteState) -> Result<(Endpoint, Connection), Stri
     Ok((endpoint, conn))
 }
 
-async fn raw_auth(conn: &Connection, key: &AccessKey) -> AuthResponse {
+async fn try_auth(conn: &Connection, key: &AccessKey) -> Result<AuthResponse, FrameError> {
     let (mut send, mut recv) = conn.open_bi().await.unwrap();
     write_frame(&mut send, &serde_json::to_vec(&AuthRequest { key: key.to_text() }).unwrap()).await.unwrap();
-    serde_json::from_slice(&read_frame(&mut recv, MAX_AUTH_BYTES).await.unwrap()).unwrap()
+    Ok(serde_json::from_slice(&read_frame(&mut recv, MAX_AUTH_BYTES).await?).unwrap())
+}
+
+async fn raw_auth(conn: &Connection, key: &AccessKey) -> AuthResponse {
+    try_auth(conn, key).await.unwrap()
+}
+
+fn access_key(created: &CreatedAccessKey) -> AccessKey {
+    ConnectionInfo::decode(&created.connection_string).unwrap().access_key
 }
 
 async fn closed_code(conn: &Connection) -> Option<u32> {
@@ -240,8 +253,8 @@ async fn remote_deleting_a_key_closes_its_connection_and_refuses_it_later() {
 #[tokio::test(flavor = "multi_thread")]
 async fn remote_request_before_auth_is_rejected() {
     let s = setup(true);
-    let state = enabled(&s).await;
-    let created = create(&state, "노트북", Scope::Full).await;
+    let state = enabled_with(&s, RemoteOptions { auth_timeout: Duration::from_secs(2), ..options() }).await;
+    create(&state, "노트북", Scope::Full).await;
     let request = json!({ "jsonrpc": "2.0", "id": 1, "method": "tools/list", "params": {} }).to_string();
 
     let (_ep1, first_is_request) = raw_connect(&state).await.unwrap();
@@ -251,14 +264,42 @@ async fn remote_request_before_auth_is_rejected() {
 
     let (_ep2, second_stream_first) = raw_connect(&state).await.unwrap();
     let (_auth_send, _auth_recv) = second_stream_first.open_bi().await.unwrap();
-    let (mut send, _recv) = second_stream_first.open_bi().await.unwrap();
-    write_frame(&mut send, request.as_bytes()).await.unwrap();
+    let second = tokio::time::timeout(Duration::from_millis(300), second_stream_first.open_bi()).await;
 
     assert!(reply.is_err(), "인증 전 요청에 응답하면 안 된다");
+    assert!(second.is_err(), "인증 전에는 두 번째 스트림을 열 수 없어야 한다");
     assert_eq!(closed_code(&first_is_request).await, Some(close::PROTOCOL));
     assert_eq!(closed_code(&second_stream_first).await, Some(close::PROTOCOL));
     assert_eq!(state.status().await.connections, 0);
-    assert!(created.key.last_used_at.is_none());
+    assert_eq!(state.status().await.keys[0].last_used_at, None);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn remote_allows_several_streams_at_once_after_auth() {
+    let s = setup(true);
+    let state = enabled(&s).await;
+    let key = access_key(&create(&state, "노트북", Scope::Full).await);
+    let (_ep, conn) = raw_connect(&state).await.unwrap();
+    assert!(raw_auth(&conn, &key).await.ok);
+
+    let mut opened = Vec::new();
+    while let Ok(Ok(stream)) = tokio::time::timeout(Duration::from_millis(300), conn.open_bi()).await {
+        opened.push(stream);
+        assert!(opened.len() <= 8, "동시 스트림은 8개를 넘을 수 없어야 한다");
+    }
+
+    // Why: 인증 스트림이 아직 자리를 차지하고, QUIC은 한도를 조금씩 늘려 알리므로 정확히 8개가 아닐 수 있다.
+    assert!(opened.len() >= 2, "인증 뒤에는 스트림을 여러 개 함께 열 수 있어야 한다: {}", opened.len());
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn remote_does_not_accept_datagrams() {
+    let s = setup(true);
+    let state = enabled(&s).await;
+
+    let (_ep, conn) = raw_connect(&state).await.unwrap();
+
+    assert_eq!(conn.max_datagram_size(), None);
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -303,11 +344,11 @@ async fn remote_idle_connection_is_closed_and_client_reconnects() {
 async fn remote_allows_four_connections_at_once() {
     let s = setup(true);
     let state = enabled(&s).await;
-    let key = ConnectionInfo::decode(&create(&state, "노트북", Scope::Full).await.connection_string).unwrap().access_key;
+    let keys = [access_key(&create(&state, "노트북", Scope::Full).await), access_key(&create(&state, "집 PC", Scope::Full).await)];
     let mut open = Vec::new();
-    for _ in 0..4 {
+    for i in 0..4 {
         let (ep, conn) = raw_connect(&state).await.unwrap();
-        assert!(raw_auth(&conn, &key).await.ok);
+        assert!(raw_auth(&conn, &keys[i % 2]).await.ok);
         open.push((ep, conn));
     }
 
@@ -319,6 +360,90 @@ async fn remote_allows_four_connections_at_once() {
 
     assert!(fifth.is_err(), "다섯 번째 연결은 받지 않아야 한다");
     assert!(after_close.is_ok(), "{:?}", after_close.err());
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn remote_unauthenticated_connections_do_not_take_the_place_of_a_right_key() {
+    let s = setup(true);
+    let state = enabled(&s).await;
+    let created = create(&state, "노트북", Scope::Full).await;
+    let mut waiting = Vec::new();
+    for _ in 0..4 {
+        waiting.push(raw_connect(&state).await.unwrap());
+    }
+
+    let listed = call(&client(&state, &created.connection_string).await, "tools/list", json!({})).await;
+
+    assert!(listed.is_ok(), "{:?}", listed.err());
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn remote_one_key_holds_at_most_two_connections() {
+    let s = setup(true);
+    let state = enabled(&s).await;
+    let laptop = access_key(&create(&state, "노트북", Scope::Full).await);
+    let home = access_key(&create(&state, "집 PC", Scope::Read).await);
+    let mut open = Vec::new();
+    for _ in 0..2 {
+        let (ep, conn) = raw_connect(&state).await.unwrap();
+        assert!(raw_auth(&conn, &laptop).await.ok);
+        open.push((ep, conn));
+    }
+
+    let (_ep3, third) = raw_connect(&state).await.unwrap();
+    let third_auth = try_auth(&third, &laptop).await;
+    let (_ep4, other) = raw_connect(&state).await.unwrap();
+    let other_auth = raw_auth(&other, &home).await;
+
+    assert!(third_auth.is_err(), "같은 key의 세 번째 연결은 받지 않아야 한다");
+    assert_eq!(closed_code(&third).await, Some(close::BUSY));
+    assert!(other_auth.ok, "다른 key는 연결할 수 있어야 한다");
+    assert_eq!(state.status().await.connections, 3);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn remote_failures_from_many_peers_do_not_block_a_right_key() {
+    let s = setup(true);
+    let state = enabled(&s).await;
+    let created = create(&state, "노트북", Scope::Full).await;
+    let wrong = wrong_key(&created.connection_string);
+
+    for peer in 0..7 {
+        let c = client(&state, &wrong).await;
+        for i in 0..5 {
+            assert_eq!(call(&c, "tools/list", json!({})).await.unwrap_err(), ClientError::AuthRejected, "{peer} {i}");
+        }
+    }
+    let listed = call(&client(&state, &created.connection_string).await, "tools/list", json!({})).await;
+
+    assert!(listed.is_ok(), "실패가 30번을 넘어도 맞는 key는 연결해야 한다: {:?}", listed.err());
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn remote_response_not_read_in_time_is_dropped() {
+    let s = setup(true);
+    let state = enabled_with(&s, RemoteOptions { write_timeout: Duration::from_millis(300), ..options() }).await;
+    let created = create(&state, "노트북", Scope::Full).await;
+    let c = client(&state, &created.connection_string).await;
+    call(&c, "tools/call", json!({ "name": "create_doc", "arguments": { "folderPath": "", "title": "큰문서" } })).await.unwrap();
+    // Why: QUIC 흐름 제어 창(약 1.25 MB)보다 큰 응답이어야 상대가 읽지 않을 때 쓰기가 멈춘다.
+    let path = s.root.join("docs").join("큰문서.md");
+    let text = fs::read_to_string(&path).unwrap() + &"가".repeat(1024 * 1024);
+    fs::write(&path, text).unwrap();
+    let (_ep, conn) = raw_connect(&state).await.unwrap();
+    assert!(raw_auth(&conn, &access_key(&created)).await.ok);
+    let request = json!({
+        "jsonrpc": "2.0", "id": 1, "method": "tools/call",
+        "params": { "name": "read_doc", "arguments": { "path": "큰문서.md" } }
+    })
+    .to_string();
+    let (mut send, mut recv) = conn.open_bi().await.unwrap();
+    write_frame(&mut send, request.as_bytes()).await.unwrap();
+
+    tokio::time::sleep(Duration::from_secs(2)).await;
+    let late = read_frame(&mut recv, MAX_RESPONSE_BYTES).await;
+
+    assert!(late.is_err(), "제한 시간 안에 읽지 않은 응답은 버려야 한다");
 }
 
 #[tokio::test(flavor = "multi_thread")]
