@@ -53,6 +53,10 @@ jobs:
       - name: Rust tests
         run: cargo test --workspace --manifest-path src-tauri/Cargo.toml
 
+      # Why: 릴리즈를 만들기 전에 빌드한다. 연결 프로그램 빌드가 실패하면 설치 파일만 있는 릴리즈가 생기지 않는다.
+      - name: Build connect program
+        run: cargo build -p spec-app-connect --release --manifest-path src-tauri/Cargo.toml
+
       - name: Build and publish release
         uses: tauri-apps/tauri-action@v1
         env:
@@ -67,3 +71,11 @@ jobs:
           uploadUpdaterJson: true
           updaterJsonPreferNsis: true
           generateReleaseNotes: true
+
+      # Why: 다른 PC는 설치 파일 없이 이 파일 1개만 내려받는다. 값은 env로 넘겨 run 안에 식을 직접 넣지 않는다.
+      - name: Upload connect program
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG_NAME: ${{ github.ref_name }}
+        run: gh release upload "$TAG_NAME" src-tauri/target/release/spec-app-connect.exe --clobber --repo "$GITHUB_REPOSITORY"
