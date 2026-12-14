@@ -89,7 +89,7 @@ pub(crate) fn head_commit_info(root: &Path) -> HeadInfo {
     let commit = head.peel_to_commit().unwrap();
     let parent_tree = commit.parents().next().map(|p| p.tree().unwrap());
     let mut diff = repo.diff_tree_to_tree(parent_tree.as_ref(), Some(&commit.tree().unwrap()), None).unwrap();
-    diff.find_similar(None).unwrap();
+    diff.find_similar(Some(git2::DiffFindOptions::new().renames(true).exact_match_only(true))).unwrap();
     let mut changes: Vec<String> = diff
         .deltas()
         .map(|d| {
