@@ -1,9 +1,13 @@
 //! spec-app의 핵심 로직. Tauri에 의존하지 않는다.
 
+pub mod author;
+pub mod error;
+pub mod fsio;
+pub mod project;
+pub mod relpath;
+pub mod vcs;
+
 #[cfg(test)]
-mod tests {
-    #[test]
-    fn skeleton_builds() {
-        assert_eq!(2 + 2, 4);
-    }
-}
+mod testutil;
+
+pub use error::{AppError, ErrorCode, Result};
