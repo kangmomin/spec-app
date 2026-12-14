@@ -1,3 +1,4 @@
+use std::ffi::OsStr;
 use std::path::{Path, PathBuf};
 
 use crate::error::{AppError, Result};
@@ -84,8 +85,13 @@ pub fn resolve_existing(base: &Path, base_canon: &Path, rel: &RelPath) -> Result
         _ => AppError::from(e),
     })?;
     // Why: 정션·심볼릭 링크를 따라가면 문서 위치 밖을 가리킬 수 있다.
-    if !canon.starts_with(base_canon) {
+    let Ok(inside) = canon.strip_prefix(base_canon) else {
         return Err(AppError::outside());
+    };
+    // Why: Windows는 대소문자나 끝의 `.`·공백이 다른 경로도 같은 파일로 연다. 입력 경로를 접두어 설정 키와 변경 알림에 그대로 쓰므로 디스크의 이름과 글자까지 같아야 한다.
+    let segments = rel.as_str().split('/').filter(|s| !s.is_empty()).map(OsStr::new);
+    if !inside.iter().eq(segments) {
+        return Err(AppError::not_found());
     }
     Ok(path)
 }
