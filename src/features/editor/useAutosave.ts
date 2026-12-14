@@ -6,21 +6,16 @@ import { registerSaveGuard, type FlushResult, type SaveGuard } from "@/lib/saveG
 
 export const AUTOSAVE_DELAY_MS = 1000;
 
-/** 파일에 쓰는 값. body는 front matter 뒤의 본문 */
 export type DocContent = { meta: DocMeta; body: string };
 
 type Pending = DocContent & { projectPath: string | null; path: string };
 
 export type AutosaveView = {
   saving: boolean;
-  /** 저장하지 않은 변경이 있다 */
   dirty: boolean;
-  /** 마지막 저장이 성공했다 */
   saved: boolean;
-  /** 마지막 저장 실패. CONFLICT는 선택할 때까지 남는다 */
   error: AppError | null;
   conflictOpen: boolean;
-  /** SaveConflictDialog의 선택을 처리하는 중 */
   resolving: boolean;
 };
 
@@ -52,7 +47,7 @@ function sameContent(a: DocContent, b: DocContent | null): boolean {
 }
 
 function createAutosave(deps: Deps, opened: DocContent & { hash: string }) {
-  // Why: 열기만 하거나 편집기가 표기를 정리해도 쓰지 않도록 연 직후의 직렬화 결과와 비교한다(EC-20). null = 비교할 값 없음.
+  // Why: 열기만 하거나 편집기가 표기를 정리해도 쓰지 않도록 연 직후의 직렬화 결과와 비교한다. null = 비교할 값 없음.
   let baseline: DocContent | null = { meta: opened.meta, body: opened.body };
   // Why: 대기 데이터 밖에 두어 저장 실행 중의 입력도 다음 저장에서 새 해시를 쓴다(거짓 CONFLICT 방지).
   let lastHash = opened.hash;
@@ -170,7 +165,6 @@ function createAutosave(deps: Deps, opened: DocContent & { hash: string }) {
     }
   }
 
-  /** `앱 내용 유지`: 파일의 최신 해시로 앱 내용을 다시 저장한다 */
   async function keepApp(current: DocContent): Promise<void> {
     if (view.resolving) return;
     const file = await readForResolve();
@@ -185,7 +179,7 @@ function createAutosave(deps: Deps, opened: DocContent & { hash: string }) {
     update({ resolving: false });
   }
 
-  /** `파일 내용 사용`: 파일을 다시 읽는다. apply가 편집기를 다시 초기화하고 그 직렬화 결과를 돌려준다 */
+  /** Why: 편집기가 표기를 정리하므로 기준값은 파일 원문이 아니라 apply가 돌려준 편집기 직렬화 결과이다 */
   async function takeFile(apply: (file: DocFile) => DocContent | null): Promise<void> {
     if (view.resolving) return;
     const file = await readForResolve();
@@ -226,7 +220,6 @@ function createAutosave(deps: Deps, opened: DocContent & { hash: string }) {
     edit,
     keepApp,
     takeFile,
-    /** Esc 또는 `나중에 고르기`: 대화 상자만 닫는다. 선택 전에는 계속 쓰지 않는다 */
     deferConflict: () => {
       if (!view.resolving) update({ conflictOpen: false });
     },
@@ -237,7 +230,7 @@ function createAutosave(deps: Deps, opened: DocContent & { hash: string }) {
       };
     },
     getView: () => view,
-    /** 편집기가 내려갈 때 부른다. 대기 데이터를 버리는 것은 cancel과 `저장하지 않고 계속`뿐이다 */
+    /** Why: 대기 데이터를 버리는 것은 cancel과 `저장하지 않고 계속`뿐이다. 편집기가 내려가도 남은 입력을 저장한다 */
     dispose: () => {
       clearTimer();
       if (pending !== null && !paused && conflict === null) void enqueue();
@@ -247,7 +240,6 @@ function createAutosave(deps: Deps, opened: DocContent & { hash: string }) {
 
 type UseAutosaveOptions = {
   path: string;
-  /** 문서를 연 직후의 값과 파일 해시. 처음 그릴 때만 쓴다 */
   opened: DocContent & { hash: string };
 };
 

@@ -11,9 +11,9 @@ export default defineConfig(() => ({
   resolve: {
     alias: { "@": path.resolve(import.meta.dirname, "./src") },
   },
-  // Tauri는 고정 포트를 기대한다
   clearScreen: false,
   server: {
+    // Why: Tauri는 고정 포트를 기대한다
     port: 1420,
     strictPort: true,
     host: host || false,

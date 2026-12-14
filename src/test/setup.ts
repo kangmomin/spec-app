@@ -8,7 +8,7 @@ afterEach(() => {
   clearMocks();
 });
 
-// ProseMirror(Tiptap)가 쓰지만 jsdom에 없는 API를 채운다.
+// Why: ProseMirror(Tiptap)가 쓰는 API 중 jsdom에 없는 것을 채운다.
 function emptyRect(): DOMRect {
   return { x: 0, y: 0, width: 0, height: 0, top: 0, left: 0, right: 0, bottom: 0, toJSON: () => ({}) };
 }

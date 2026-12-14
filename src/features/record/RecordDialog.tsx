@@ -92,7 +92,7 @@ function RecordForm({ busy, setBusy, onRecorded }: RecordFormProps) {
   const [reason, setReason] = useState("");
   const [authorName, setAuthorName] = useState("");
   const [authorEmail, setAuthorEmail] = useState("");
-  // Why: null이 아니면 작성자 입력 단계이다. 사유는 그대로 두고 작성자를 저장한 다음 다시 기록한다(EC-21).
+  // Why: null이 아니면 작성자 입력 단계이다. 사유는 그대로 두고 작성자를 저장한 다음 다시 기록한다.
   const [authorStep, setAuthorStep] = useState<{ message: string; invalid: boolean } | null>(null);
   const [error, setError] = useState<string | null>(null);
   const authorRef = useRef<HTMLDivElement>(null);

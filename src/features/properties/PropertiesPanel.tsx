@@ -8,7 +8,6 @@ import { DOC_STATUSES, type DocMeta, type DocStatus, type TreeNode } from "@/lib
 
 export type PropertiesPanelProps = {
   meta: DocMeta;
-  /** 사용자가 값을 바꿀 때만 부른다. 자동 저장 연결은 부모가 한다 */
   onChange: (meta: DocMeta) => void;
 };
 
@@ -122,7 +121,6 @@ function StatusField({ value, onChange }: { value: DocStatus; onChange: (status:
 
 type MetaTextFieldProps = {
   label: string;
-  /** 정리된 값. 입력 중이 아닐 때 표시한다 */
   value: string;
   onValueChange: (text: string) => void;
   warning?: ReactNode;

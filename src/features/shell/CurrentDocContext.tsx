@@ -2,13 +2,10 @@ import { createContext, useCallback, useContext, useMemo, useRef, useState, type
 import { useFlushBeforeAction } from "./SaveFailedDialog";
 
 export type CurrentDocValue = {
-  /** 열린 문서의 경로(문서 위치 기준). 없으면 null */
+  /** Why: 프로젝트 폴더가 아니라 문서 위치 기준 경로다. Rust 명령이 문서 위치 아래에서 파일을 찾는다 */
   path: string | null;
-  /** 자동 저장을 flush 한 다음 문서를 바꾼다. flush가 실패하면 SaveFailedDialog를 표시한다 */
   openDoc: (path: string) => Promise<void>;
-  /** 이름 변경·이동 결과를 반영한다. 열린 문서가 oldPath이거나 그 아래에 있을 때만 경로를 바꾼다 */
   replacePath: (oldPath: string, newPath: string) => void;
-  /** 편집기를 닫는다(열린 문서 없음) */
   closeDoc: () => void;
 };
 

@@ -1,6 +1,6 @@
 import { invoke } from "@tauri-apps/api/core";
 
-// Rust serde 구조체와 같은 필드 이름을 쓴다. 없는 값은 null이고 필드를 생략하지 않는다.
+// Why: Rust serde 구조체와 필드 이름을 맞춘다. Rust는 없는 값을 null로 보내고 필드를 생략하지 않는다.
 
 export type DocStatus = "draft" | "review" | "approved" | "undecided";
 
@@ -21,10 +21,10 @@ export type DocMeta = {
 export type DocFile = {
   path: string;
   meta: DocMeta | null;
-  /** metaError가 null이면 front matter를 뺀 본문, 아니면 파일 원문 전체 */
+  /** Why: Rust는 metaError가 null이면 front matter를 뺀 본문을, 아니면 파일 원문 전체를 보낸다 */
   body: string;
   metaError: string | null;
-  /** 파일 바이트의 SHA-256. writeDoc의 baseHash로 돌려보낸다 */
+  /** Why: 파일 바이트의 SHA-256이다. writeDoc의 baseHash로 돌려보내야 Rust가 다른 프로그램의 변경을 찾는다 */
   hash: string;
 };
 
@@ -65,7 +65,6 @@ export type ErrorCode =
 
 export type AppError = { code: ErrorCode; message: string };
 
-/** invoke가 던진 값을 AppError로 바꾼다. 모르는 형태는 IO로 본다 */
 export function toAppError(e: unknown): AppError {
   if (typeof e === "object" && e !== null && "code" in e && "message" in e) {
     return e as AppError;

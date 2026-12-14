@@ -5,11 +5,10 @@ import { createQueryClient } from "@/lib/queryClient";
 
 type Options = Omit<RenderOptions, "wrapper"> & {
   queryClient?: QueryClient;
-  /** QueryClientProvider 안쪽에 둘 추가 provider */
   wrapper?: (props: { children: ReactNode }) => ReactElement;
 };
 
-/** 테스트마다 새 QueryClient로 감싸서 그린다 */
+/** Why: 테스트끼리 캐시를 나누지 않도록 테스트마다 새 QueryClient를 쓴다 */
 export function renderWithClient(
   ui: ReactElement,
   options: Options = {},

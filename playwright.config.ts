@@ -1,6 +1,6 @@
 import { defineConfig } from "@playwright/test";
 
-// 앱 창 1개를 CDP로 조작하므로 병렬 실행을 하지 않는다
+// Why: 앱 창 1개를 CDP로 조작하므로 병렬 실행을 하지 않는다
 export default defineConfig({
   testDir: "./e2e",
   workers: 1,

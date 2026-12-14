@@ -5,7 +5,7 @@ import { AuthorFields } from "@/features/project/AuthorFields";
 import { getAuthor, setAuthor, toAppError, type AppError, type Author } from "@/lib/ipc";
 import { queryKeys } from "@/lib/queryKeys";
 
-// PR 1: 작성자 이름·이메일만. 원격 백업 설정은 PR 3에서 추가한다.
+// shortcut: 작성자 이름·이메일만 둔다, 원격 백업 설정은 PR 3에서 추가한다.
 export function SettingsView() {
   const headingId = useId();
 

@@ -17,7 +17,7 @@ import { entryErrorText, invalidateTreeAndStatus, PREFIX_FORMAT_MESSAGE, PREFIX_
 export type CreateFolderDialogProps = {
   open: boolean;
   onOpenChange: (open: boolean) => void;
-  /** 새 폴더를 만들 부모 폴더 경로. 문서 위치의 루트는 "" */
+  /** Why: 경로는 문서 위치 기준이라서 최상위 폴더는 ""이다 */
   parentPath: string;
   onCreated?: (folder: TreeNode) => void;
   finalFocus?: () => HTMLElement | boolean;

@@ -13,7 +13,7 @@ import { useDoc } from "./useDoc";
 import "./editor.css";
 
 export type DocEditorProps = {
-  /** 문서 위치 기준 경로. 부모는 key를 projectPath + path로 준다 */
+  /** Why: 편집기는 처음 그릴 때만 초기화한다. 부모가 key를 projectPath + path로 주어 문서마다 새로 그린다 */
   path: string;
 };
 
@@ -50,7 +50,7 @@ export function DocEditor({ path }: DocEditorProps) {
   return <EditorBody path={path} file={file} meta={file.meta} />;
 }
 
-// EC-17: 앱은 이 파일을 수정하지 않는다. 편집기와 저장 제어를 만들지 않는다.
+// Why: 앱은 속성을 읽을 수 없는 파일을 수정하지 않는다. 저장 제어를 등록하지 않으면 flush가 파일에 쓰지 않는다.
 function RawDocView({ file }: { file: DocFile }) {
   const noticeId = useId();
 

@@ -4,7 +4,7 @@ import { Table, TableCell, TableHeader, TableRow } from "@tiptap/extension-table
 import { MarkdownManager } from "@tiptap/markdown";
 import StarterKit from "@tiptap/starter-kit";
 
-/** 편집기와 Markdown 변환이 함께 쓰는 확장 목록. 블록: 제목, 문단, 목록, 체크 목록, 표, 코드, 인용, 링크 */
+/** Why: 편집기와 Markdown 변환기가 같은 문서 구조를 쓰도록 확장 목록을 함께 쓴다 */
 export const editorExtensions = [
   // Why: 링크를 누르면 WebView가 다른 주소로 옮겨 가서 편집 중인 화면을 잃는다.
   StarterKit.configure({ link: { openOnClick: false } }),
@@ -31,7 +31,7 @@ export function serializeMarkdown(doc: JSONContent): string {
   return manager.serialize(doc);
 }
 
-/** 파일에 쓰는 본문. front matter 뒤에 빈 줄 1개를 두고 줄바꿈 1개로 끝낸다. 빈 문서는 빈 문자열 */
+/** Why: 파일 형식은 front matter 뒤에 빈 줄 1개를 둔다. 빈 문서는 create_doc처럼 빈 문자열이다 */
 export function toFileBody(markdown: string): string {
   // Why: 앞의 빈 줄이 2개 이상이면 다시 읽을 때 빈 문단이 되어 저장할 때마다 늘어난다.
   const trimmed = markdown.replace(/^\n+/, "").replace(/\n+$/, "");

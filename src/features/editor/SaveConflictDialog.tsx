@@ -11,11 +11,9 @@ import { Button } from "@/components/ui/button";
 
 export type SaveConflictDialogProps = {
   open: boolean;
-  /** 선택을 처리하는 중. 이때는 닫지 않는다 */
   busy: boolean;
   onKeepApp: () => void;
   onUseFile: () => void;
-  /** Esc 또는 `나중에 고르기`. 선택을 미루고 파일에 쓰지 않는다 */
   onDefer: () => void;
 };
 
