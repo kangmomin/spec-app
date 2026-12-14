@@ -1,16 +1,20 @@
 pub mod docs;
+pub mod mcp;
 pub mod project;
 pub mod update;
 pub mod vcs;
 
 use std::path::PathBuf;
+use std::sync::Arc;
 
 use spec_core::author::{AuthorSources, default_global_git_configs};
 use spec_core::project::ProjectCtx;
 use spec_core::{AppError, ErrorCode};
 use tauri::async_runtime::Mutex;
 
-pub struct ProjectState(pub Mutex<Option<ProjectCtx>>);
+// Why: MCP 서버가 화면 명령과 같은 잠금 1개를 써야 해서 잠금을 공유할 수 있게 한다.
+#[derive(Clone, Default)]
+pub struct ProjectState(pub Arc<Mutex<Option<ProjectCtx>>>);
 
 pub struct AppPaths {
     pub config_dir: PathBuf,
@@ -27,7 +31,7 @@ fn no_project() -> AppError {
 }
 
 // Why: 파일·Git 작업이 화면 스레드(async 런타임)를 막지 않게 한다.
-async fn blocking<T, F>(f: F) -> Result<T, AppError>
+pub(crate) async fn blocking<T, F>(f: F) -> Result<T, AppError>
 where
     F: FnOnce() -> Result<T, AppError> + Send + 'static,
     T: Send + 'static,
@@ -38,7 +42,7 @@ where
 }
 
 // Why: 명령을 잠금 1개 안에서 하나씩 실행해야 ID 중복과 저장 순서 뒤바뀜이 없다. 잠금은 작업이 끝날 때까지 쥔다.
-async fn with_project<T, F>(state: &ProjectState, f: F) -> Result<T, AppError>
+pub(crate) async fn with_project<T, F>(state: &ProjectState, f: F) -> Result<T, AppError>
 where
     F: FnOnce(&ProjectCtx) -> Result<T, AppError> + Send + 'static,
     T: Send + 'static,

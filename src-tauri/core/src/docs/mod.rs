@@ -1,6 +1,7 @@
 pub mod frontmatter;
 pub mod ids;
 pub mod ops;
+pub mod search;
 pub mod tree;
 
 use serde::{Deserialize, Serialize};
@@ -9,6 +10,7 @@ use sha2::{Digest, Sha256};
 use crate::error::{AppError, Result};
 
 pub use ops::{create_doc, create_folder, delete_entry, move_doc, read_doc, rename_entry, write_doc};
+pub use search::{SearchHit, SearchMatch, search};
 pub use tree::get_tree;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]

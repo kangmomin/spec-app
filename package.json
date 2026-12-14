@@ -10,7 +10,7 @@
     "tauri": "tauri",
     "test": "vitest run",
     "typecheck": "tsc --noEmit && cargo check --workspace --manifest-path src-tauri/Cargo.toml",
-    "build:verify": "vite build && cargo test -p spec_core --manifest-path src-tauri/Cargo.toml",
+    "build:verify": "vite build && cargo test --workspace --manifest-path src-tauri/Cargo.toml",
     "lint": "eslint . && cargo clippy --workspace --manifest-path src-tauri/Cargo.toml -- -D warnings",
     "e2e": "tauri build --debug --no-bundle && playwright test"
   },

@@ -902,6 +902,89 @@ mod tests {
         }
     }
 
+    #[test]
+    fn path_security_case_mismatched_folder_path_returns_not_found() {
+        let t = new_project();
+        folder(&t, "", "billing", "PAY");
+        let d = doc(&t, "", "개요");
+        let config = t.ctx.load_config().unwrap();
+
+        for p in ["Billing", "BILLING", "billing.", "billing "] {
+            assert_eq!(code(create_doc(&t.ctx, p, "환불")), ErrorCode::NotFound, "create_doc {p:?}");
+            assert_eq!(code(create_folder(&t.ctx, p, "하위", "SUB")), ErrorCode::NotFound, "create_folder {p:?}");
+            assert_eq!(code(move_doc(&t.ctx, &d.path, p)), ErrorCode::NotFound, "move_doc {p:?}");
+            assert_eq!(code(rename_entry(&t.ctx, p, "결제")), ErrorCode::NotFound, "rename {p:?}");
+            assert_eq!(code(delete_entry(&t.ctx, p)), ErrorCode::NotFound, "delete {p:?}");
+        }
+
+        assert_eq!(t.ctx.load_config().unwrap(), config);
+        assert_eq!(fs::read_dir(t.docs().join("billing")).unwrap().count(), 1, "{GITKEEP}만 있어야 한다");
+        assert!(t.docs().join("개요.md").is_file());
+        assert_eq!(doc(&t, "billing", "환불").meta.id, "PAY-001");
+    }
+
+    #[test]
+    fn path_security_case_mismatched_doc_path_returns_not_found() {
+        let t = new_project();
+        folder(&t, "", "billing", "PAY");
+        let d = doc(&t, "billing", "Refund");
+        let hash = read_doc(&t.ctx, &d.path).unwrap().hash;
+        let text = read_text(&t, "billing/Refund.md");
+
+        for p in ["Billing/Refund.md", "billing/refund.md", "billing/Refund.MD", "billing./Refund.md"] {
+            assert_eq!(code(read_doc(&t.ctx, p)), ErrorCode::NotFound, "read {p:?}");
+            assert_eq!(code(write_doc(&t.ctx, p, &d.meta, "덮어쓰기", &hash)), ErrorCode::NotFound, "write {p:?}");
+            assert_eq!(code(rename_entry(&t.ctx, p, "환불")), ErrorCode::NotFound, "rename {p:?}");
+            assert_eq!(code(move_doc(&t.ctx, p, "")), ErrorCode::NotFound, "move {p:?}");
+            assert_eq!(code(delete_entry(&t.ctx, p)), ErrorCode::NotFound, "delete {p:?}");
+        }
+
+        assert_eq!(read_text(&t, "billing/Refund.md"), text);
+        assert_eq!(read_doc(&t.ctx, &d.path).unwrap().hash, hash);
+    }
+
+    // Why: macOS에서 만든 파일처럼 한글 이름이 NFD로 저장된 경우를 만든다. 한글 음절만 자모로 나눈다.
+    fn nfd_hangul(s: &str) -> String {
+        s.chars()
+            .flat_map(|c| {
+                let Some(i) = (c as u32).checked_sub(0xAC00).filter(|i| *i < 11172) else { return vec![c] };
+                let jamo = [0x1100 + i / 588, 0x1161 + i % 588 / 28, 0x11A7 + i % 28];
+                jamo.into_iter().take(if i % 28 == 0 { 2 } else { 3 }).filter_map(char::from_u32).collect()
+            })
+            .collect()
+    }
+
+    #[test]
+    fn path_security_exact_korean_paths_resolve_in_nfc_and_nfd() {
+        let t = new_project();
+        let nfd_folder = nfd_hangul("결제 관리");
+        let nfd_doc = format!("{nfd_folder}/{}.md", nfd_hangul("환불 정책"));
+        assert_ne!(nfd_folder, "결제 관리");
+        assert_eq!(nfd_folder.chars().count(), 11);
+        fs::create_dir(t.docs().join(&nfd_folder)).unwrap();
+        write_doc_file(&t, &nfd_doc, "---\nid: NSI-009\ntitle: 환불 정책\nstatus: draft\n---\n본문\n");
+        folder(&t, "", "수강 관리", "ENR");
+        let nfc = doc(&t, "수강 관리", "유예 기간");
+
+        let tree = crate::docs::get_tree(&t.ctx).unwrap();
+        let tree_paths: Vec<&str> =
+            tree.iter().flat_map(|n| n.children.as_deref().unwrap_or_default()).map(|n| n.path.as_str()).collect();
+        assert!(tree_paths.contains(&nfd_doc.as_str()), "{tree_paths:?}");
+        assert!(tree_paths.contains(&nfc.path.as_str()), "{tree_paths:?}");
+
+        for (path, folder_path) in [(nfd_doc.as_str(), nfd_folder.as_str()), (nfc.path.as_str(), "수강 관리")] {
+            let file = read_doc(&t.ctx, path).unwrap();
+            let meta = file.meta.unwrap();
+            assert!(write_doc(&t.ctx, path, &meta, "새 본문\n", &file.hash).unwrap().written, "{path}");
+            create_doc(&t.ctx, folder_path, "새 문서").unwrap();
+            let renamed = rename_entry(&t.ctx, path, "바꾼 이름").unwrap();
+            let moved = move_doc(&t.ctx, &renamed, "").unwrap();
+            delete_entry(&t.ctx, &moved).unwrap();
+            delete_entry(&t.ctx, folder_path).unwrap();
+            assert!(!t.docs().join(folder_path).exists(), "{folder_path}");
+        }
+    }
+
     #[cfg(windows)]
     #[test]
     fn path_security_ops_reject_junction_inside_docs() {

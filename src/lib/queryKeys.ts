@@ -5,4 +5,5 @@ export const queryKeys = {
   docs: ["doc"] as const,
   status: ["status"] as const,
   author: ["author"] as const,
+  mcp: ["mcp"] as const,
 };

@@ -1,5 +1,6 @@
 use spec_core::AppError;
-use spec_core::author::{self, Author};
+use spec_core::author::{self, Author, AuthorSources};
+use spec_core::project::ProjectCtx;
 use spec_core::vcs::record::{self, RecordInfo, StatusInfo};
 use tauri::State;
 
@@ -10,6 +11,12 @@ pub async fn get_status(state: State<'_, ProjectState>) -> Result<StatusInfo, Ap
     with_project(&state, record::get_status).await
 }
 
+// Why: 화면과 MCP가 같은 작성자 조회 순서(프로젝트 Git 설정 → 앱 설정 → 전역 Git 설정)로 기록해야 한다.
+pub(crate) fn record_with_author(ctx: &ProjectCtx, sources: &AuthorSources, reason: &str) -> Result<RecordInfo, AppError> {
+    let author = author::lookup_author(Some(ctx.root()), sources);
+    record::record_changes(ctx, reason, author.as_ref())
+}
+
 #[tauri::command]
 pub async fn record_changes(
     state: State<'_, ProjectState>,
@@ -17,12 +24,7 @@ pub async fn record_changes(
     reason: String,
 ) -> Result<RecordInfo, AppError> {
     let config_dir = paths.config_dir.clone();
-    with_project(&state, move |ctx| {
-        let sources = AppPaths { config_dir }.author_sources();
-        let author = author::lookup_author(Some(ctx.root()), &sources);
-        record::record_changes(ctx, &reason, author.as_ref())
-    })
-    .await
+    with_project(&state, move |ctx| record_with_author(ctx, &AppPaths { config_dir }.author_sources(), &reason)).await
 }
 
 #[tauri::command]

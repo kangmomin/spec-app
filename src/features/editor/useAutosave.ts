@@ -181,6 +181,39 @@ function createAutosave(deps: Deps, opened: DocContent & { hash: string }) {
     update({ resolving: false });
   }
 
+  function isClean(): boolean {
+    return pending === null && conflict === null && !paused && !view.resolving;
+  }
+
+  async function reloadOnce(canApply: () => boolean, apply: (file: DocFile) => DocContent | null): Promise<void> {
+    if (!isClean() || !canApply()) return;
+    let file: DocFile;
+    try {
+      file = await readDoc(deps.path);
+    } catch {
+      // Why: 지워졌거나 옮겨졌으면 편집기를 그대로 둔다. 다음 저장이 기존 방식으로 오류를 알리고 입력을 복사할 수 있게 한다.
+      return;
+    }
+    // Why: 읽는 동안 들어온 입력을 덮지 않는다. 그 입력은 이전 해시로 저장되어 CONFLICT로 선택을 받는다.
+    if (file.hash === lastHash || !isClean() || !canApply()) return;
+    const applied = apply(file);
+    // Why: 편집기 내용을 파일 내용으로 바꾸지 못했으면 옛 해시를 둔다. 읽기 전용 화면으로 바뀌기 전의 입력은 CONFLICT가 되어 새 파일을 덮지 않는다.
+    if (applied === null) return;
+    lastHash = file.hash;
+    baseline = applied;
+    update({ saved: false, error: null });
+  }
+
+  /** Why: 저장과 같은 순서 큐에서 실행해야 저장 중인 내용과 다른 프로그램의 내용이 섞이지 않는다 */
+  function reloadFromFile(canApply: () => boolean, apply: (file: DocFile) => DocContent | null): Promise<void> {
+    const run = chain.then(() => reloadOnce(canApply, apply));
+    chain = run.then(
+      () => undefined,
+      () => undefined,
+    );
+    return run;
+  }
+
   /** Why: 편집기가 표기를 정리하므로 기준값은 파일 원문이 아니라 apply가 돌려준 편집기 직렬화 결과이다 */
   async function takeFile(apply: (file: DocFile) => DocContent | null): Promise<void> {
     if (view.resolving) return;
@@ -189,8 +222,12 @@ function createAutosave(deps: Deps, opened: DocContent & { hash: string }) {
     clearTimer();
     pending = null;
     conflict = null;
-    lastHash = file.hash;
-    baseline = apply(file);
+    const applied = apply(file);
+    // Why: 다시 읽기와 같다. 편집기 내용을 바꾸지 못했으면 그 뒤의 입력이 옛 해시로 저장되어 CONFLICT가 된다.
+    if (applied !== null) {
+      lastHash = file.hash;
+      baseline = applied;
+    }
     update({ resolving: false, conflictOpen: false, error: null, saved: false });
   }
 
@@ -222,6 +259,7 @@ function createAutosave(deps: Deps, opened: DocContent & { hash: string }) {
     edit,
     keepApp,
     takeFile,
+    reloadFromFile,
     deferConflict: () => {
       if (!view.resolving) update({ conflictOpen: false });
     },
@@ -283,6 +321,7 @@ export function useAutosave({ path, opened }: UseAutosaveOptions) {
     edit: autosave.edit,
     keepApp: autosave.keepApp,
     takeFile: autosave.takeFile,
+    reloadFromFile: autosave.reloadFromFile,
     deferConflict: autosave.deferConflict,
     reopenConflict: autosave.reopenConflict,
   };

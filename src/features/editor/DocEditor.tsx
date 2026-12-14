@@ -4,7 +4,8 @@ import { useEffect, useId, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { PropertiesPanel } from "@/features/properties/PropertiesPanel";
 import { useDocRename } from "@/features/shell/CurrentDocContext";
-import { getProject, toAppError, type AppError, type DocFile, type DocMeta } from "@/lib/ipc";
+import { useOpenDocChanged } from "@/features/shell/useDocsChanged";
+import { getProject, readDoc, toAppError, type AppError, type DocFile, type DocMeta } from "@/lib/ipc";
 import { editorExtensions, hasUnsupportedMarkdown, parseMarkdown, serializeMarkdown, toFileBody } from "@/lib/markdown";
 import { queryKeys } from "@/lib/queryKeys";
 import { EditorToolbar } from "./EditorToolbar";
@@ -54,17 +55,28 @@ function DocView({ path, file }: { path: string; file: DocFile }) {
   const [unsupported, setUnsupported] = useState(() => hasUnsupportedMarkdown(file.body));
 
   if (file.meta === null || file.metaError !== null) {
-    return <RawDocView file={file} notice="속성을 읽을 수 없는 파일입니다. 읽기 전용입니다" cause={file.metaError} />;
+    return (
+      <RawDocView path={path} file={file} notice="속성을 읽을 수 없는 파일입니다. 읽기 전용입니다" cause={file.metaError} />
+    );
   }
-  if (unsupported) return <RawDocView file={file} notice="이 앱이 표시할 수 없는 내용이 있습니다. 읽기 전용입니다" />;
+  if (unsupported) {
+    return <RawDocView path={path} file={file} notice="이 앱이 표시할 수 없는 내용이 있습니다. 읽기 전용입니다" />;
+  }
   return <EditorBody path={path} file={file} meta={file.meta} onUnsupported={() => setUnsupported(true)} />;
 }
 
-type RawDocViewProps = { file: DocFile; notice: string; cause?: string | null };
+type RawDocViewProps = { path: string; file: DocFile; notice: string; cause?: string | null };
 
 // Why: 앱은 이 파일을 수정하지 않는다. 저장 제어를 등록하지 않으면 flush가 파일에 쓰지 않는다.
-function RawDocView({ file, notice, cause }: RawDocViewProps) {
+function RawDocView({ path, file, notice, cause }: RawDocViewProps) {
   const noticeId = useId();
+  const queryClient = useQueryClient();
+
+  useOpenDocChanged(path, () => {
+    const reset = () => queryClient.resetQueries({ queryKey: queryKeys.doc(path), exact: true });
+    // Why: 입력이 없는 화면이라 새로 그려도 잃을 것이 없다. 처음부터 다시 그려야 표시 가능 여부를 새 내용으로 다시 판정한다.
+    void readDoc(path).then((next) => (next.hash === file.hash ? undefined : reset()), reset);
+  });
 
   return (
     <div className="grid gap-3 px-6 py-4">
@@ -122,23 +134,30 @@ function EditorBody({ path, file, meta: openedMeta, onUnsupported }: EditorBodyP
     autosave.edit(latest.current);
   }
 
-  function takeFile() {
-    void autosave.takeFile((next) => {
-      queryClient.setQueryData(queryKeys.doc(path), next);
-      // Why: 속성을 읽을 수 없게 바뀐 파일은 DocEditor가 읽기 전용 화면으로 바꾼다.
-      if (next.meta === null || next.metaError !== null) return null;
-      if (hasUnsupportedMarkdown(next.body)) {
-        onUnsupported();
-        return null;
-      }
-      editor.commands.setContent(parseMarkdown(next.body), { emitUpdate: false });
-      const reloaded = { meta: next.meta, body: bodyOf(editor) };
-      latest.current = reloaded;
-      setMeta(next.meta);
-      setPanelVersion((v) => v + 1);
-      return reloaded;
-    });
+  function applyFile(next: DocFile): DocContent | null {
+    queryClient.setQueryData(queryKeys.doc(path), next);
+    // Why: 속성을 읽을 수 없게 바뀐 파일은 DocEditor가 읽기 전용 화면으로 바꾼다.
+    if (next.meta === null || next.metaError !== null) return null;
+    if (hasUnsupportedMarkdown(next.body)) {
+      onUnsupported();
+      return null;
+    }
+    editor.commands.setContent(parseMarkdown(next.body), { emitUpdate: false });
+    const reloaded = { meta: next.meta, body: bodyOf(editor) };
+    latest.current = reloaded;
+    setMeta(next.meta);
+    setPanelVersion((v) => v + 1);
+    return reloaded;
   }
+
+  function takeFile() {
+    void autosave.takeFile(applyFile);
+  }
+
+  useOpenDocChanged(path, () => {
+    // Why: 한글 조합 중에 내용을 바꾸면 조합 중인 글자를 잃는다. 내려간 편집기에는 쓰지 않는다.
+    void autosave.reloadFromFile(() => !editor.isDestroyed && !editor.view.composing, applyFile);
+  });
 
   return (
     <div className="flex flex-col">
