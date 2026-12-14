@@ -1,0 +1,19 @@
+[package]
+name = "spec_remote_proto"
+version = "0.1.0"
+edition = "2024"
+description = "spec-app 원격 연결의 전송 형식, 연결 문자열, iroh 연결점 설정 (tauri 의존 없음)"
+
+[dependencies]
+data-encoding = "2.11.1"
+getrandom = "0.4.4"
+# Why: metrics·portmapper(UPnP 탐색)·Apple 전용 기능은 쓰지 않는다. 암호 구현은 iroh 기본값(ring + ML-KEM)과 같다.
+iroh = { version = "1.7.0", default-features = false, features = ["tls-ring-ml-kem"] }
+serde = { version = "1.0.230", features = ["derive"] }
+serde_json = "1.0.157"
+sha2 = "0.11.3"
+subtle = "2.6.1"
+tokio = { version = "1.54.2", features = ["io-util"] }
+
+[dev-dependencies]
+tokio = { version = "1.54.2", features = ["io-util", "macros", "rt"] }
