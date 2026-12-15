@@ -4,7 +4,7 @@ resolver = "3"
 
 [package]
 name = "spec-app"
-version = "0.2.0"
+version = "0.2.1"
 description = "기획 문서 관리 데스크톱 앱"
 edition = "2024"
 
