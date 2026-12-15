@@ -8,4 +8,5 @@ export const queryKeys = {
   author: ["author"] as const,
   mcp: ["mcp"] as const,
   remote: ["remote"] as const,
+  account: ["account"] as const,
 };

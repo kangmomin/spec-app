@@ -1,3 +1,4 @@
+mod account;
 mod commands;
 mod mcp;
 mod recent;
