@@ -54,11 +54,18 @@ claude mcp add --transport http spec-app http://127.0.0.1:47600/mcp
 다른 PC의 AI 도구가 이 PC의 앱에 MCP로 연결합니다. 포트 포워딩이 필요 없습니다.
 
 ```
-[다른 PC] AI 도구 ─ spec-app-connect.exe ══ 인터넷 (암호화) ══ [이 PC] spec-app
+[다른 PC] AI 도구 ─ 연결 프로그램 ══ 인터넷 (암호화) ══ [이 PC] spec-app
 ```
 
 - 두 PC는 먼저 직접 연결을 시도합니다. 직접 연결이 안 되면 중계 서버를 거칩니다. 두 경우 모두 처음부터 끝까지 암호화합니다.
-- 다른 PC에는 연결 프로그램 `spec-app-connect.exe`가 필요합니다. AI 도구의 MCP 메시지를 앱에 전달합니다.
+- 다른 PC에는 연결 프로그램이 필요합니다. AI 도구의 MCP 메시지를 앱에 전달합니다. 화면이 없는 터미널 프로그램입니다.
+
+  | 다른 PC | 연결 프로그램 (GitHub Release의 파일) |
+  |---------|--------------------------------------|
+  | Windows x64 | `spec-app-connect.exe` |
+  | Linux x86_64 | `spec-app-connect-linux-x86_64` |
+  | Linux ARM64 | `spec-app-connect-linux-aarch64` |
+
 - 위의 `AI 연결 (MCP)`와 별개입니다. `AI 연결 사용`이 꺼져 있어도 동작합니다.
 
 ### 켜는 방법
@@ -67,13 +74,13 @@ claude mcp add --transport http spec-app http://127.0.0.1:47600/mcp
 
 ### 다른 PC 설정
 
-1. GitHub Release에서 `spec-app-connect.exe`를 내려받아 다른 PC에 둡니다. 설치는 필요 없습니다.
+1. GitHub Release에서 위 표의 연결 프로그램을 내려받아 다른 PC에 둡니다. 설치는 필요 없습니다. Linux는 아래 `Linux (터미널만 있는 PC)`를 보십시오.
 2. 이 PC의 앱에서 `설정` > `원격 연결` > `access key 만들기`를 누릅니다. 이름과 권한을 고르고 `만들기`를 누릅니다.
 3. 연결 문자열 (`specapp1.`로 시작하는 1줄)을 복사합니다. **연결 문자열은 이때 1번만 보입니다.** 닫은 뒤 다시 필요하면 key를 새로 만듭니다.
 4. 다른 PC에서 AI 도구에 등록합니다. 설정 화면에 연결 문자열이 들어간 명령이 있습니다 (`복사` 버튼). 경로는 1번에서 파일을 둔 곳으로 바꿉니다.
 
    ```sh
-   claude mcp add spec-app-remote --env SPEC_APP_CONNECT=<연결 문자열> -- C:\tools\spec-app-connect.exe
+   claude mcp add --scope user spec-app-remote --env SPEC_APP_CONNECT=<연결 문자열> -- C:\tools\spec-app-connect.exe
    ```
 
    JSON으로 설정하는 AI 도구의 예입니다.
@@ -89,6 +96,37 @@ claude mcp add --transport http spec-app http://127.0.0.1:47600/mcp
    }
    ```
 
+#### Linux (터미널만 있는 PC)
+
+연결 프로그램은 정적 파일 1개입니다. 패키지를 설치하지 않습니다. 화면 (GUI)이 필요 없습니다.
+
+1. 이 PC의 앱에서 access key를 만들고 연결 문자열을 복사합니다 (위의 2~3번).
+2. 다른 PC에서 내려받고, 파일이 맞는지 확인하고, 실행 권한을 줍니다. `uname -m`이 CPU에 맞는 파일 이름을 고릅니다 (`x86_64` 또는 `aarch64`).
+
+   ```sh
+   F=spec-app-connect-linux-$(uname -m)
+   mkdir -p ~/.local/bin
+   (
+     cd ~/.local/bin &&
+     curl -fLO "https://github.com/kangmomin/spec-app/releases/latest/download/$F" &&
+     curl -fLO "https://github.com/kangmomin/spec-app/releases/latest/download/$F.sha256" &&
+     sha256sum -c "$F.sha256" &&
+     chmod +x "$F"
+   )
+   ```
+
+3. AI 도구에 등록합니다. 경로는 전체 경로로 씁니다.
+
+   ```sh
+   claude mcp add --scope user spec-app-remote --env SPEC_APP_CONNECT=<연결 문자열> -- "$HOME/.local/bin/$F"
+   ```
+
+- Linux용 파일은 `v0.2.1`부터 있습니다.
+- 방화벽이 나가는 UDP를 막으면 직접 연결이 안 됩니다. 이때는 중계 서버 (HTTPS)를 거칩니다.
+
+#### 공통
+
+- `--scope user`는 그 PC의 모든 폴더에서 이 연결을 쓰게 합니다. 빼면 명령을 실행한 폴더에서만 쓸 수 있습니다.
 - 연결 프로그램은 연결 문자열을 환경 변수 `SPEC_APP_CONNECT`로만 받습니다. 명령 인자로는 받지 않습니다.
 - 이 PC의 앱이 실행 중이고, 원격 연결이 켜져 있고, 프로젝트를 연 상태여야 합니다.
 
@@ -133,7 +171,7 @@ key를 만들 때 고릅니다. 앱이 권한을 확인합니다. 도구 목록�
 
 - 이 PC의 앱이 실행 중일 때만 연결할 수 있습니다.
 - 앱은 원격 연결을 4개까지 받고, access key 1개로는 2개까지 받습니다.
-- 연결 프로그램은 Windows x64용만 있습니다.
+- 연결 프로그램은 Windows x64, Linux x86_64, Linux ARM64용이 있습니다. macOS용은 없습니다. Linux ARM64용은 빌드와 자동 테스트만 확인했습니다.
 - 코드 서명 인증서가 없어서 `spec-app-connect.exe`를 처음 실행하면 Windows SmartScreen 경고가 나올 수 있습니다.
 - 서로 다른 네트워크에 있는 PC 2대 사이의 연결은 아직 확인하지 못했습니다. 일부 네트워크 (UDP 차단 등)에서는 중계 서버를 거쳐서 느릴 수 있습니다.
 
@@ -147,7 +185,7 @@ key를 만들 때 고릅니다. 앱이 권한을 확인합니다. 도구 목록�
 
 ## 릴리즈 방법
 
-`v*` tag를 push 하면 `.github/workflows/release.yml`이 테스트를 실행하고 Windows 설치 파일 (NSIS)을 만들어 GitHub Release에 올립니다. 결과물은 `spec-app_{버전}_x64-setup.exe`, `.sig`, `latest.json`입니다.
+`v*` tag를 push 하면 `.github/workflows/release.yml`이 테스트를 실행하고 Windows 설치 파일 (NSIS)을 만들어 GitHub Release에 올립니다. 결과물은 `spec-app_{버전}_x64-setup.exe`, `.sig`, `latest.json`과 연결 프로그램 3개 (`spec-app-connect.exe`, `spec-app-connect-linux-x86_64`, `spec-app-connect-linux-aarch64`), 각각의 `.sha256`입니다. Linux용은 `.github/workflows/connect-linux.yml`이 만듭니다. 이 빌드가 실패하면 릴리즈를 만들지 않습니다.
 
 1. 두 파일의 버전을 같은 값으로 올립니다. 다르면 workflow가 실패합니다.
    - `package.json`의 `version`: 앱 버전의 정본입니다. `src-tauri/tauri.conf.json`이 이 값을 읽습니다.

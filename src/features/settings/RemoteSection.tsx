@@ -39,7 +39,7 @@ import { CopyBlock } from "./McpSection";
 const MAX_NAME_CHARS = 40;
 // Why: Rust의 NAME_INVALID 문구와 같게 둔다. 호출 전 검사와 Rust 검사의 결과가 같은 문구로 보인다.
 const NAME_MESSAGE = "이름은 1~40자로 쓰세요. 줄바꿈·탭은 쓸 수 없습니다";
-const EXE_PLACEHOLDER = "<spec-app-connect.exe의 경로>";
+const EXE_PLACEHOLDER = "<연결 프로그램의 경로>";
 const SCOPE_LABEL: Record<RemoteScope, string> = { read: "읽기만", full: "전체" };
 const SCOPE_OPTIONS: { value: RemoteScope; description: string }[] = [
   { value: "read", description: "문서를 읽고 찾기만 합니다. 문서를 바꿀 수 없습니다." },
@@ -439,7 +439,7 @@ function CreateKeyForm({ busy, setBusy, onCreated }: CreateKeyFormProps & { onCr
 }
 
 function CreatedKeyView({ created }: { created: Created }) {
-  const command = `claude mcp add spec-app-remote --env SPEC_APP_CONNECT=${created.connectionString} -- ${EXE_PLACEHOLDER}`;
+  const command = `claude mcp add --scope user spec-app-remote --env SPEC_APP_CONNECT=${created.connectionString} -- ${EXE_PLACEHOLDER}`;
 
   return (
     <>
@@ -452,8 +452,9 @@ function CreatedKeyView({ created }: { created: Created }) {
       <SecretField text={created.connectionString} />
       <CopyBlock label="다른 PC의 등록 명령" text={command} />
       <p className="text-sm text-muted-foreground">
-        {EXE_PLACEHOLDER}는 다른 PC에 내려받은 spec-app-connect.exe의 경로로 바꾸세요. 내려받는 곳과 다른 설정 방법은
-        README의 &quot;원격 연결&quot; 절에 있습니다.
+        {EXE_PLACEHOLDER}는 다른 PC에 내려받은 연결 프로그램의 경로로 바꾸세요. Windows는 spec-app-connect.exe, Linux는
+        spec-app-connect-linux-x86_64 또는 spec-app-connect-linux-aarch64입니다. 내려받는 곳과 다른 설정 방법은 README의
+        &quot;원격 연결&quot; 절에 있습니다.
       </p>
       <DialogFooter>
         <DialogClose render={<Button type="button" />}>닫기</DialogClose>

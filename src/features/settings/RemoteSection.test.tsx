@@ -12,7 +12,7 @@ const CONNECTION = "specapp1.ZmFrZS1jb25uZWN0aW9uLXN0cmluZy1mb3ItdGVzdHMtb25seQ"
 const NAME_MESSAGE = "이름은 1~40자로 쓰세요. 줄바꿈·탭은 쓸 수 없습니다";
 const LIMIT_MESSAGE = "access key는 10개까지 만들 수 있습니다. 쓰지 않는 key를 삭제하세요";
 const START_FAILED = "원격 연결을 시작할 수 없습니다. 네트워크 연결을 확인하세요";
-const COMMAND = `claude mcp add spec-app-remote --env SPEC_APP_CONNECT=${CONNECTION} -- <spec-app-connect.exe의 경로>`;
+const COMMAND = `claude mcp add --scope user spec-app-remote --env SPEC_APP_CONNECT=${CONNECTION} -- <연결 프로그램의 경로>`;
 
 function status(patch: Partial<RemoteStatus> = {}): RemoteStatus {
   return { enabled: false, running: false, endpointId: null, error: null, keys: [], connections: 0, ...patch };

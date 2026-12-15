@@ -9,7 +9,15 @@ permissions:
   contents: write
 
 jobs:
+  connect-linux:
+    # Why: 빌드 job은 릴리즈에 쓸 권한이 필요 없다. 호출되는 파일의 설정이 바뀌어도 여기서 읽기로 묶는다.
+    permissions:
+      contents: read
+    uses: ./.github/workflows/connect-linux.yml
+
   release:
+    # Why: Linux용 연결 프로그램 빌드가 실패하면 릴리즈를 만들지 않는다.
+    needs: connect-linux
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
@@ -73,16 +81,31 @@ jobs:
           updaterJsonPreferNsis: true
           generateReleaseNotes: true
 
-      # Why: 다른 PC는 설치 파일 없이 이 파일 1개만 내려받는다. 값은 env로 넘겨 run 안에 식을 직접 넣지 않는다.
-      - name: Upload connect program
+      - name: Download Linux connect programs
+        uses: actions/download-artifact@v4
+        with:
+          pattern: spec-app-connect-linux-*
+          path: connect-linux
+          merge-multiple: true
+
+      # Why: 다른 PC는 설치 파일 없이 연결 프로그램 1개만 내려받는다. 값은 env로 넘겨 run 안에 식을 직접 넣지 않는다.
+      - name: Upload connect programs
         shell: bash
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           TAG_NAME: ${{ github.ref_name }}
-        working-directory: src-tauri/target/release
         run: |
-          sha256sum spec-app-connect.exe > spec-app-connect.exe.sha256
-          gh release upload "$TAG_NAME" spec-app-connect.exe spec-app-connect.exe.sha256 --clobber --repo "$GITHUB_REPOSITORY"
+          (cd src-tauri/target/release && sha256sum spec-app-connect.exe > spec-app-connect.exe.sha256)
+          # Why: 파일 4개가 모두 있고 해시가 맞을 때만 올린다. 일부만 있는 릴리즈를 공개하지 않는다.
+          (cd connect-linux && sha256sum -c spec-app-connect-linux-x86_64.sha256 spec-app-connect-linux-aarch64.sha256)
+          gh release upload "$TAG_NAME" \
+            src-tauri/target/release/spec-app-connect.exe \
+            src-tauri/target/release/spec-app-connect.exe.sha256 \
+            connect-linux/spec-app-connect-linux-x86_64 \
+            connect-linux/spec-app-connect-linux-x86_64.sha256 \
+            connect-linux/spec-app-connect-linux-aarch64 \
+            connect-linux/spec-app-connect-linux-aarch64.sha256 \
+            --clobber --repo "$GITHUB_REPOSITORY"
 
       # Why: 모든 파일을 올린 뒤에만 공개한다. 앞 단계가 실패하면 초안으로 남아 사용자에게 배포되지 않는다.
       - name: Publish release
