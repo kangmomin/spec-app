@@ -1,7 +1,7 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { listen } from "@tauri-apps/api/event";
-import { useEffect, useRef } from "react";
-import { ACCOUNT_CHANGED_EVENT, getServerLink, refreshServerLink, type ServerLink } from "@/lib/ipc";
+import { useEffect, useMemo, useRef } from "react";
+import { ACCOUNT_CHANGED_EVENT, getServerLink, refreshServerLink, type ProjectInfo, type ServerLink } from "@/lib/ipc";
 import { queryKeys } from "@/lib/queryKeys";
 import { canEdit } from "./canEdit";
 
@@ -32,29 +32,58 @@ export function useEditPermission(path: string): { writable: boolean; reason: st
 
 type QueryClientLike = ReturnType<typeof useQueryClient>;
 
-// Why: 파일 읽기(get_server_link)가 refresh보다 늦게 끝나면 서버 확인 결과를 덮는다. 진행 중인 읽기를 멈추고 넣는다.
-async function applyRefresh(queryClient: QueryClientLike): Promise<void> {
-  let next: ServerLink | null;
-  try {
-    next = await refreshServerLink();
-  } catch {
-    // Why: 링크 파일이 깨졌으면 get_server_link 오류로 이미 읽기 전용이다.
-    return;
-  }
+function projectPathOf(queryClient: QueryClientLike): string | undefined {
+  return queryClient.getQueryData<ProjectInfo | null>(queryKeys.project)?.path;
+}
+
+// Why: 기다리는 동안 프로젝트가 바뀌면 늦게 온 결과가 새 프로젝트의 권한을 덮는다. 바뀌었으면 넣지 않는다.
+// 파일 읽기(get_server_link)가 늦게 끝나도 서버 확인 결과를 덮으므로 진행 중인 읽기를 멈추고 넣는다.
+async function applyServerLink(queryClient: QueryClientLike, call: () => Promise<ServerLink | null>): Promise<boolean> {
+  const project = projectPathOf(queryClient);
+  const next = await call();
+  if (projectPathOf(queryClient) !== project) return false;
   await queryClient.cancelQueries({ queryKey: queryKeys.serverLink });
+  if (projectPathOf(queryClient) !== project) return false;
   queryClient.setQueryData(queryKeys.serverLink, next);
+  return true;
+}
+
+// Why: 확인이 실패해도 앞의 동작(멤버 변경 등)은 성공했다. 링크 파일이 깨졌으면 get_server_link 오류로 이미 읽기 전용이다.
+async function refreshLink(queryClient: QueryClientLike): Promise<boolean> {
+  try {
+    return await applyServerLink(queryClient, refreshServerLink);
+  } catch {
+    return false;
+  }
+}
+
+export type ApplyServerLink = {
+  apply: (call: () => Promise<ServerLink | null>) => Promise<boolean>;
+  refresh: () => Promise<boolean>;
+};
+
+// Why: 올리기 결과·권한 재확인·멤버 변경이 같은 프로젝트 확인 규칙을 쓰게 한 곳에 둔다.
+export function useApplyServerLink(): ApplyServerLink {
+  const queryClient = useQueryClient();
+  return useMemo(
+    () => ({
+      apply: (call) => applyServerLink(queryClient, call),
+      refresh: () => refreshLink(queryClient),
+    }),
+    [queryClient],
+  );
 }
 
 /** 프로젝트를 열 때 서버 권한을 1번 확인한다. 셸은 프로젝트마다 새로 그려진다 */
 export function useRefreshServerLinkOnOpen(projectPath: string) {
-  const queryClient = useQueryClient();
+  const { refresh } = useApplyServerLink();
   const done = useRef<string | null>(null);
 
   useEffect(() => {
     if (done.current === projectPath) return;
     done.current = projectPath;
-    void applyRefresh(queryClient);
-  }, [queryClient, projectPath]);
+    void refresh();
+  }, [refresh, projectPath]);
 }
 
 /** Why: 401로 토큰이 지워지거나 로그인·로그아웃하면 Rust가 보낸다. 시작 화면에서도 받도록 App 최상위에 둔다 */
@@ -65,11 +94,13 @@ export function useAccountChangedRefresh() {
     let disposed = false;
     let stop: (() => void) | undefined;
     void listen(ACCOUNT_CHANGED_EVENT, () => {
+      // Why: 401로 토큰이 지워지면 받기 대화 상자가 로그인 단계를 보여야 한다. 계정 상태도 다시 읽는다.
+      void queryClient.invalidateQueries({ queryKey: queryKeys.account });
       void queryClient.invalidateQueries({ queryKey: queryKeys.serverProjects });
       void queryClient.invalidateQueries({ queryKey: queryKeys.members });
       void (async () => {
         await queryClient.invalidateQueries({ queryKey: queryKeys.serverLink });
-        if (queryClient.getQueryData(queryKeys.serverLink)) await applyRefresh(queryClient);
+        if (queryClient.getQueryData(queryKeys.serverLink)) await refreshLink(queryClient);
       })();
     }).then(
       (unlisten) => {

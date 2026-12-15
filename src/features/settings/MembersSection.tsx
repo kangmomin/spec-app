@@ -1,16 +1,15 @@
 import { Select as SelectPrimitive } from "@base-ui/react/select";
 import { useQuery, useQueryClient, type UseQueryResult } from "@tanstack/react-query";
-import { useId, useState, type FormEvent } from "react";
+import { useEffect, useId, useRef, useState, type FormEvent } from "react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { ROLE_LABEL } from "@/features/server/roles";
-import { useServerLinkValue } from "@/features/server/useServerLink";
+import { useApplyServerLink, useServerLinkValue } from "@/features/server/useServerLink";
 import {
   inviteMember,
   listMembers,
-  refreshServerLink,
   removeMember,
   setMemberRole,
   toAppError,
@@ -45,38 +44,110 @@ export function MembersSection() {
 
   if (!isManager(myRole)) return null;
   // Why: 제목과 표를 함께 보인다. 제목만 먼저 보이면 화면 읽기 프로그램이 빈 절을 읽는다.
-  if (members.isPending) return <p className="text-sm text-muted-foreground">서버 프로젝트 멤버를 읽는 중입니다</p>;
+  if (members.isPending) {
+    return (
+      <p role="status" className="text-sm text-muted-foreground">
+        서버 프로젝트 멤버를 읽는 중입니다
+      </p>
+    );
+  }
   return <MembersBody myRole={myRole} members={members} />;
+}
+
+type MemberChange = {
+  call: () => Promise<Member[]>;
+  progress: string;
+  done: string;
+  refreshIf: (members: Member[]) => boolean;
+  onError: (error: AppError) => void;
+};
+
+// Why: 제거된 행의 버튼이 사라지면 포커스를 잃는다. 다음 행의 제거 버튼, 없으면 절 제목으로 옮긴다.
+function nextRemoveTarget(before: Member[], removedId: string, after: Member[]): string | null {
+  const removable = new Set(after.filter((m) => m.role !== "owner").map((m) => m.id));
+  const index = before.findIndex((m) => m.id === removedId);
+  return before.slice(index + 1).find((m) => removable.has(m.id))?.id ?? null;
 }
 
 function MembersBody({ myRole, members }: { myRole: "owner" | "admin"; members: UseQueryResult<Member[]> }) {
   const headingId = useId();
   const queryClient = useQueryClient();
+  const { refresh } = useApplyServerLink();
+  const headingRef = useRef<HTMLHeadingElement>(null);
+  const removeButtons = useRef(new Map<string, HTMLButtonElement>());
+  // Why: 역할 변경·제거·초대는 같은 목록을 바꾼다. 한 번에 1건만 보낸다.
   const [busy, setBusy] = useState(false);
+  const busyRef = useRef(false);
   const [error, setError] = useState<AppError | null>(null);
+  const [notice, setNotice] = useState("");
+  const [focusTarget, setFocusTarget] = useState<{ memberId: string | null } | null>(null);
 
-  // Why: 바뀐 행이 나이면 내 권한이 바뀌었을 수 있다. 서버에서 다시 확인해 읽기 전용 판정을 맞춘다.
-  async function apply(change: () => Promise<Member[]>, isMe: boolean) {
-    if (busy) return;
+  useEffect(() => {
+    if (!focusTarget) return;
+    const button = focusTarget.memberId ? removeButtons.current.get(focusTarget.memberId) : undefined;
+    (button ?? headingRef.current)?.focus();
+  }, [focusTarget]);
+
+  async function run(change: MemberChange): Promise<Member[] | null> {
+    if (busyRef.current) return null;
+    busyRef.current = true;
     setBusy(true);
-    setError(null);
+    setNotice(change.progress);
+    let next: Member[];
     try {
-      queryClient.setQueryData(queryKeys.members, await change());
-      if (isMe) {
-        const link = await refreshServerLink();
-        queryClient.setQueryData(queryKeys.serverLink, link);
-      }
+      next = await change.call();
     } catch (e) {
-      setError(toAppError(e));
-    } finally {
+      setNotice("");
+      change.onError(toAppError(e));
+      busyRef.current = false;
       setBusy(false);
+      return null;
     }
+    queryClient.setQueryData(queryKeys.members, next);
+    setNotice(change.done);
+    // Why: 바뀐 행이 나이면 내 권한이 바뀌었을 수 있다. 확인이 실패해도 변경은 성공했으므로 오류로 알리지 않는다.
+    if (change.refreshIf(next)) await refresh();
+    busyRef.current = false;
+    setBusy(false);
+    return next;
+  }
+
+  function changeRole(member: Member, role: Role) {
+    setError(null);
+    void run({
+      call: () => setMemberRole(member.id, role),
+      progress: "역할을 바꾸는 중입니다",
+      done: `${member.email}의 역할을 ${ROLE_LABEL[role]}(으)로 바꿨습니다`,
+      refreshIf: () => member.isMe,
+      onError: setError,
+    });
+  }
+
+  async function remove(member: Member) {
+    setError(null);
+    const before = members.data ?? [];
+    const next = await run({
+      call: () => removeMember(member.id),
+      progress: "제거하는 중입니다",
+      done: `${member.email}을(를) 제거했습니다`,
+      refreshIf: () => member.isMe,
+      onError: setError,
+    });
+    if (next) setFocusTarget({ memberId: nextRemoveTarget(before, member.id, next) });
+  }
+
+  function retry() {
+    if (members.isFetching) return;
+    void members.refetch().then((result) => {
+      // Why: 성공하면 다시 시도 버튼이 사라진다. 포커스를 절 제목으로 옮긴다.
+      if (result.isSuccess) headingRef.current?.focus();
+    });
   }
 
   return (
     <section aria-labelledby={headingId} className="grid gap-3">
       <div className="grid gap-1">
-        <h3 id={headingId} className="font-medium">
+        <h3 ref={headingRef} id={headingId} tabIndex={-1} className="font-medium outline-none">
           서버 프로젝트 멤버
         </h3>
         <p className="text-sm text-muted-foreground">
@@ -88,14 +159,7 @@ function MembersBody({ myRole, members }: { myRole: "owner" | "admin"; members: 
           <p role="alert" className="text-sm text-destructive">
             멤버 목록을 읽지 못했습니다. {toAppError(members.error).message}
           </p>
-          <Button
-            type="button"
-            variant="outline"
-            aria-disabled={members.isFetching || undefined}
-            onClick={() => {
-              if (!members.isFetching) void members.refetch();
-            }}
-          >
+          <Button type="button" variant="outline" aria-disabled={members.isFetching || undefined} onClick={retry}>
             다시 시도
           </Button>
         </div>
@@ -105,8 +169,9 @@ function MembersBody({ myRole, members }: { myRole: "owner" | "admin"; members: 
           myRole={myRole}
           members={members.data}
           busy={busy}
-          onRoleChange={(member, role) => void apply(() => setMemberRole(member.id, role), member.isMe)}
-          onRemove={(member) => void apply(() => removeMember(member.id), member.isMe)}
+          removeButtons={removeButtons.current}
+          onRoleChange={changeRole}
+          onRemove={(member) => void remove(member)}
         />
       )}
       {error && (
@@ -114,7 +179,11 @@ function MembersBody({ myRole, members }: { myRole: "owner" | "admin"; members: 
           {error.message}
         </p>
       )}
-      <InviteForm myRole={myRole} />
+      <InviteForm myRole={myRole} busy={busy} run={run} clearNotice={() => setNotice("")} />
+      {/* Why: 진행·결과 문구 영역은 절에 1개만 둔다. 같은 요소의 내용만 바뀌어야 화면 읽기 프로그램이 읽는다. */}
+      <p role="status" className="min-h-5 text-sm text-muted-foreground">
+        {notice}
+      </p>
     </section>
   );
 }
@@ -123,12 +192,14 @@ type MemberTableProps = {
   myRole: "owner" | "admin";
   members: Member[];
   busy: boolean;
+  removeButtons: Map<string, HTMLButtonElement>;
   onRoleChange: (member: Member, role: Role) => void;
   onRemove: (member: Member) => void;
 };
 
-function MemberTable({ myRole, members, busy, onRoleChange, onRemove }: MemberTableProps) {
-  const reasonId = useId();
+function MemberTable({ myRole, members, busy, removeButtons, onRoleChange, onRemove }: MemberTableProps) {
+  const id = useId();
+  const reasonId = `${id}-reason`;
   // Why: admin은 다른 admin(자신 포함)을 바꾸거나 제거할 수 없다(서버 규칙). 이유를 한 곳에 적고 연결한다.
   const lockedForAdmin = (member: Member) => myRole === "admin" && member.target.type === "project" && member.role === "admin";
   const anyLocked = members.some(lockedForAdmin);
@@ -157,9 +228,10 @@ function MemberTable({ myRole, members, busy, onRoleChange, onRemove }: MemberTa
             const locked = lockedForAdmin(member);
             const owner = member.role === "owner";
             const name = member.isMe ? "나" : member.email;
+            const personId = `${id}-person-${member.id}`;
             return (
               <tr key={member.id} className="border-t align-middle">
-                <td className="py-2 pr-2 break-all">
+                <td id={personId} className="py-2 pr-2 break-all">
                   {name}
                   {member.pending && <span className="ml-2 text-xs text-muted-foreground">초대 대기</span>}
                 </td>
@@ -172,7 +244,7 @@ function MemberTable({ myRole, members, busy, onRoleChange, onRemove }: MemberTa
                       value={member.role}
                       disabled={locked}
                       onValueChange={(next) => {
-                        if (next !== null && next !== member.role) onRoleChange(member, next);
+                        if (next !== null && next !== member.role && !busy) onRoleChange(member, next);
                       }}
                     >
                       <SelectTrigger
@@ -198,11 +270,16 @@ function MemberTable({ myRole, members, busy, onRoleChange, onRemove }: MemberTa
                 <td className="py-2 text-right">
                   {!owner && (
                     <Button
+                      ref={(el: HTMLButtonElement | null) => {
+                        if (el) removeButtons.set(member.id, el);
+                        else removeButtons.delete(member.id);
+                      }}
                       type="button"
                       variant="outline"
                       size="sm"
                       aria-disabled={locked || busy || undefined}
-                      aria-describedby={locked ? reasonId : undefined}
+                      // Why: 행마다 같은 `제거` 이름이다. 누구를 제거하는지 행의 사람 칸으로 설명한다.
+                      aria-describedby={locked ? `${personId} ${reasonId}` : personId}
                       onClick={() => {
                         if (!locked && !busy) onRemove(member);
                       }}
@@ -225,37 +302,35 @@ function MemberTable({ myRole, members, busy, onRoleChange, onRemove }: MemberTa
   );
 }
 
-function InviteForm({ myRole }: { myRole: "owner" | "admin" }) {
+type InviteFormProps = {
+  myRole: "owner" | "admin";
+  busy: boolean;
+  run: (change: MemberChange) => Promise<Member[] | null>;
+  clearNotice: () => void;
+};
+
+function InviteForm({ myRole, busy, run, clearNotice }: InviteFormProps) {
   const id = useId();
   const errorId = `${id}-error`;
-  const queryClient = useQueryClient();
   const roles = items(assignableRoles(myRole));
   const [email, setEmail] = useState("");
   const [role, setRole] = useState<Role>("editor");
-  const [pending, setPending] = useState(false);
   const [error, setError] = useState<AppError | null>(null);
-  const [notice, setNotice] = useState("");
   const emailError = error?.code === "INVALID_INPUT";
 
   async function submit(event: FormEvent) {
     event.preventDefault();
-    if (pending) return;
-    setPending(true);
+    if (busy) return;
     setError(null);
-    setNotice("");
     const invited = email.trim();
-    try {
-      const members = await inviteMember(invited, role);
-      queryClient.setQueryData(queryKeys.members, members);
-      setEmail("");
-      setNotice("초대했습니다");
-      const me = members.some((m) => m.isMe && m.email.toLowerCase() === invited.toLowerCase());
-      if (me) queryClient.setQueryData(queryKeys.serverLink, await refreshServerLink());
-    } catch (e) {
-      setError(toAppError(e));
-    } finally {
-      setPending(false);
-    }
+    const next = await run({
+      call: () => inviteMember(invited, role),
+      progress: "초대하는 중입니다",
+      done: "초대했습니다",
+      refreshIf: (members) => members.some((m) => m.isMe && m.email.toLowerCase() === invited.toLowerCase()),
+      onError: setError,
+    });
+    if (next) setEmail("");
   }
 
   return (
@@ -268,7 +343,7 @@ function InviteForm({ myRole }: { myRole: "owner" | "admin" }) {
           onChange={(e) => {
             setEmail(e.target.value);
             setError(null);
-            setNotice("");
+            clearNotice();
           }}
           inputMode="email"
           autoComplete="off"
@@ -303,13 +378,10 @@ function InviteForm({ myRole }: { myRole: "owner" | "admin" }) {
           {error.message}
         </p>
       )}
-      <div className="flex items-center gap-3">
-        <Button type="submit" aria-disabled={pending || undefined}>
+      <div>
+        <Button type="submit" aria-disabled={busy || undefined}>
           초대
         </Button>
-        <p role="status" className="text-sm text-muted-foreground">
-          {notice}
-        </p>
       </div>
     </form>
   );

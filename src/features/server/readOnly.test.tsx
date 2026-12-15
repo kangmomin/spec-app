@@ -205,4 +205,38 @@ describe("DocEditor 읽기 전용 (CT-10, AC-16)", () => {
     }
     await expectReadOnly(body);
   });
+
+  it("CT-10 읽기 전용이면 속성의 '상태' 선택 상자도 비활성이다", async () => {
+    const { body, user } = await renderEditor(PAY, { serverLink: serverHandlers(link("viewer")) });
+    await expectReadOnly(body);
+
+    const trigger = screen.getByRole("combobox", { name: "상태" });
+    expect(trigger).toBeDisabled();
+    await user.click(trigger);
+    expect(screen.queryByRole("option")).not.toBeInTheDocument();
+  });
+
+  it("CT-10 편집 중 View로 바뀌면 status로 알리고 속성 입력란에 있던 포커스를 본문으로 옮긴다", async () => {
+    const { body, user, queryClient } = await renderEditor(PAY, { serverLink: serverHandlers(link("editor")) });
+    await expectEditable(body);
+    const tool = within(screen.getByRole("group", { name: "편집 도구" })).getByRole("button", { name: "제목 1" });
+    await user.click(screen.getByRole("textbox", { name: "적용 버전" }));
+
+    act(() => {
+      queryClient.setQueryData(queryKeys.serverLink, link("viewer"));
+    });
+
+    await expectReadOnly(body);
+    expect(body).toHaveFocus();
+    expect(tool).toBeDisabled();
+    expect(screen.getByText("편집 권한이 없어져 읽기 전용이 되었습니다")).toHaveAttribute("role", "status");
+    expect(describedText(screen.getByRole("group", { name: "편집 도구" }))).toContain(READ_ONLY);
+  });
+
+  it("CT-10 처음 열 때 읽기 전용이면 권한 변경을 알리지 않는다", async () => {
+    const { body } = await renderEditor(PAY, { serverLink: serverHandlers(link("viewer")) });
+
+    await expectReadOnly(body);
+    expect(screen.queryByText("편집 권한이 없어져 읽기 전용이 되었습니다")).not.toBeInTheDocument();
+  });
 });

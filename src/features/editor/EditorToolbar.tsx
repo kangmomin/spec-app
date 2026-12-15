@@ -35,7 +35,13 @@ type Tool = {
   run: () => void;
 };
 
-export function EditorToolbar({ editor, disabled }: { editor: Editor; disabled: boolean }) {
+type EditorToolbarProps = {
+  editor: Editor;
+  disabled: boolean;
+  describedBy?: string;
+};
+
+export function EditorToolbar({ editor, disabled, describedBy: groupDescribedBy }: EditorToolbarProps) {
   const [linkOpen, setLinkOpen] = useState(false);
   const tableReasonId = useId();
   const active = useEditorState({
@@ -107,7 +113,7 @@ export function EditorToolbar({ editor, disabled }: { editor: Editor; disabled: 
   ];
 
   return (
-    <div role="group" aria-label="편집 도구" className="flex flex-wrap items-center gap-0.5 border-y px-5 py-1">
+    <div role="group" aria-label="편집 도구" aria-describedby={groupDescribedBy} className="flex flex-wrap items-center gap-0.5 border-y px-5 py-1">
       {tools.map(({ label, icon: Icon, pressed, disabled: toolDisabled, describedBy, opensDialog, run }) => (
         <Button
           key={label}

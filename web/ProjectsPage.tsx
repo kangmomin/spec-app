@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { getMe, listProjects, logout, type Me, type Project, type ProjectRole } from "./api";
 import type { Path } from "./App";
@@ -13,6 +13,16 @@ export function ProjectsPage({ navigate }: ProjectsPageProps) {
   const [retrying, setRetrying] = useState(false);
   const [busy, setBusy] = useState(false);
   const [logoutFailed, setLogoutFailed] = useState(false);
+  const [listRetrying, setListRetrying] = useState(false);
+  const headingRef = useRef<HTMLHeadingElement>(null);
+  // Why: 다시 시도가 성공하면 버튼이 사라진다. 포커스를 제목으로 옮긴다.
+  const focusAfterRetry = useRef(false);
+
+  useEffect(() => {
+    if (account.kind !== "ready" || !focusAfterRetry.current) return;
+    focusAfterRetry.current = false;
+    headingRef.current?.focus();
+  }, [account]);
 
   useEffect(() => {
     let active = true;
@@ -45,6 +55,7 @@ export function ProjectsPage({ navigate }: ProjectsPageProps) {
   // Why: 다시 시도하는 동안 실패 영역과 버튼을 남긴다. 버튼이 사라지면 키보드 포커스를 잃는다.
   function retry() {
     if (retrying) return;
+    focusAfterRetry.current = true;
     setRetrying(true);
     setAttempt((n) => n + 1);
   }
@@ -66,7 +77,7 @@ export function ProjectsPage({ navigate }: ProjectsPageProps) {
   return (
     <div className="grid gap-6">
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <h1 tabIndex={-1} className="font-heading text-2xl font-semibold outline-none">
+        <h1 ref={headingRef} tabIndex={-1} className="font-heading text-2xl font-semibold outline-none">
           프로젝트
         </h1>
         {account.kind === "ready" && (
@@ -77,7 +88,11 @@ export function ProjectsPage({ navigate }: ProjectsPageProps) {
         )}
       </div>
       <p role="status" className="min-h-5 text-sm text-muted-foreground">
-        {account.kind === "loading" || retrying ? "계정을 확인하는 중입니다" : ""}
+        {account.kind === "loading" || retrying
+          ? "계정을 확인하는 중입니다"
+          : listRetrying
+            ? "프로젝트 목록을 다시 읽는 중입니다"
+            : ""}
       </p>
       {account.kind === "failed" && (
         <div className="grid justify-items-start gap-3">
@@ -100,7 +115,13 @@ export function ProjectsPage({ navigate }: ProjectsPageProps) {
               로그아웃하지 못했습니다. 잠시 뒤 다시 시도하십시오
             </p>
           )}
-          <ProjectList initial={account.projects} navigate={navigate} />
+          <ProjectList
+            initial={account.projects}
+            navigate={navigate}
+            retrying={listRetrying}
+            setRetrying={setListRetrying}
+            onLoaded={() => headingRef.current?.focus()}
+          />
         </>
       )}
     </div>
@@ -126,19 +147,28 @@ async function loadProjects(): Promise<Projects | null> {
   }
 }
 
-type ProjectListProps = { initial: Projects; navigate: (path: Path) => void };
+type ProjectListProps = {
+  initial: Projects;
+  navigate: (path: Path) => void;
+  retrying: boolean;
+  setRetrying: (retrying: boolean) => void;
+  onLoaded: () => void;
+};
 
-function ProjectList({ initial, navigate }: ProjectListProps) {
+function ProjectList({ initial, navigate, retrying, setRetrying, onLoaded }: ProjectListProps) {
   const [state, setState] = useState<Projects>(initial);
-  const [retrying, setRetrying] = useState(false);
 
   async function retry() {
     if (retrying) return;
     setRetrying(true);
     const next = await loadProjects();
     setRetrying(false);
-    if (next === null) navigate("/login");
-    else setState(next);
+    if (next === null) {
+      navigate("/login");
+      return;
+    }
+    setState(next);
+    if (next.kind === "ready") onLoaded();
   }
 
   if (state.kind === "failed") {
@@ -154,7 +184,7 @@ function ProjectList({ initial, navigate }: ProjectListProps) {
     );
   }
   if (state.projects.length === 0) {
-    return <p className="text-sm text-muted-foreground">아직 프로젝트가 없습니다</p>;
+    return <p className="text-sm text-muted-foreground">프로젝트를 올리거나 초대를 기다리십시오</p>;
   }
   return (
     <ul aria-label="프로젝트 목록" className="grid gap-2">

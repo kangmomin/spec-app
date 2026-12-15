@@ -8,7 +8,7 @@ import { ProjectsPage } from "./ProjectsPage";
 import { emptyResponse, jsonResponse, mockFetch, requestsTo } from "./test/fetchMock";
 
 const CHECKING = "계정을 확인하는 중입니다";
-const EMPTY = "아직 프로젝트가 없습니다";
+const EMPTY = "프로젝트를 올리거나 초대를 기다리십시오";
 const LOAD_FAILED = "계정 정보를 불러오지 못했습니다";
 const LOGOUT_FAILED = "로그아웃하지 못했습니다";
 

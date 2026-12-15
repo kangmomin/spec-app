@@ -9,8 +9,10 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
+import { useFlushBeforeAction } from "@/features/shell/SaveFailedDialog";
 import { toAppError, uploadProject, type AppError } from "@/lib/ipc";
 import { queryKeys } from "@/lib/queryKeys";
+import { useApplyServerLink } from "./useServerLink";
 
 export type UploadDialogProps = {
   open: boolean;
@@ -49,6 +51,8 @@ type UploadBodyProps = { phase: Phase; setPhase: (phase: Phase) => void; onClose
 
 function UploadBody({ phase, setPhase, onClose }: UploadBodyProps) {
   const queryClient = useQueryClient();
+  const { apply: applyServerLink } = useApplyServerLink();
+  const flushBeforeAction = useFlushBeforeAction();
   const closeRef = useRef<HTMLButtonElement>(null);
   const busy = phase.kind === "uploading";
   const done = phase.kind === "done";
@@ -62,9 +66,13 @@ function UploadBody({ phase, setPhase, onClose }: UploadBodyProps) {
   async function upload() {
     if (busy) return;
     setPhase({ kind: "uploading" });
+    // Why: 저장하지 않은 입력이 있으면 기록 안 한 변경으로 거부된다. 먼저 저장한다(실패하면 저장 실패 대화 상자가 묻는다).
+    if (!(await flushBeforeAction())) {
+      setPhase({ kind: "confirm", error: null });
+      return;
+    }
     try {
-      const link = await uploadProject();
-      queryClient.setQueryData(queryKeys.serverLink, link);
+      await applyServerLink(uploadProject);
       void queryClient.invalidateQueries({ queryKey: queryKeys.serverProjects });
       setPhase({ kind: "done" });
     } catch (e) {
