@@ -1,10 +1,12 @@
 import { ProjectStart } from "@/features/project/ProjectStart";
 import { useProject } from "@/features/project/useProject";
+import { useAccountChangedRefresh } from "@/features/server/useServerLink";
 import { AppShell } from "@/features/shell/AppShell";
 import { SaveFailedProvider } from "@/features/shell/SaveFailedDialog";
 
 export default function App() {
   const { data: project, isPending, dataUpdatedAt } = useProject();
+  useAccountChangedRefresh();
   if (isPending) return null;
 
   return (

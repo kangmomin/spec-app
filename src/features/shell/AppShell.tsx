@@ -2,10 +2,12 @@ import { getCurrentWindow } from "@tauri-apps/api/window";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { DocEditor } from "@/features/editor/DocEditor";
+import { useRefreshServerLinkOnOpen } from "@/features/server/useServerLink";
 import { SettingsView } from "@/features/settings/SettingsView";
 import type { ProjectInfo } from "@/lib/ipc";
 import { CurrentDocProvider, useCurrentDoc } from "./CurrentDocContext";
 import { DocHeader } from "./DocHeader";
+import { takeMainFocusRequest } from "./mainFocus";
 import { useFlushBeforeAction } from "./SaveFailedDialog";
 import { Sidebar } from "./Sidebar";
 import { useDocsChanged } from "./useDocsChanged";
@@ -35,6 +37,11 @@ function ShellLayout({ project, view, onViewChange }: ShellLayoutProps) {
   const mainRef = useRef<HTMLElement>(null);
   useCloseGuard(flushBeforeAction);
   useDocsChanged();
+  useRefreshServerLinkOnOpen(project.path);
+
+  useEffect(() => {
+    if (takeMainFocusRequest()) mainRef.current?.focus();
+  }, []);
 
   async function openSettings() {
     if (view === "settings") return;

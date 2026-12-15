@@ -13,6 +13,9 @@ import {
 import { CreateProjectDialog } from "@/features/project/CreateProjectDialog";
 import { OpenProjectDialog } from "@/features/project/OpenProjectDialog";
 import { useOpenRecent, useRecentProjects } from "@/features/project/useRecentProjects";
+import { DownloadDialog } from "@/features/server/DownloadDialog";
+import { UploadDialog } from "@/features/server/UploadDialog";
+import { useServerLink } from "@/features/server/useServerLink";
 import { DocTree } from "@/features/tree/DocTree";
 import type { ProjectInfo } from "@/lib/ipc";
 
@@ -31,7 +34,7 @@ type SidebarProps = {
 
 export function Sidebar({ project, settingsOpen, onOpenSettings }: SidebarProps) {
   const docsHeadingId = useId();
-  const [dialog, setDialog] = useState<"create" | "open" | null>(null);
+  const [dialog, setDialog] = useState<"create" | "open" | "upload" | "download" | null>(null);
   const closeOn = (open: boolean) => {
     if (!open) setDialog(null);
   };
@@ -39,6 +42,9 @@ export function Sidebar({ project, settingsOpen, onOpenSettings }: SidebarProps)
   const others = useRecentProjects()
     .filter((recent) => pathKey(recent.path) !== pathKey(project.path))
     .slice(0, MAX_MENU_RECENT);
+  const link = useServerLink();
+  // Why: 이미 올린 프로젝트(revoked 포함)는 다시 올리지 않는다. 링크를 읽지 못했으면 메뉴를 보이지 않는다.
+  const canUpload = link.isSuccess && link.data === null;
 
   return (
     <aside className="flex w-64 shrink-0 flex-col border-r bg-sidebar text-sidebar-foreground">
@@ -52,6 +58,9 @@ export function Sidebar({ project, settingsOpen, onOpenSettings }: SidebarProps)
           <DropdownMenuContent>
             <DropdownMenuItem onClick={() => setDialog("create")}>새 프로젝트</DropdownMenuItem>
             <DropdownMenuItem onClick={() => setDialog("open")}>프로젝트 열기</DropdownMenuItem>
+            <DropdownMenuSeparator />
+            {canUpload && <DropdownMenuItem onClick={() => setDialog("upload")}>서버에 올리기</DropdownMenuItem>}
+            <DropdownMenuItem onClick={() => setDialog("download")}>서버에서 받기</DropdownMenuItem>
             {others.length > 0 && (
               <>
                 <DropdownMenuSeparator />
@@ -97,6 +106,8 @@ export function Sidebar({ project, settingsOpen, onOpenSettings }: SidebarProps)
       </nav>
       <CreateProjectDialog open={dialog === "create"} onOpenChange={closeOn} />
       <OpenProjectDialog open={dialog === "open"} onOpenChange={closeOn} />
+      <UploadDialog open={dialog === "upload"} onOpenChange={closeOn} />
+      <DownloadDialog open={dialog === "download"} onOpenChange={closeOn} />
     </aside>
   );
 }
