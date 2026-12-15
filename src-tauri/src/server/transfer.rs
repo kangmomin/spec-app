@@ -213,6 +213,8 @@ pub async fn download_project(
     };
     let root = target.clone();
     let created = blocking(move || {
+        // Why: 받는 동안 다른 프로그램이 폴더에 무언가를 넣었을 수 있다. 쓰기 직전에 다시 확인한다.
+        check_empty_dir(&root)?;
         let mut created = Vec::new();
         match write_received(&root, received, &link, &mut created) {
             Ok(()) => Ok(created),
@@ -293,19 +295,38 @@ fn write_full(root: &Path, head: git2::Oid, pack: File, created: &mut Vec<Create
     }
     let commit = repo.find_commit(head).map_err(|_| AppError::new(ErrorCode::Io, HEAD_INVALID_MESSAGE))?;
     let tree = commit.tree()?;
-    check_tree(&repo, &tree, "")?;
+    let mut paths = Vec::new();
+    check_tree(&repo, &tree, "", &mut paths)?;
     for entry in tree.iter() {
         let name = entry.name().map_err(|_| AppError::new(ErrorCode::NameInvalid, FILES_INVALID_MESSAGE))?;
         let path = root.join(name);
         created.push(if entry.kind() == Some(git2::ObjectType::Tree) { Created::Tree(path) } else { Created::File(path) });
     }
     repo.reference(&format!("refs/heads/{}", repo::DEFAULT_BRANCH), head, true, DOWNLOAD_COMMIT_MESSAGE)?;
+    // Why: checkout은 force로 덮어쓴다. 이 명령이 만든 `.git` 말고 다른 항목이 생겼으면 쓰지 않는다.
+    check_only_git(root)?;
     repo.checkout_head(Some(git2::build::CheckoutBuilder::new().force()))?;
+    // Why: 이름 검사를 통과해도 실제 위치가 받는 폴더 밖이면(링크 등) 실패로 보고 만든 항목을 지운다.
+    let root_canon = fs::canonicalize(root)?;
+    for path in &paths {
+        if !fs::canonicalize(root.join(path))?.starts_with(&root_canon) {
+            return Err(AppError::outside());
+        }
+    }
+    Ok(())
+}
+
+fn check_only_git(root: &Path) -> Result<(), AppError> {
+    for entry in fs::read_dir(root)? {
+        if entry?.file_name() != ".git" {
+            return Err(AppError::new(ErrorCode::PathNotEmpty, NOT_EMPTY_MESSAGE));
+        }
+    }
     Ok(())
 }
 
 // Why: 받은 트리도 올리기와 같은 이름 규칙으로 검사한다. 일반 파일·폴더만 받는다(symlink·submodule 거부).
-fn check_tree(repo: &git2::Repository, tree: &git2::Tree<'_>, dir: &str) -> Result<(), AppError> {
+fn check_tree(repo: &git2::Repository, tree: &git2::Tree<'_>, dir: &str, paths: &mut Vec<String>) -> Result<(), AppError> {
     let mut names = Vec::new();
     for entry in tree.iter() {
         let name = entry.name().map_err(|_| AppError::new(ErrorCode::NameInvalid, FILES_INVALID_MESSAGE))?.to_string();
@@ -314,11 +335,12 @@ fn check_tree(repo: &git2::Repository, tree: &git2::Tree<'_>, dir: &str) -> Resu
             0o100644 | 0o100755 => check_entry(dir, &name, EntryKind::File)?,
             0o040000 => {
                 check_entry(dir, &name, EntryKind::Dir)?;
-                check_tree(repo, &repo.find_tree(entry.id())?, &path)?;
+                check_tree(repo, &repo.find_tree(entry.id())?, &path, paths)?;
             }
             _ => return Err(AppError::new(ErrorCode::NameInvalid, format!("사용할 수 없는 항목입니다: {path}"))),
         }
         names.push(name);
+        paths.push(path);
     }
     check_siblings(dir, names.iter().map(String::as_str))
 }

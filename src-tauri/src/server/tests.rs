@@ -755,6 +755,29 @@ async fn ct08_download_does_not_hold_project_lock_while_receiving() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn ct08_download_rechecks_empty_folder_right_before_writing() {
+    let env = Env::start(true, false).await;
+    let (head, pack, _) = env.server_pack();
+    env.fake.route(&access_path("access"), |_| Reply::json(200, r#"{"role":"editor","grants":[]}"#));
+    env.fake.route(&access_path("pack"), move |_| Reply::pack(&head, pack.clone()));
+    let gate = env.fake.gate(&access_path("pack"));
+    let target = env.target("받기");
+    let (client, project, config_dir, target_str) =
+        (env.client.clone(), env.project.clone(), env.config_dir.clone(), path_str(&target));
+    let task = tokio::spawn(async move { download_project(&client, &project, &config_dir, PROJECT_ID, &target_str).await });
+    within(gate.arrived.notified()).await;
+
+    fs::write(target.join("받는 중에 생긴 파일.md"), "keep").unwrap();
+    gate.release.notify_one();
+
+    let err = within(task).await.unwrap().unwrap_err();
+    assert_eq!(err.code, ErrorCode::PathNotEmpty);
+    assert_eq!(fs::read_to_string(target.join("받는 중에 생긴 파일.md")).unwrap(), "keep");
+    assert_eq!(entries(&target), 1, "사용자 파일만 남고 이 명령은 아무것도 만들지 않는다");
+    assert_eq!(opened_root(&env.project), None);
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn ct08_ec16_same_account_downloads_into_two_folders() {
     let env = Env::start(true, false).await;
     let (head, pack, server_history) = env.server_pack();
