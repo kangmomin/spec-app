@@ -1,17 +1,23 @@
+use std::path::PathBuf;
+
 use spec_core::AppError;
 use spec_core::access::Role;
 use spec_core::project::ProjectInfo;
 use tauri::State;
 
-use super::{AppPaths, ProjectState};
-use crate::server::{Member, ServerClient, ServerLink, ServerProject, not_implemented};
+use super::{AppPaths, ProjectState, blocking, no_project};
+use crate::server::{self, Member, ServerClient, ServerLink, ServerProject, transfer};
 
-// TODO(Green): 스텁이다. crate::server의 함수를 부른다.
+// Why: 네트워크를 기다리는 동안 프로젝트 잠금을 쥐지 않는다. 경로만 읽고 바로 놓는다.
+async fn project_root(state: &ProjectState) -> Result<PathBuf, AppError> {
+    let guard = state.0.lock().await;
+    guard.as_ref().map(|ctx| ctx.root().to_path_buf()).ok_or_else(no_project)
+}
 
 #[tauri::command]
 pub async fn get_server_link(state: State<'_, ProjectState>) -> Result<Option<ServerLink>, AppError> {
-    let _ = &state;
-    Err(not_implemented())
+    let root = project_root(&state).await?;
+    blocking(move || server::read_link(&root)).await
 }
 
 #[tauri::command]
@@ -19,20 +25,18 @@ pub async fn refresh_server_link(
     state: State<'_, ProjectState>,
     client: State<'_, ServerClient>,
 ) -> Result<Option<ServerLink>, AppError> {
-    let _ = (&state, &client);
-    Err(not_implemented())
+    let root = project_root(&state).await?;
+    client.refresh_link(&root).await
 }
 
 #[tauri::command]
 pub async fn list_server_projects(client: State<'_, ServerClient>) -> Result<Vec<ServerProject>, AppError> {
-    let _ = &client;
-    Err(not_implemented())
+    client.list_projects().await
 }
 
 #[tauri::command]
 pub async fn upload_project(state: State<'_, ProjectState>, client: State<'_, ServerClient>) -> Result<ServerLink, AppError> {
-    let _ = (&state, &client);
-    Err(not_implemented())
+    transfer::upload_project(&client, &state).await
 }
 
 #[tauri::command]
@@ -43,14 +47,13 @@ pub async fn download_project(
     project_id: String,
     path: String,
 ) -> Result<ProjectInfo, AppError> {
-    let _ = (&state, &paths, &client, project_id, path);
-    Err(not_implemented())
+    transfer::download_project(&client, &state, &paths.config_dir, &project_id, &path).await
 }
 
 #[tauri::command]
 pub async fn list_members(state: State<'_, ProjectState>, client: State<'_, ServerClient>) -> Result<Vec<Member>, AppError> {
-    let _ = (&state, &client);
-    Err(not_implemented())
+    let root = project_root(&state).await?;
+    client.list_members(&root).await
 }
 
 #[tauri::command]
@@ -60,8 +63,8 @@ pub async fn invite_member(
     email: String,
     role: Role,
 ) -> Result<Vec<Member>, AppError> {
-    let _ = (&state, &client, email, role);
-    Err(not_implemented())
+    let root = project_root(&state).await?;
+    client.invite_member(&root, &email, role).await
 }
 
 #[tauri::command]
@@ -71,8 +74,8 @@ pub async fn set_member_role(
     member_id: String,
     role: Role,
 ) -> Result<Vec<Member>, AppError> {
-    let _ = (&state, &client, member_id, role);
-    Err(not_implemented())
+    let root = project_root(&state).await?;
+    client.set_member_role(&root, &member_id, role).await
 }
 
 #[tauri::command]
@@ -81,6 +84,6 @@ pub async fn remove_member(
     client: State<'_, ServerClient>,
     member_id: String,
 ) -> Result<Vec<Member>, AppError> {
-    let _ = (&state, &client, member_id);
-    Err(not_implemented())
+    let root = project_root(&state).await?;
+    client.remove_member(&root, &member_id).await
 }

@@ -153,7 +153,7 @@ pub fn normalize_server_url(input: &str) -> Result<String, AppError> {
 }
 
 // Why: provider가 없으면 release의 panic="abort"로 앱이 끝난다. 클라이언트를 만드는 곳에서 항상 ring provider를 설치한다.
-pub fn http_client() -> Result<reqwest::Client, AppError> {
+fn client_builder() -> reqwest::ClientBuilder {
     // Why: aws-lc를 빌드에 넣지 않으려고 updater 플러그인과 같은 ring을 쓴다. rustls가 ring을 deprecated로 표시했다.
     #[allow(deprecated)]
     let _ = rustls::crypto::ring::default_provider().install_default();
@@ -161,6 +161,16 @@ pub fn http_client() -> Result<reqwest::Client, AppError> {
         .tls_backend_rustls()
         // Why: 이동을 따라가지 않는다. 세션 토큰을 다른 곳으로 보내지 않는다.
         .redirect(reqwest::redirect::Policy::none())
+}
+
+pub fn http_client() -> Result<reqwest::Client, AppError> {
+    client_builder().build().map_err(|_| AppError::new(ErrorCode::Io, CLIENT_FAILED_MESSAGE))
+}
+
+/// 올리기·받기용: 전체 상한은 요청마다 주고, 연결 상한만 클라이언트에 둔다.
+pub fn transfer_client(connect_timeout: Duration) -> Result<reqwest::Client, AppError> {
+    client_builder()
+        .connect_timeout(connect_timeout)
         .build()
         .map_err(|_| AppError::new(ErrorCode::Io, CLIENT_FAILED_MESSAGE))
 }
@@ -391,6 +401,35 @@ impl AccountState {
         }
         let mut s = self.0.lock();
         self.0.local_status(&mut s)
+    }
+
+    // ---------- 서버 프로젝트 요청용 접근자 ----------
+
+    /// 지금 계정의 서버 주소.
+    pub(crate) fn server_url(&self) -> String {
+        let mut s = self.0.lock();
+        self.0.server_url(&mut s)
+    }
+
+    /// 저장한 토큰. origin이 지금 주소와 다를 수 있으므로 쓰는 쪽이 origin을 확인한다.
+    pub(crate) fn stored_token(&self) -> Result<Option<StoredToken>, AppError> {
+        self.0.store.load().map_err(store_failed)
+    }
+
+    pub(crate) fn http(&self) -> Result<reqwest::Client, AppError> {
+        self.0.client()
+    }
+
+    /// 서버가 401을 돌려준 토큰을 지운다. 요청하는 동안 바뀐 토큰(다시 로그인)은 지우지 않는다. 지웠으면 true.
+    pub(crate) fn forget_token(&self, token: &StoredToken) -> Result<bool, AppError> {
+        let mut s = self.0.lock();
+        if self.0.store.load().map_err(store_failed)?.as_ref() != Some(token) {
+            return Ok(false);
+        }
+        self.0.store.delete().map_err(store_failed)?;
+        s.unreachable = false;
+        self.0.cache(&mut s, None);
+        Ok(true)
     }
 }
 
