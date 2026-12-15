@@ -13,7 +13,7 @@ export function noticeText(notice: SyncNotice): string {
     case "backedUp":
       return `내 PC에서 고친 내용을 ${notice.dir ?? ".spec/sync/backup"}에 남겼습니다`;
     case "removed":
-      // [Assumption] 볼 권한이 없어진 문서(hidden)도 회수와 같은 문구를 쓴다.
+      // Why: 볼 권한이 없어진 문서(hidden)도 회수와 같은 문구를 쓴다.
       return notice.reason === "deleted"
         ? `다른 사람이 문서 ${notice.count}개를 지웠습니다`
         : `권한이 없어져 문서 ${notice.count}개를 내 PC에서 지웠습니다`;

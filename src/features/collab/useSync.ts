@@ -55,7 +55,7 @@ export function syncBlockReason(status: SyncStatus | null): string | null {
   if (status === null) return null;
   if (!status.enabled || status.state === "off") return SYNC_OFF_REASON;
   if (status.state === "signedOut") return SYNC_SIGNED_OUT_REASON;
-  // [Assumption] 연결 중·서버가 끈 상태·회수도 연결되지 않은 것으로 보고 같은 문구를 쓴다.
+  // Why: 연결 중·서버가 끈 상태·회수도 연결되지 않은 것으로 보고 같은 문구를 쓴다.
   return status.state === "on" ? null : SYNC_OFFLINE_REASON;
 }
 
