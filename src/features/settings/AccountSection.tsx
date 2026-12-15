@@ -20,12 +20,16 @@ import { queryKeys } from "@/lib/queryKeys";
 const CHECKING = "서버 계정을 확인하는 중입니다";
 const PENDING = "브라우저에서 로그인하는 중입니다";
 const UNREACHABLE = "서버에 연결할 수 없습니다";
+const READ_FAILED = "서버 계정 상태를 읽지 못했습니다";
 
 export function AccountSection() {
   const headingId = useId();
   const queryClient = useQueryClient();
   // Why: 서버 쪽 상태(세션 만료 등)는 화면 밖에서 바뀐다. 설정 화면을 열 때마다 다시 읽는다.
   const status = useQuery({ queryKey: queryKeys.account, queryFn: getAccountStatus, refetchOnMount: "always" });
+  const [loggingIn, setLoggingIn] = useState(false);
+  // Why: 버튼 이름만 바뀌면 화면 읽기 프로그램이 결과를 읽지 않는다. 끝난 동작의 결과를 상태 문구로 알린다.
+  const [notice, setNotice] = useState("");
 
   // Why: 설정 화면을 벗어났다 돌아오면 진행 중이던 login의 결과를 받을 곳이 없다. Rust 이벤트로 상태를 1번 다시 읽는다.
   useEffect(() => {
@@ -43,6 +47,16 @@ export function AccountSection() {
     };
   }, [queryClient]);
 
+  const data = status.data;
+  const pending = loggingIn || (data?.loginPending ?? false);
+  const statusText = pending
+    ? PENDING
+    : status.isFetching
+      ? CHECKING
+      : data?.signedIn && !data.reachable
+        ? UNREACHABLE
+        : notice;
+
   return (
     <section aria-labelledby={headingId} className="grid gap-3">
       <div className="grid gap-1">
@@ -53,67 +67,69 @@ export function AccountSection() {
           Google 계정으로 서버에 로그인합니다. 로그인 정보는 이 PC의 Windows 자격 증명 관리자에 저장합니다.
         </p>
       </div>
-      {status.isPending ? (
-        <StatusLine text={CHECKING} />
-      ) : status.data ? (
+      {/* Why: 상태 문구 영역은 분기 밖에 1개만 둔다. 같은 요소의 내용만 바뀌어야 화면 읽기 프로그램이 읽는다. */}
+      <p role="status" className="min-h-5 text-sm text-muted-foreground">
+        {statusText}
+      </p>
+      {data ? (
         // Why: 다시 읽기가 실패해도 마지막 상태로 폼을 유지한다. 주소 변경·로그아웃 수단과 방금 띄운 오류 문구가 사라지지 않게 한다.
-        <AccountForm status={status.data} checking={status.isFetching} readFailed={status.isError} />
+        <AccountForm
+          status={data}
+          pending={pending}
+          readFailed={status.isError}
+          setLoggingIn={setLoggingIn}
+          setNotice={setNotice}
+        />
       ) : (
-        <>
-          <StatusLine text="" />
-          <p role="alert" className="text-sm text-destructive">
-            서버 계정 상태를 읽지 못했습니다
-          </p>
-          <div>
-            <Button type="button" variant="outline" onClick={() => void status.refetch()}>
+        // Why: 다시 시도하는 동안에도 버튼을 남겨 둔다. 사라지면 키보드 포커스를 잃는다.
+        status.errorUpdateCount > 0 && (
+          <div className="grid justify-items-start gap-2">
+            <p role="alert" className="text-sm text-destructive">
+              {READ_FAILED}
+            </p>
+            <Button
+              type="button"
+              variant="outline"
+              aria-disabled={status.isFetching || undefined}
+              onClick={() => {
+                if (!status.isFetching) void status.refetch();
+              }}
+            >
               다시 시도
             </Button>
           </div>
-        </>
+        )
       )}
     </section>
   );
 }
 
-// Why: 상태 문구 영역을 항상 그려 둔다. 내용만 바뀌어야 화면 읽기 프로그램이 바뀐 문구를 읽는다.
-function StatusLine({ text }: { text: string }) {
-  return (
-    <p role="status" className="min-h-5 text-sm text-muted-foreground">
-      {text}
-    </p>
-  );
-}
-
 function AccountForm({
   status,
-  checking,
+  pending,
   readFailed,
+  setLoggingIn,
+  setNotice,
 }: {
   status: AccountStatus;
-  checking: boolean;
+  pending: boolean;
   readFailed: boolean;
+  setLoggingIn: (value: boolean) => void;
+  setNotice: (text: string) => void;
 }) {
   const queryClient = useQueryClient();
-  const [loggingIn, setLoggingIn] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<AppError | null>(null);
 
-  const pending = loggingIn || status.loginPending;
-  const statusText = pending
-    ? PENDING
-    : checking
-      ? CHECKING
-      : status.signedIn && !status.reachable
-        ? UNREACHABLE
-        : "";
-
   // Why: 호출 중 버튼을 disabled로 바꾸면 키보드 포커스를 잃는다. 대신 중복 호출만 막는다.
-  async function run(call: () => Promise<AccountStatus>) {
+  async function run(call: () => Promise<AccountStatus>, done: string) {
     if (busy) return;
     setBusy(true);
     setError(null);
+    setNotice("");
     try {
       queryClient.setQueryData(queryKeys.account, await call());
+      setNotice(done);
     } catch (e) {
       setError(toAppError(e));
     } finally {
@@ -126,11 +142,13 @@ function AccountForm({
     if (pending || busy) return;
     setLoggingIn(true);
     setError(null);
+    setNotice("");
     try {
       queryClient.setQueryData(queryKeys.account, await login());
+      setNotice("로그인했습니다");
     } catch (e) {
       const failure = toAppError(e);
-      // Why: 사용자가 직접 취소한 경우는 알릴 것이 없다.
+      // Why: 사용자가 직접 취소한 경우는 오류로 알리지 않는다. 취소 결과는 취소 버튼 쪽에서 알린다.
       if (failure.code !== "LOGIN_CANCELLED") setError(failure);
     } finally {
       setLoggingIn(false);
@@ -138,15 +156,14 @@ function AccountForm({
   }
 
   const action = pending
-    ? { label: "취소", variant: "outline" as const, onClick: () => void run(cancelLogin) }
+    ? { label: "취소", variant: "outline" as const, onClick: () => void run(cancelLogin, "로그인을 취소했습니다") }
     : status.signedIn
-      ? { label: "로그아웃", variant: "outline" as const, onClick: () => void run(logout) }
+      ? { label: "로그아웃", variant: "outline" as const, onClick: () => void run(logout, "로그아웃했습니다") }
       : { label: "Google로 로그인", variant: "default" as const, onClick: () => void startLogin() };
 
   return (
     <div className="grid gap-4">
-      {/* Why: 다른 곳에서 주소가 바뀌면 입력란을 새 주소로 다시 그린다. */}
-      <ServerUrlForm key={status.serverUrl} serverUrl={status.serverUrl} />
+      <ServerUrlForm serverUrl={status.serverUrl} setNotice={setNotice} />
 
       <div className="grid gap-2">
         {status.signedIn && status.email && (
@@ -155,12 +172,11 @@ function AccountForm({
             <dd className="break-all">{status.email}</dd>
           </dl>
         )}
-        <div className="flex items-center gap-3">
+        <div>
           {/* Why: 버튼 1개의 이름과 동작만 바꾼다. 같은 요소를 유지해야 로그인·취소·로그아웃이 바뀔 때 포커스가 남는다. */}
           <Button type="button" variant={action.variant} aria-disabled={busy || undefined} onClick={action.onClick}>
             {action.label}
           </Button>
-          <StatusLine text={statusText} />
         </div>
         {error && (
           <p role="alert" className="text-sm text-destructive">
@@ -169,7 +185,7 @@ function AccountForm({
         )}
         {readFailed && !error && (
           <p role="alert" className="text-sm text-destructive">
-            서버 계정 상태를 읽지 못했습니다
+            {READ_FAILED}
           </p>
         )}
       </div>
@@ -177,12 +193,19 @@ function AccountForm({
   );
 }
 
-function ServerUrlForm({ serverUrl }: { serverUrl: string }) {
+function ServerUrlForm({ serverUrl, setNotice }: { serverUrl: string; setNotice: (text: string) => void }) {
   const id = useId();
   const queryClient = useQueryClient();
   const [url, setUrl] = useState(serverUrl);
+  const [shownServerUrl, setShownServerUrl] = useState(serverUrl);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<AppError | null>(null);
+
+  // Why: 다른 곳에서 주소가 바뀌면 입력란을 새 주소로 맞춘다. key로 폼을 다시 만들면 저장 버튼의 포커스를 잃는다.
+  if (serverUrl !== shownServerUrl) {
+    setShownServerUrl(serverUrl);
+    setUrl(serverUrl);
+  }
 
   const inputId = `${id}-url`;
   const errorId = `${id}-error`;
@@ -192,8 +215,10 @@ function ServerUrlForm({ serverUrl }: { serverUrl: string }) {
     if (busy) return;
     setBusy(true);
     setError(null);
+    setNotice("");
     try {
       queryClient.setQueryData(queryKeys.account, await setServerUrl(url));
+      setNotice("서버 주소를 저장했습니다");
     } catch (e) {
       setError(toAppError(e));
     } finally {

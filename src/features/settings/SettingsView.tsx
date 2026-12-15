@@ -8,7 +8,6 @@ import { AccountSection } from "./AccountSection";
 import { McpSection } from "./McpSection";
 import { RemoteSection } from "./RemoteSection";
 
-// shortcut: 원격 백업 설정은 PR 3에서 추가한다.
 export function SettingsView() {
   const headingId = useId();
 

@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { LoginPage } from "./LoginPage";
 import { ProjectsPage } from "./ProjectsPage";
 
-type Path = "/login" | "/projects";
+export type Path = "/login" | "/projects";
 
 const TITLES: Record<Path, string> = { "/login": "로그인 - spec-app", "/projects": "프로젝트 - spec-app" };
 

@@ -1,14 +1,16 @@
 import { useEffect, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { getMe, logout, type Me } from "./api";
+import type { Path } from "./App";
 
-export type ProjectsPageProps = { navigate: (path: "/login" | "/projects") => void };
+type ProjectsPageProps = { navigate: (path: Path) => void };
 
 type Account = { kind: "loading" } | { kind: "ready"; me: Me } | { kind: "failed" };
 
 export function ProjectsPage({ navigate }: ProjectsPageProps) {
   const [account, setAccount] = useState<Account>({ kind: "loading" });
   const [attempt, setAttempt] = useState(0);
+  const [retrying, setRetrying] = useState(false);
   const [busy, setBusy] = useState(false);
   const [logoutFailed, setLogoutFailed] = useState(false);
 
@@ -17,11 +19,14 @@ export function ProjectsPage({ navigate }: ProjectsPageProps) {
     getMe().then(
       (me) => {
         if (!active) return;
+        setRetrying(false);
         if (me === null) navigate("/login");
         else setAccount({ kind: "ready", me });
       },
       () => {
-        if (active) setAccount({ kind: "failed" });
+        if (!active) return;
+        setRetrying(false);
+        setAccount({ kind: "failed" });
       },
     );
     return () => {
@@ -29,8 +34,10 @@ export function ProjectsPage({ navigate }: ProjectsPageProps) {
     };
   }, [attempt, navigate]);
 
+  // Why: 다시 시도하는 동안 실패 영역과 버튼을 남긴다. 버튼이 사라지면 키보드 포커스를 잃는다.
   function retry() {
-    setAccount({ kind: "loading" });
+    if (retrying) return;
+    setRetrying(true);
     setAttempt((n) => n + 1);
   }
 
@@ -62,14 +69,14 @@ export function ProjectsPage({ navigate }: ProjectsPageProps) {
         )}
       </div>
       <p role="status" className="min-h-5 text-sm text-muted-foreground">
-        {account.kind === "loading" ? "계정을 확인하는 중입니다" : ""}
+        {account.kind === "loading" || retrying ? "계정을 확인하는 중입니다" : ""}
       </p>
       {account.kind === "failed" && (
         <div className="grid justify-items-start gap-3">
           <p role="alert" className="text-sm text-destructive">
             계정 정보를 불러오지 못했습니다
           </p>
-          <Button type="button" variant="outline" onClick={retry}>
+          <Button type="button" variant="outline" aria-disabled={retrying || undefined} onClick={retry}>
             다시 시도
           </Button>
         </div>
