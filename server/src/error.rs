@@ -15,11 +15,38 @@ pub enum ErrorCode {
 
 impl ErrorCode {
     pub fn as_str(self) -> &'static str {
-        todo!()
+        match self {
+            Self::BadRequest => "BAD_REQUEST",
+            Self::Unauthenticated => "UNAUTHENTICATED",
+            Self::Forbidden => "FORBIDDEN",
+            Self::InvalidCode => "INVALID_CODE",
+            Self::RateLimited => "RATE_LIMITED",
+            Self::NotFound => "NOT_FOUND",
+            Self::Unavailable => "UNAVAILABLE",
+        }
     }
 
     pub fn status(self) -> StatusCode {
-        todo!()
+        match self {
+            Self::BadRequest | Self::InvalidCode => StatusCode::BAD_REQUEST,
+            Self::Unauthenticated => StatusCode::UNAUTHORIZED,
+            Self::Forbidden => StatusCode::FORBIDDEN,
+            Self::RateLimited => StatusCode::TOO_MANY_REQUESTS,
+            Self::NotFound => StatusCode::NOT_FOUND,
+            Self::Unavailable => StatusCode::SERVICE_UNAVAILABLE,
+        }
+    }
+
+    fn default_message(self) -> &'static str {
+        match self {
+            Self::BadRequest => "요청 형식이 올바르지 않습니다",
+            Self::Unauthenticated => "로그인이 필요합니다",
+            Self::Forbidden => "허용되지 않은 요청입니다",
+            Self::InvalidCode => "로그인 코드가 맞지 않거나 만료되었습니다",
+            Self::RateLimited => "잠시 뒤 다시 시도하십시오",
+            Self::NotFound => "찾을 수 없습니다",
+            Self::Unavailable => "서버를 잠시 쓸 수 없습니다",
+        }
     }
 }
 
@@ -37,12 +64,28 @@ pub struct ApiError {
 
 impl ApiError {
     pub fn new(code: ErrorCode) -> Self {
-        let _ = code;
-        todo!()
+        Self {
+            code,
+            message: code.default_message().to_string(),
+        }
     }
 
     pub fn body(&self) -> ErrorBody {
-        todo!()
+        ErrorBody {
+            code: self.code.as_str(),
+            message: self.message.clone(),
+        }
+    }
+}
+
+pub async fn not_found() -> ApiError {
+    ApiError::new(ErrorCode::NotFound)
+}
+
+impl From<sqlx::Error> for ApiError {
+    fn from(err: sqlx::Error) -> Self {
+        eprintln!("DB 오류: {err}");
+        Self::new(ErrorCode::Unavailable)
     }
 }
 
@@ -54,7 +97,7 @@ impl From<ErrorCode> for ApiError {
 
 impl IntoResponse for ApiError {
     fn into_response(self) -> Response {
-        todo!()
+        (self.code.status(), axum::Json(self.body())).into_response()
     }
 }
 
@@ -112,9 +155,15 @@ mod tests {
     #[test]
     fn error_codes_map_to_endpoint_table_statuses() {
         assert_eq!(ErrorCode::InvalidCode.status(), StatusCode::BAD_REQUEST);
-        assert_eq!(ErrorCode::Unauthenticated.status(), StatusCode::UNAUTHORIZED);
+        assert_eq!(
+            ErrorCode::Unauthenticated.status(),
+            StatusCode::UNAUTHORIZED
+        );
         assert_eq!(ErrorCode::Forbidden.status(), StatusCode::FORBIDDEN);
-        assert_eq!(ErrorCode::RateLimited.status(), StatusCode::TOO_MANY_REQUESTS);
+        assert_eq!(
+            ErrorCode::RateLimited.status(),
+            StatusCode::TOO_MANY_REQUESTS
+        );
         assert_eq!(ErrorCode::NotFound.status(), StatusCode::NOT_FOUND);
     }
 }

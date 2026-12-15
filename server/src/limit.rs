@@ -1,9 +1,17 @@
 use std::collections::HashMap;
-use std::net::IpAddr;
+use std::convert::Infallible;
+use std::net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr};
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
+use axum::extract::{ConnectInfo, FromRequestParts, Request, State};
 use axum::http::HeaderMap;
+use axum::http::request::Parts;
+use axum::middleware::Next;
+use axum::response::{IntoResponse, Response};
+
+use crate::AppState;
+use crate::error::{ApiError, ErrorCode};
 
 pub const WINDOW: Duration = Duration::from_secs(60);
 pub const MAX_ENTRIES: usize = 10_000;
@@ -32,12 +40,43 @@ impl RateLimiter {
 
     // Why: 시각을 인자로 받아 테스트가 창 경계를 기다리지 않고 확인할 수 있게 한다.
     pub fn check(&self, key: IpAddr, now: Instant) -> bool {
-        let _ = (key, now, self.limit, self.window, self.capacity, &self.slots);
-        todo!()
+        let mut slots = self.slots.lock().unwrap_or_else(|e| e.into_inner());
+        if let Some(slot) = slots.get_mut(&key) {
+            if now.saturating_duration_since(slot.started) >= self.window {
+                slot.started = now;
+                slot.count = 0;
+            }
+            if slot.count >= self.limit {
+                return false;
+            }
+            slot.count += 1;
+            return true;
+        }
+
+        if slots.len() >= self.capacity {
+            let window = self.window;
+            slots.retain(|_, s| now.saturating_duration_since(s.started) < window);
+            if slots.len() >= self.capacity
+                && let Some(oldest) = slots.iter().min_by_key(|(_, s)| s.started).map(|(k, _)| *k)
+            {
+                slots.remove(&oldest);
+            }
+        }
+        if self.limit == 0 {
+            return false;
+        }
+        slots.insert(
+            key,
+            Slot {
+                started: now,
+                count: 1,
+            },
+        );
+        true
     }
 
     pub fn len(&self) -> usize {
-        todo!()
+        self.slots.lock().unwrap_or_else(|e| e.into_inner()).len()
     }
 
     pub fn is_empty(&self) -> bool {
@@ -45,9 +84,18 @@ impl RateLimiter {
     }
 }
 
+// Why: IPv6는 한 사용자가 /64 안의 주소를 마음대로 바꿀 수 있어 /64 단위로 센다.
 pub fn limit_key(ip: IpAddr) -> IpAddr {
-    let _ = ip;
-    todo!()
+    match ip {
+        IpAddr::V4(_) => ip,
+        IpAddr::V6(v6) => match v6.to_ipv4_mapped() {
+            Some(v4) => IpAddr::V4(v4),
+            None => {
+                let bits = u128::from(v6) & !((1u128 << 64) - 1);
+                IpAddr::V6(Ipv6Addr::from(bits))
+            }
+        },
+    }
 }
 
 pub fn client_ip(
@@ -56,8 +104,72 @@ pub fn client_ip(
     ip_header: Option<&str>,
     trust_proxy_hops: usize,
 ) -> IpAddr {
-    let _ = (headers, peer, ip_header, trust_proxy_hops);
-    todo!()
+    if let Some(name) = ip_header {
+        return headers
+            .get(name)
+            .and_then(|v| v.to_str().ok())
+            .and_then(parse_ip)
+            .unwrap_or(peer);
+    }
+    if trust_proxy_hops == 0 {
+        return peer;
+    }
+    // Why: 여러 X-Forwarded-For 헤더는 순서대로 이어 붙인 한 목록과 같다.
+    let entries: Vec<&str> = headers
+        .get_all("x-forwarded-for")
+        .iter()
+        .filter_map(|v| v.to_str().ok())
+        .flat_map(|v| v.split(','))
+        .map(str::trim)
+        .collect();
+    // Why: 항목이 홉 수보다 적으면 프록시를 거치지 않은 요청이므로 남은 값은 클라이언트가 쓴 것이다.
+    if entries.len() < trust_proxy_hops {
+        return peer;
+    }
+    parse_ip(entries[entries.len() - trust_proxy_hops]).unwrap_or(peer)
+}
+
+fn parse_ip(raw: &str) -> Option<IpAddr> {
+    let raw = raw.trim();
+    raw.parse::<IpAddr>()
+        .or_else(|_| raw.parse::<SocketAddr>().map(|s| s.ip()))
+        .ok()
+}
+
+// Why: 제한 확인 위치마다 연결 주소·프록시 설정을 다시 읽지 않게 추출기로 묶는다.
+pub struct ClientKey(pub IpAddr);
+
+impl FromRequestParts<AppState> for ClientKey {
+    type Rejection = Infallible;
+
+    async fn from_request_parts(
+        parts: &mut Parts,
+        state: &AppState,
+    ) -> Result<Self, Self::Rejection> {
+        Ok(Self(client_key(parts, state)))
+    }
+}
+
+pub fn client_key(parts: &Parts, state: &AppState) -> IpAddr {
+    let peer = parts
+        .extensions
+        .get::<ConnectInfo<SocketAddr>>()
+        .map_or(IpAddr::V4(Ipv4Addr::UNSPECIFIED), |c| c.0.ip());
+    limit_key(client_ip(
+        &parts.headers,
+        peer,
+        state.config.ip_header.as_deref(),
+        state.config.trust_proxy_hops,
+    ))
+}
+
+pub async fn api_limit(State(state): State<AppState>, request: Request, next: Next) -> Response {
+    let (parts, body) = request.into_parts();
+    let key = client_key(&parts, &state);
+    if !state.api_limiter.check(key, Instant::now()) {
+        return ApiError::new(ErrorCode::RateLimited).into_response();
+    }
+    next.run(Request::from_parts(parts, body)).await
 }
 
 #[cfg(test)]
@@ -180,8 +292,14 @@ mod tests {
 
     #[test]
     fn ip_header_takes_priority() {
-        let h = headers(&[("x-real-ip", "198.51.100.4"), ("x-forwarded-for", "1.1.1.1, 2.2.2.2")]);
-        assert_eq!(client_ip(&h, ip(PEER), Some("X-Real-IP"), 1), ip("198.51.100.4"));
+        let h = headers(&[
+            ("x-real-ip", "198.51.100.4"),
+            ("x-forwarded-for", "1.1.1.1, 2.2.2.2"),
+        ]);
+        assert_eq!(
+            client_ip(&h, ip(PEER), Some("X-Real-IP"), 1),
+            ip("198.51.100.4")
+        );
     }
 
     #[test]

@@ -24,16 +24,97 @@ impl Config {
     where
         F: Fn(&str) -> Option<String>,
     {
-        let _ = lookup;
-        todo!()
+        let get = |name: &str| {
+            lookup(name)
+                .map(|v| v.trim().to_string())
+                .filter(|v| !v.is_empty())
+        };
+        let mut bad: Vec<&'static str> = Vec::new();
+
+        let mut required = |name: &'static str| {
+            get(name).unwrap_or_else(|| {
+                bad.push(name);
+                String::new()
+            })
+        };
+        let database_url = required("DATABASE_URL");
+        let google_client_id = required("GOOGLE_CLIENT_ID");
+        let google_client_secret = required("GOOGLE_CLIENT_SECRET");
+        let public_url = required("PUBLIC_URL").trim_end_matches('/').to_string();
+        if !public_url.is_empty() && !is_origin_url(&public_url) {
+            bad.push("PUBLIC_URL");
+        }
+
+        let port = parse_or(&get, "PORT", 8080u16, &mut bad, |p| *p > 0);
+        let trust_proxy_hops = parse_or(&get, "TRUST_PROXY_HOPS", 0usize, &mut bad, |_| true);
+        let auth_rate_limit = parse_or(&get, "AUTH_RATE_LIMIT", 30u32, &mut bad, |n| *n > 0);
+        let api_rate_limit = parse_or(&get, "API_RATE_LIMIT", 300u32, &mut bad, |n| *n > 0);
+        let web_dir = PathBuf::from(get("WEB_DIR").unwrap_or_else(|| "dist-web".into()));
+        let ip_header = get("IP_HEADER");
+
+        if !bad.is_empty() {
+            return Err(bad);
+        }
+        Ok(Self {
+            database_url,
+            google_client_id,
+            google_client_secret,
+            public_url,
+            port,
+            web_dir,
+            ip_header,
+            trust_proxy_hops,
+            auth_rate_limit,
+            api_rate_limit,
+        })
     }
 
+    // Why: http 주소는 로컬 확인용이라 `__Host-` 접두사와 Secure를 쓸 수 없다.
     pub fn secure_cookies(&self) -> bool {
-        todo!()
+        self.public_url.starts_with("https://")
     }
 
     pub fn public_origin(&self) -> &str {
-        todo!()
+        let rest_start = self.public_url.find("://").map_or(0, |i| i + 3);
+        match self.public_url[rest_start..].find('/') {
+            Some(i) => &self.public_url[..rest_start + i],
+            None => &self.public_url,
+        }
+    }
+}
+
+fn parse_or<T, G, V>(
+    get: &G,
+    name: &'static str,
+    default: T,
+    bad: &mut Vec<&'static str>,
+    valid: V,
+) -> T
+where
+    T: std::str::FromStr + Copy,
+    G: Fn(&str) -> Option<String>,
+    V: Fn(&T) -> bool,
+{
+    match get(name) {
+        None => default,
+        Some(raw) => match raw.parse::<T>() {
+            Ok(v) if valid(&v) => v,
+            _ => {
+                bad.push(name);
+                default
+            }
+        },
+    }
+}
+
+// Why: redirect_uri와 Origin 비교가 이 값에 기대므로 경로·쿼리가 붙은 주소는 받지 않는다.
+fn is_origin_url(url: &str) -> bool {
+    let rest = url
+        .strip_prefix("https://")
+        .or_else(|| url.strip_prefix("http://"));
+    match rest {
+        Some(host) => !host.is_empty() && !host.contains(['/', '?', '#', '@', ' ']),
+        None => false,
     }
 }
 
@@ -61,21 +142,26 @@ mod tests {
 
     #[test]
     fn rate_limits_default_to_30_auth_and_300_api() {
-        let cfg = Config::from_lookup(lookup_from(REQUIRED)).ok().expect("필수 값이 모두 있음");
+        let cfg = Config::from_lookup(lookup_from(REQUIRED)).expect("필수 값이 모두 있음");
         assert_eq!(cfg.auth_rate_limit, 30);
         assert_eq!(cfg.api_rate_limit, 300);
     }
 
     #[test]
     fn missing_variables_are_reported_by_name_only() {
-        let missing = Config::from_lookup(|_| None).err().expect("값이 없으면 실패");
+        let missing = Config::from_lookup(|_| None)
+            .err()
+            .expect("값이 없으면 실패");
         for name in [
             "DATABASE_URL",
             "GOOGLE_CLIENT_ID",
             "GOOGLE_CLIENT_SECRET",
             "PUBLIC_URL",
         ] {
-            assert!(missing.contains(&name), "{name} 누락 보고 없음: {missing:?}");
+            assert!(
+                missing.contains(&name),
+                "{name} 누락 보고 없음: {missing:?}"
+            );
         }
 
         let partial: Vec<(&str, &str)> = REQUIRED
@@ -83,7 +169,9 @@ mod tests {
             .copied()
             .filter(|(k, _)| *k != "GOOGLE_CLIENT_SECRET")
             .collect();
-        let missing = Config::from_lookup(lookup_from(&partial)).err().expect("비밀값 누락");
+        let missing = Config::from_lookup(lookup_from(&partial))
+            .err()
+            .expect("비밀값 누락");
         assert_eq!(missing, vec!["GOOGLE_CLIENT_SECRET"]);
     }
 }
