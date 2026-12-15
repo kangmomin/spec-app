@@ -4,7 +4,8 @@ import { useFlushBeforeAction } from "./SaveFailedDialog";
 export type CurrentDocValue = {
   /** Why: 프로젝트 폴더가 아니라 문서 위치 기준 경로다. Rust 명령이 문서 위치 아래에서 파일을 찾는다 */
   path: string | null;
-  openDoc: (path: string) => Promise<void>;
+  /** Why: 연결된 프로젝트에서는 docId가 문서의 1차 키다. 이름 변경·이동 뒤에도 같은 문서를 가리킨다 */
+  openDoc: (path: string, docId?: string | null) => Promise<void>;
   replacePath: (oldPath: string, newPath: string) => void;
   closeDoc: () => void;
 };

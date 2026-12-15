@@ -575,6 +575,11 @@ mod tests {
             object_max_bytes: 16 * 1024 * 1024,
             tree_max_entries: 100_000,
             pack_max_objects: 1_000_000,
+            live_enabled: true,
+            auto_record_idle_secs: 300,
+            auto_record_scan_secs: 30,
+            live_room_idle_secs: 60,
+            fault_point: None,
         }
     }
 

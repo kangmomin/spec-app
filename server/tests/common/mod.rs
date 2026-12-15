@@ -1,5 +1,7 @@
 #![allow(dead_code)]
 
+pub mod live;
+
 use std::cell::Cell;
 use std::collections::{BTreeMap, HashMap};
 use std::io::Write;
@@ -60,6 +62,11 @@ pub fn test_config(web_dir: &TempDir) -> Config {
         object_max_bytes: 16 * 1024 * 1024,
         tree_max_entries: 100_000,
         pack_max_objects: 1_000_000,
+        live_enabled: true,
+        auto_record_idle_secs: 300,
+        auto_record_scan_secs: 30,
+        live_room_idle_secs: 60,
+        fault_point: None,
     }
 }
 
@@ -133,11 +140,31 @@ pub fn claims(sub: &str, email: &str, name: Option<&str>) -> IdTokenClaims {
 
 pub struct TestApp {
     pub router: Router,
+    pub state: AppState,
     pub google: Arc<FakeGoogle>,
     pub pool: PgPool,
     /// 이 앱의 `DATA_DIR` (테스트마다 새 임시 폴더 안).
     pub data_dir: PathBuf,
-    _web_dir: TempDir,
+    web_dir: Arc<TempDir>,
+}
+
+impl TestApp {
+    /// 같은 DB·`DATA_DIR`을 쓰는 새 서버 상태(서버 재시작). 메모리 상태는 새로 시작한다.
+    pub fn restart(&self, adjust: impl FnOnce(&mut Config)) -> TestApp {
+        let mut cfg = (*self.state.config).clone();
+        cfg.fault_point = None;
+        adjust(&mut cfg);
+        let google = Arc::new(FakeGoogle::default());
+        let state = AppState::new(cfg, self.pool.clone(), google.clone());
+        TestApp {
+            router: router(state.clone()),
+            state,
+            google,
+            pool: self.pool.clone(),
+            data_dir: self.data_dir.clone(),
+            web_dir: self.web_dir.clone(),
+        }
+    }
 }
 
 fn web_dir() -> TempDir {
@@ -158,11 +185,12 @@ fn build(pool: PgPool, dir: TempDir, adjust: impl FnOnce(&mut Config)) -> TestAp
     let google = Arc::new(FakeGoogle::default());
     let state = AppState::new(cfg, pool.clone(), google.clone());
     TestApp {
-        router: router(state),
+        router: router(state.clone()),
+        state,
         google,
         pool,
         data_dir,
-        _web_dir: dir,
+        web_dir: Arc::new(dir),
     }
 }
 

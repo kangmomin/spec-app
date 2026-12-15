@@ -322,7 +322,7 @@ mod tests {
         let cases = vec![
             case("join", Join, "ENR-001", None, "", "00"),
             case("join background", Join, "ENR-001", Some(r#"{"background":true}"#), "", "010705"),
-            case("joined", Joined, "ENR-001", Some(r#"{"gen":3,"editable":true,"path":"정책/수강권.md","title":"수강권"}"#), "0000", "010705"),
+            case("joined", Joined, "ENR-001", Some(r#"{"gen":"7c9e6679-7425-40de-944b-e07fc1f90ae7","editable":true,"path":"정책/수강권.md","title":"수강권"}"#), "0000", "010705"),
             case("update from client", Update, "ENR-001", Some(r#"{"seq":12}"#), "0000", ""),
             case("update from server", Update, "ENR-001", None, "0000", ""),
             case("ack", Ack, "ENR-001", Some(r#"{"seq":12}"#), "", ""),

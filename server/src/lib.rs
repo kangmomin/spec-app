@@ -1,4 +1,5 @@
 pub mod auth;
+pub mod autorecord;
 pub mod cleanup;
 pub mod config;
 pub mod error;
@@ -10,6 +11,7 @@ pub mod projects;
 pub mod session;
 pub mod store;
 pub mod web;
+pub mod worktree;
 
 use std::net::{Ipv4Addr, SocketAddr};
 use std::process::ExitCode;

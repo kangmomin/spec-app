@@ -4,6 +4,9 @@ mod mcp;
 mod recent;
 mod remote;
 mod server;
+// Why: 명령·이벤트 연결 전이라 아직 부르는 곳이 없다. 명령을 연결하면 이 허용을 지운다.
+#[allow(dead_code)]
+mod sync;
 
 use commands::{AppPaths, ProjectState};
 use mcp::{McpState, ToolDeps};

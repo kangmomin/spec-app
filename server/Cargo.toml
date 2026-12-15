@@ -41,6 +41,11 @@ tokio-util = { version = "0.7", features = ["io"] }
 tower = { version = "0.5", features = ["util"] }
 tempfile = "3"
 tokio = { version = "1", features = ["rt-multi-thread", "macros", "time", "sync"] }
+# Why: 실시간 편집 테스트가 실제 TCP로 붙는 WebSocket 클라이언트. TLS 없이 ws://만 쓴다.
+tokio-tungstenite = { version = "0.29", default-features = false, features = ["connect", "handshake"] }
+futures-util = { version = "0.3", default-features = false, features = ["sink", "std"] }
+# Why: core와 같은 버전이어야 테스트가 만든 update를 서버가 같은 형식으로 읽는다.
+yrs = "=0.28.2"
 
 [profile.release]
 lto = "thin"

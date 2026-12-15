@@ -1,6 +1,7 @@
 use std::path::PathBuf;
 
 use crate::store::{DEFAULT_PACK_MAX_OBJECTS, DEFAULT_TREE_MAX_ENTRIES};
+use crate::worktree::FaultPoint;
 
 const MIB: u64 = 1024 * 1024;
 // "100 MB"는 10^8 바이트로 둔다(문구의 "100 MB"와 같은 값).
@@ -32,6 +33,16 @@ pub struct Config {
     pub tree_max_entries: u64,
     /// pack 1개의 객체 수 상한.
     pub pack_max_objects: u64,
+    /// false면 실시간 편집·기록·트리 조작 끝점이 503 `UNAVAILABLE`.
+    pub live_enabled: bool,
+    /// 마지막 편집 뒤 자동 기록까지 기다리는 초.
+    pub auto_record_idle_secs: u64,
+    /// 자동 기록 대상을 찾는 주기(초).
+    pub auto_record_scan_secs: u64,
+    /// 연결이 없는 문서 방을 메모리에서 내리기까지의 초.
+    pub live_room_idle_secs: u64,
+    /// 테스트 전용 실패 주입 지점. 환경 변수로는 켤 수 없다.
+    pub fault_point: Option<FaultPoint>,
 }
 
 impl Config {
@@ -99,6 +110,13 @@ impl Config {
             &mut bad,
             |n| *n > 0,
         );
+        let live_enabled = parse_or(&get, "LIVE_ENABLED", true, &mut bad, |_| true);
+        let auto_record_idle_secs =
+            parse_or(&get, "AUTO_RECORD_IDLE_SECS", 300u64, &mut bad, |n| *n > 0);
+        let auto_record_scan_secs =
+            parse_or(&get, "AUTO_RECORD_SCAN_SECS", 30u64, &mut bad, |n| *n > 0);
+        let live_room_idle_secs =
+            parse_or(&get, "LIVE_ROOM_IDLE_SECS", 60u64, &mut bad, |n| *n > 0);
 
         if !bad.is_empty() {
             return Err(bad);
@@ -121,6 +139,11 @@ impl Config {
             object_max_bytes,
             tree_max_entries,
             pack_max_objects,
+            live_enabled,
+            auto_record_idle_secs,
+            auto_record_scan_secs,
+            live_room_idle_secs,
+            fault_point: None,
         })
     }
 

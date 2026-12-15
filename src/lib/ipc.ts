@@ -140,7 +140,7 @@ export type CollabReason = "unsupported" | "metaError" | "noLocalState" | "conne
 export type CollabOpenResult = {
   session: string;
   docId: string;
-  gen: number;
+  gen: string;
   path: string;
   title: string;
   editable: boolean;
@@ -226,3 +226,31 @@ export const listMembers = () => invoke<Member[]>("list_members");
 export const inviteMember = (email: string, role: Role) => invoke<Member[]>("invite_member", { email, role });
 export const setMemberRole = (memberId: string, role: Role) => invoke<Member[]>("set_member_role", { memberId, role });
 export const removeMember = (memberId: string) => invoke<Member[]>("remove_member", { memberId });
+
+// Why: 연결된 프로젝트의 실시간 편집 명령이다. 서버 연결·토큰·로컬 Y 저장은 Rust가 맡고 화면은 세션 단위로 주고받는다.
+export const SYNC_STATUS_EVENT = "sync-status";
+export const SYNC_NOTICE_EVENT = "sync-notice";
+export const SERVER_LINK_CHANGED_EVENT = "server-link-changed";
+export const RECORDS_CHANGED_EVENT = "records-changed";
+
+/** 연결된 프로젝트가 아니면 null */
+export const getSyncStatus = () => invoke<SyncStatus | null>("get_sync_status");
+export const setSync = (enabled: boolean) => invoke<void>("set_sync", { enabled });
+/** Why: onMessage는 세션 channel의 raw 프레임(ArrayBuffer)을 받는다. 응답의 raw 바이너리는 여기서 풀어 넣는다 */
+export async function collabOpen(
+  path: string,
+  docId: string | null,
+  onMessage: (message: ArrayBuffer) => void,
+): Promise<CollabOpenResult> {
+  void path;
+  void docId;
+  void onMessage;
+  return Promise.reject(toAppError(new Error("collab_open")));
+}
+export async function collabPush(session: string, seq: number, update: Uint8Array): Promise<void> {
+  void session;
+  void seq;
+  void update;
+}
+export const collabFlush = (session: string) => invoke<void>("collab_flush", { session });
+export const collabClose = (session: string) => invoke<void>("collab_close", { session });
