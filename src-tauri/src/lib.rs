@@ -1,5 +1,6 @@
 mod commands;
 mod mcp;
+mod recent;
 mod remote;
 
 use commands::{AppPaths, ProjectState};
@@ -27,6 +28,10 @@ pub fn run() {
             let config_dir = choose_config_dir(std::env::var_os(CONFIG_DIR_ENV), app.path().app_config_dir().ok())
                 .ok_or("앱 설정 폴더를 찾을 수 없습니다")?;
             let paths = AppPaths { config_dir };
+            // Why: 화면이 get_project를 부르기 전에 넣어야 시작 화면이 잠깐 보이지 않는다. 이 시점에는 잠금을 쥔 곳이 없다.
+            if let Some(ctx) = recent::restore_last(&paths.config_dir) {
+                *app.state::<ProjectState>().0.blocking_lock() = Some(ctx);
+            }
             let deps = ToolDeps {
                 project: app.state::<ProjectState>().inner().clone(),
                 sources: paths.author_sources(),
@@ -44,6 +49,8 @@ pub fn run() {
             commands::project::get_project,
             commands::project::create_project,
             commands::project::open_project,
+            commands::project::get_recent_projects,
+            commands::project::remove_recent_project,
             commands::docs::get_tree,
             commands::docs::create_folder,
             commands::docs::create_doc,
