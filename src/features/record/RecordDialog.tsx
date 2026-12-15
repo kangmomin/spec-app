@@ -28,8 +28,19 @@ export type RecordDialogProps = {
 const AUTHOR_PROMPT = "작성자 이름과 이메일을 입력하십시오";
 const NOTICE_MS = 4000;
 
-function skippedText(skipped: RecordSkipped[]): string {
-  return `${skipped.length}개 문서는 너무 커서 기록하지 않았습니다: ${skipped.map((s) => s.path).join(", ")}`;
+function skippedTexts(skipped: RecordSkipped[]): string[] {
+  const unsupported = skipped.filter((s) => s.code === "UNSUPPORTED");
+  const tooLarge = skipped.filter((s) => s.code !== "UNSUPPORTED");
+  const texts: string[] = [];
+  if (tooLarge.length > 0) {
+    texts.push(`${tooLarge.length}개 문서는 너무 커서 기록하지 않았습니다: ${tooLarge.map((s) => s.path).join(", ")}`);
+  }
+  if (unsupported.length > 0) {
+    texts.push(
+      `${unsupported.length}개 문서는 편집기가 지원하지 않는 형식이라 기록하지 않았습니다: ${unsupported.map((s) => s.path).join(", ")}`,
+    );
+  }
+  return texts;
 }
 
 export function RecordDialog({ open, onOpenChange, focusAfterRecord }: RecordDialogProps) {
@@ -40,6 +51,7 @@ export function RecordDialog({ open, onOpenChange, focusAfterRecord }: RecordDia
   const [skipped, setSkipped] = useState<RecordSkipped[] | null>(null);
   const [seenOpen, setSeenOpen] = useState(open);
   const recorded = useRef(false);
+  const resultId = useId();
   // Why: 연결된 프로젝트는 서버가 로그인한 사람을 작성자로 기록한다. 다른 사람의 저장 안 된 변경도 같은 기록에 들어간다.
   const linked = useLinkedSync() !== null;
 
@@ -80,24 +92,33 @@ export function RecordDialog({ open, onOpenChange, focusAfterRecord }: RecordDia
               {linked && " 다른 사람의 저장 안 된 변경도 함께 기록됩니다."}
             </DialogDescription>
           </DialogHeader>
-          {skipped ? (
-            <SkippedResult skipped={skipped} />
-          ) : (
-            <RecordForm
-              busy={busy}
-              setBusy={setBusy}
-              askAuthorOnError={!linked}
-              onRecorded={(left) => {
-                recorded.current = true;
-                if (left.length > 0) {
-                  setSkipped(left);
-                  return;
-                }
-                setNoticeAt(Date.now());
-                onOpenChange(false);
-              }}
-            />
-          )}
+          {/* Why: 내용과 함께 생긴 status는 읽히지 않을 수 있다. 빈 영역을 먼저 두고 내용만 채운다. */}
+          <div className="grid">
+            <div id={resultId} role="status" className="grid gap-1 text-sm not-empty:mb-4">
+              {skipped && <SkippedText skipped={skipped} />}
+            </div>
+            {skipped ? (
+              <DialogFooter>
+                {/* Why: 기록 버튼이 사라지므로 포커스를 닫기 버튼으로 옮긴다. 결과는 버튼 설명으로도 읽는다. */}
+                <DialogClose render={<Button type="button" autoFocus aria-describedby={resultId} />}>닫기</DialogClose>
+              </DialogFooter>
+            ) : (
+              <RecordForm
+                busy={busy}
+                setBusy={setBusy}
+                askAuthorOnError={!linked}
+                onRecorded={(left) => {
+                  recorded.current = true;
+                  if (left.length > 0) {
+                    setSkipped(left);
+                    return;
+                  }
+                  setNoticeAt(Date.now());
+                  onOpenChange(false);
+                }}
+              />
+            )}
+          </div>
         </DialogContent>
       </Dialog>
       {createPortal(
@@ -114,18 +135,16 @@ export function RecordDialog({ open, onOpenChange, focusAfterRecord }: RecordDia
   );
 }
 
-function SkippedResult({ skipped }: { skipped: RecordSkipped[] }) {
+function SkippedText({ skipped }: { skipped: RecordSkipped[] }) {
   return (
-    <div className="grid gap-4">
-      <div role="status" className="grid gap-1 text-sm">
-        <p>변경을 기록했습니다</p>
-        <p className="text-destructive">{skippedText(skipped)}</p>
-      </div>
-      <DialogFooter>
-        {/* Why: 기록 버튼이 사라지므로 포커스를 닫기 버튼으로 옮긴다. */}
-        <DialogClose render={<Button type="button" autoFocus />}>닫기</DialogClose>
-      </DialogFooter>
-    </div>
+    <>
+      <p>변경을 기록했습니다</p>
+      {skippedTexts(skipped).map((text) => (
+        <p key={text} className="text-destructive">
+          {text}
+        </p>
+      ))}
+    </>
   );
 }
 
@@ -222,6 +241,7 @@ function RecordForm({ busy, setBusy, askAuthorOnError, onRecorded }: RecordFormP
             setError(null);
           }}
           autoComplete="off"
+          aria-required="true"
           aria-describedby={blank ? hintId : undefined}
         />
         {blank && (

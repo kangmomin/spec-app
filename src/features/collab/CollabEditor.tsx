@@ -1,5 +1,5 @@
 import { EditorContent, useEditor } from "@tiptap/react";
-import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type RefObject } from "react";
 import type * as Y from "yjs";
 import { EditorToolbar } from "@/features/editor/EditorToolbar";
 import { EDITOR_PROPS, readOnlyProps } from "@/features/editor/editorProps";
@@ -76,6 +76,8 @@ export function CollabEditor({ path, docId, file = null, fileLoading = false }: 
   const raw = collab.gone === "unsupported" ? UNSUPPORTED_TEXT : collab.reason ? RAW_NOTICES[collab.reason] : undefined;
   const readOnly = !writable || !collab.editable;
   const shownReadOnly = useRef<boolean | null>(null);
+  const bodyRef = useRef<HTMLDivElement>(null);
+  const leftFocus = useRef<LeftFocus>({ inside: false, idle: false });
 
   // Why: 편집 중에 권한을 잃은 순간만 알린다. 처음 열 때(확인 전 → 결과)와 문서가 사라진 경우는 따로다.
   useEffect(() => {
@@ -90,9 +92,11 @@ export function CollabEditor({ path, docId, file = null, fileLoading = false }: 
   useEffect(() => {
     if (!collab.gone) return;
     announce(GONE_TEXT[collab.gone]);
-    // Why: 지워졌거나 볼 수 없게 된 문서는 편집기를 닫는다. 누른 곳이 사라지므로 포커스는 셸의 주 영역으로 간다.
+    // Why: 지워졌거나 볼 수 없게 된 문서는 편집기를 닫는다. 포커스가 편집기·트리에 있었으면 사라지므로 주 영역으로 옮긴다.
     if (collab.gone !== "unsupported") {
-      requestMainFocus();
+      const active = document.activeElement;
+      const idle = active === null || active === document.body;
+      if (idle || bodyRef.current?.contains(active) || active?.closest('[role="tree"]')) requestMainFocus();
       closeDoc();
     }
   }, [collab.gone, closeDoc]);
@@ -108,11 +112,19 @@ export function CollabEditor({ path, docId, file = null, fileLoading = false }: 
     );
   }
   if (!open || !collab.doc) {
-    return <p className="px-6 py-4 text-sm text-muted-foreground">{LOADING_TEXT}</p>;
+    return (
+      <p role="status" className="px-6 py-4 text-sm text-muted-foreground">
+        {LOADING_TEXT}
+      </p>
+    );
   }
   if (raw) {
     if (!file && fileLoading) {
-      return <p className="px-6 py-4 text-sm text-muted-foreground">{LOADING_TEXT}</p>;
+      return (
+        <p role="status" className="px-6 py-4 text-sm text-muted-foreground">
+          {LOADING_TEXT}
+        </p>
+      );
     }
     if (!file) {
       return (
@@ -138,7 +150,9 @@ export function CollabEditor({ path, docId, file = null, fileLoading = false }: 
       reason={readOnly ? text : null}
       signedOut={!readOnly && sync?.state === "signedOut"}
       presence={collab.presence}
-      focusOnMount={collab.source === "reset"}
+      fromReset={collab.source === "reset"}
+      rootRef={bodyRef}
+      leftFocus={leftFocus}
       flush={collab.flush}
     />
   );
@@ -152,11 +166,28 @@ type CollabBodyProps = {
   reason: string | null;
   signedOut: boolean;
   presence: { id: string; name: string }[];
-  focusOnMount: boolean;
+  fromReset: boolean;
+  rootRef: RefObject<HTMLDivElement | null>;
+  /** 이 편집기가 내려가는 순간의 포커스 위치. 다음 편집기가 읽는다 */
+  leftFocus: RefObject<LeftFocus>;
   flush: () => Promise<void>;
 };
 
-function CollabBody({ doc, docId, title, readOnly, reason, signedOut, presence, focusOnMount, flush }: CollabBodyProps) {
+type LeftFocus = { inside: boolean; idle: boolean };
+
+function CollabBody({
+  doc,
+  docId,
+  title,
+  readOnly,
+  reason,
+  signedOut,
+  presence,
+  fromReset,
+  rootRef,
+  leftFocus,
+  flush,
+}: CollabBodyProps) {
   const reasonId = useId();
   const editable = !readOnly;
   const editorProps = useMemo(() => (editable ? EDITOR_PROPS : readOnlyProps(reasonId)), [editable, reasonId]);
@@ -177,9 +208,22 @@ function CollabBody({ doc, docId, title, readOnly, reason, signedOut, presence, 
     if (controlsRef.current?.contains(document.activeElement)) editor.view.dom.focus();
   }, [editor, editable]);
 
+  const fromResetRef = useRef(fromReset);
+  // Why: 옛 편집기 안에 있던 포커스만 되돌린다. reset은 아무 곳에도 포커스가 없을 때도 본문에 준다. 다른 곳의 포커스는 빼앗지 않는다.
   useEffect(() => {
-    if (focusOnMount && !editor.isDestroyed) editor.view.dom.focus();
-  }, [editor, focusOnMount]);
+    const left = leftFocus.current;
+    leftFocus.current = { inside: false, idle: false };
+    if ((left.inside || (fromResetRef.current && left.idle)) && !editor.isDestroyed) editor.view.dom.focus();
+  }, [editor, leftFocus]);
+
+  // Why: reset·ready로 편집기를 새로 그리면 옛 DOM과 함께 포커스가 사라진다. DOM을 떼기 전에 포커스 위치를 남긴다.
+  useLayoutEffect(() => {
+    const root = rootRef.current;
+    return () => {
+      const active = document.activeElement;
+      leftFocus.current = { inside: root?.contains(active) ?? false, idle: active === null || active === document.body };
+    };
+  }, [rootRef, leftFocus]);
 
   useEffect(() => {
     // Why: 문서 바꾸기·창 닫기·프로젝트 전환은 로컬 저장까지만 기다린다. 서버 저장 대기는 기록할 때 Rust가 한다.
@@ -219,7 +263,7 @@ function CollabBody({ doc, docId, title, readOnly, reason, signedOut, presence, 
   }
 
   return (
-    <div className="flex flex-col">
+    <div ref={rootRef} className="flex flex-col">
       <Presence users={presence} />
       {signedOut && <p className="px-6 pt-2 text-sm text-muted-foreground">{SIGNED_OUT_TEXT}</p>}
       {reason && (

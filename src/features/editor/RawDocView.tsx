@@ -24,10 +24,9 @@ export function RawDocView({ path, file, notice, cause }: RawDocViewProps) {
         {cause && <p className="text-muted-foreground">원인: {cause}</p>}
       </div>
       <pre
-        role="textbox"
+        role="document"
         aria-label="문서 본문"
         aria-readonly="true"
-        aria-multiline="true"
         aria-describedby={noticeId}
         tabIndex={0}
         className="rounded-lg bg-muted p-4 font-mono text-sm whitespace-pre-wrap break-words outline-none focus-visible:ring-2 focus-visible:ring-ring"

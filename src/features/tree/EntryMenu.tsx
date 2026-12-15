@@ -69,13 +69,14 @@ export function EntryMenu({
         align="end"
         finalFocus={() => (picked.current ? false : (getReturnElement() ?? true))}
       >
+        {/* Why: menu 안의 메뉴 아닌 글은 읽히지 않을 수 있다. 이유는 비활성 항목의 aria-describedby로만 읽는다. */}
         {disabled && (
-          <p id={reasonId} className="max-w-56 px-1.5 py-1 text-xs text-muted-foreground">
+          <p id={reasonId} aria-hidden="true" className="max-w-56 px-1.5 py-1 text-xs text-muted-foreground">
             {disabledReason}
           </p>
         )}
         {renameOnly && (
-          <p id={renameReasonId} className="max-w-56 px-1.5 py-1 text-xs text-muted-foreground">
+          <p id={renameReasonId} aria-hidden="true" className="max-w-56 px-1.5 py-1 text-xs text-muted-foreground">
             {renameDisabledReason}
           </p>
         )}

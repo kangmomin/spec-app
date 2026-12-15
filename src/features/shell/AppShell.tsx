@@ -47,8 +47,9 @@ function ShellLayout({ project, view, onViewChange }: ShellLayoutProps) {
   const editorKey = project.path + (linked && docId ? `#${docId}` : (path ?? ""));
 
   // Why: 셸을 새로 그린 뒤(프로젝트 전환)와 편집기를 닫은 뒤(문서 삭제·권한 없어짐) 요청이 있으면 주 영역에 포커스를 준다.
+  // 요청은 경로가 바뀔 때마다 버린다. 문서를 연 경우에 쓰면 연 곳의 포커스를 빼앗는다.
   useEffect(() => {
-    if (takeMainFocusRequest()) mainRef.current?.focus();
+    if (takeMainFocusRequest() && path === null) mainRef.current?.focus();
   }, [path]);
 
   async function openSettings() {

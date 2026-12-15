@@ -43,7 +43,11 @@ export function DocEditor({ path, docId = null }: DocEditorProps) {
   const doc = useDoc(path);
 
   if (sync.isPending) {
-    return <p className="px-6 py-4 text-sm text-muted-foreground">문서를 읽는 중입니다</p>;
+    return (
+      <p role="status" className="px-6 py-4 text-sm text-muted-foreground">
+        문서를 읽는 중입니다
+      </p>
+    );
   }
   if (sync.isSuccess && sync.data !== null) {
     return <LinkedDoc path={path} docId={docId} doc={doc} />;
@@ -61,7 +65,11 @@ export function DocEditor({ path, docId = null }: DocEditorProps) {
     );
   }
   if (doc.isPending || project.isPending) {
-    return <p className="px-6 py-4 text-sm text-muted-foreground">문서를 읽는 중입니다</p>;
+    return (
+      <p role="status" className="px-6 py-4 text-sm text-muted-foreground">
+        문서를 읽는 중입니다
+      </p>
+    );
   }
   return (
     <>
@@ -80,7 +88,11 @@ function LinkedDoc({ path, docId, doc }: LinkedDocProps) {
   if (resolved === null && !doc.isPending) setResolved({ docId: doc.data?.meta?.id ?? null });
 
   if (resolved === null) {
-    return <p className="px-6 py-4 text-sm text-muted-foreground">문서를 읽는 중입니다</p>;
+    return (
+      <p role="status" className="px-6 py-4 text-sm text-muted-foreground">
+        문서를 읽는 중입니다
+      </p>
+    );
   }
   return <CollabEditor path={path} docId={resolved.docId} file={doc.data ?? null} fileLoading={doc.isPending} />;
 }

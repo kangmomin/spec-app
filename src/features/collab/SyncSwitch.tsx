@@ -10,8 +10,10 @@ const OFFLINE_TEXT = "서버에 연결할 수 없습니다. 내 PC에 저장합�
 const STATE_TEXT: Partial<Record<SyncState, string>> = {
   connecting: "연결 중입니다",
   signedOut: "서버에 로그인하십시오",
-  revoked: "이 프로젝트의 권한이 없습니다",
 };
+
+// Why: 권한 없음은 문서 머리의 상태 영역이 이미 알린다. 여기서도 알리면 2번 읽힌다.
+const REVOKED_TEXT = "이 프로젝트의 권한이 없습니다";
 
 // Why: `disabled`는 서버가 실시간 편집을 끈 상태다. 화면은 offline과 같게 보인다.
 function isOffline(state: SyncState | null): boolean {
@@ -64,10 +66,11 @@ export function SyncSwitch() {
           role="switch"
           aria-checked={on}
           aria-label="sync"
-          disabled={busy}
+          // Why: disabled는 누른 스위치의 포커스를 없앤다. 바꾸는 중에는 누름만 무시한다.
+          aria-disabled={busy || undefined}
           onClick={() => void toggle()}
           className={cn(
-            "relative inline-flex h-5 w-9 shrink-0 items-center rounded-full border-2 border-transparent transition-colors outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50",
+            "relative inline-flex h-5 w-9 shrink-0 items-center rounded-full border-2 border-transparent transition-colors outline-none focus-visible:ring-2 focus-visible:ring-ring aria-disabled:opacity-50",
             on ? "bg-primary" : "bg-input",
           )}
         >
@@ -80,6 +83,7 @@ export function SyncSwitch() {
           />
         </button>
       </div>
+      {status.state === "revoked" && <p className="text-xs text-muted-foreground">{REVOKED_TEXT}</p>}
       <p role="status" className="text-xs text-muted-foreground">
         {stateText}
       </p>
