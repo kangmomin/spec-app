@@ -59,6 +59,8 @@ spec-app-connect = { path = "connect" }
 tokio = { version = "1.54.2", features = ["io-util", "macros", "rt-multi-thread"] }
 # Why: sync 테스트의 가짜 서버가 WebSocket을 받는다.
 axum = { version = "0.8.9", default-features = false, features = ["http1", "tokio", "ws"] }
+# Why: 실제 서버 왕복 시험이 Google 로그인 없이 테스트 DB에 사용자·앱 세션 행을 넣는다.
+tokio-postgres = { version = "0.7.19", default-features = false, features = ["runtime"] }
 
 [profile.release]
 codegen-units = 1
