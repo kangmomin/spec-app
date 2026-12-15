@@ -2,7 +2,7 @@ import { screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it } from "vitest";
 import type { Author, ProjectInfo } from "@/lib/ipc";
-import { callsOf, mockCommands } from "@/test/ipcMock";
+import { accountHandlers, callsOf, mockCommands } from "@/test/ipcMock";
 import { renderWithClient } from "@/test/render";
 import { SettingsView } from "./SettingsView";
 
@@ -12,6 +12,7 @@ describe("SettingsView", () => {
   it("EC-21 작성자 정보가 없을 때 설정에서 이름과 이메일을 입력해 저장하면 set_author를 호출한다", async () => {
     let savedAuthor: Author | null = null;
     const { calls } = mockCommands({
+      ...accountHandlers(),
       get_project: () => project,
       get_author: () => savedAuthor,
       set_author: ({ name, email }) => {

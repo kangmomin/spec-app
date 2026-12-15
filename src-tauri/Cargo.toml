@@ -33,7 +33,7 @@ time = { version = "0.3.55", default-features = false, features = ["std", "forma
 # Why: chrono는 기본 기능에서 빼서 RUSTSEC-2026-0543 대상이 되지 않게 한다.
 rmcp = { version = "3.13.0", default-features = false, features = ["macros", "server", "transport-streamable-http-server"] }
 axum = { version = "0.8.9", default-features = false, features = ["http1", "tokio"] }
-tokio = { version = "1.54.2", features = ["macros", "net", "sync", "time"] }
+tokio = { version = "1.54.2", features = ["io-util", "macros", "net", "rt", "sync", "time"] }
 tokio-util = "0.7.20"
 schemars = "1.2.3"
 # Why: 서버 계정 로그인용 HTTP. TLS는 updater 플러그인과 같은 ring을 쓴다(rustls·reqwest 기본값은 aws-lc를 켠다).
