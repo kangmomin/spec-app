@@ -991,3 +991,54 @@ async fn ct14_startup_keeps_orphans_when_more_orphans_than_rows() {
     }
     assert!(dir_entries(&app.data_dir.join("orphans")).is_empty());
 }
+
+// --- 트리 fan-out·객체 수 상한, pack 캐시 위치 ---
+
+#[tokio::test]
+#[ignore = "TEST_DATABASE_URL 필요"]
+async fn upload_tree_fanout_bomb_returns_409_quota_and_normal_project_passes() {
+    let (app, token, owner) = owner_app(|_| {}).await;
+    let repo = TestRepo::new();
+    let head = commit_with_docs_subtree(&repo, "bomb", fanout_tree(&repo, 20));
+    let pack = repo.pack(head);
+    assert!(
+        pack.len() < 16 * 1024,
+        "bomb pack은 작아야 함: {}",
+        pack.len()
+    );
+
+    let resp = upload(&app, &token, pack, head, &idem_key(1)).await;
+    assert_api_error(&resp, StatusCode::CONFLICT, "QUOTA");
+    assert!(message(&resp).contains("100000"), "{}", resp.text());
+    assert_eq!(owner_count(&app, owner).await, 0);
+    assert_no_leftovers(&app);
+
+    upload_ok(&app, &token, &idem_key(2)).await;
+    assert_eq!(owner_count(&app, owner).await, 1);
+}
+
+#[tokio::test]
+#[ignore = "TEST_DATABASE_URL 필요"]
+async fn upload_with_more_objects_than_pack_max_objects_returns_409_quota() {
+    let (app, token, owner) = owner_app(|c| c.pack_max_objects = 3).await;
+    let resp = upload_files(&app, &token, &base_files(), &idem_key(1)).await;
+    assert_api_error(&resp, StatusCode::CONFLICT, "QUOTA");
+    assert!(message(&resp).contains("3개"), "{}", resp.text());
+    assert_eq!(owner_count(&app, owner).await, 0);
+    assert_no_leftovers(&app);
+}
+
+#[tokio::test]
+#[ignore = "TEST_DATABASE_URL 필요"]
+async fn pack_download_cache_is_stored_under_repo_and_tmp_stays_empty() {
+    let (app, token, _) = owner_app(|_| {}).await;
+    let (id, head) = upload_ok(&app, &token, &idem_key(1)).await;
+    let resp = get_as(&app, &format!("/api/projects/{id}/pack"), &token).await;
+    assert_eq!(resp.status, StatusCode::OK, "{}", resp.text());
+    assert_eq!(
+        dir_entries(&repo_dir(&app, &id).join("cache")),
+        vec![format!("{head}.pack")]
+    );
+    let tmp = dir_entries(&app.data_dir.join("tmp"));
+    assert!(tmp.is_empty(), "tmp/에 남은 항목: {tmp:?}");
+}

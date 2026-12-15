@@ -1,5 +1,7 @@
 use std::path::PathBuf;
 
+use crate::store::{DEFAULT_PACK_MAX_OBJECTS, DEFAULT_TREE_MAX_ENTRIES};
+
 const MIB: u64 = 1024 * 1024;
 // [Assumption] "100 MB"는 10^8 바이트로 둔다(문구의 "100 MB"와 같은 값).
 const DEFAULT_PROJECT_MAX_BYTES: u64 = 100_000_000;
@@ -26,6 +28,10 @@ pub struct Config {
     pub doc_max_bytes: u64,
     /// pack 안 객체·delta 결과 1개 크기 상한.
     pub object_max_bytes: u64,
+    /// 트리를 걸을 때 방문하는 항목(파일+폴더) 수 상한.
+    pub tree_max_entries: u64,
+    /// pack 1개의 객체 수 상한.
+    pub pack_max_objects: u64,
 }
 
 impl Config {
@@ -79,6 +85,20 @@ impl Config {
         );
         let doc_max_bytes = parse_or(&get, "DOC_MAX_BYTES", 4 * MIB, &mut bad, |n| *n > 0);
         let object_max_bytes = parse_or(&get, "OBJECT_MAX_BYTES", 16 * MIB, &mut bad, |n| *n > 0);
+        let tree_max_entries = parse_or(
+            &get,
+            "TREE_MAX_ENTRIES",
+            DEFAULT_TREE_MAX_ENTRIES,
+            &mut bad,
+            |n| *n > 0,
+        );
+        let pack_max_objects = parse_or(
+            &get,
+            "PACK_MAX_OBJECTS",
+            DEFAULT_PACK_MAX_OBJECTS,
+            &mut bad,
+            |n| *n > 0,
+        );
 
         if !bad.is_empty() {
             return Err(bad);
@@ -99,6 +119,8 @@ impl Config {
             project_max_bytes,
             doc_max_bytes,
             object_max_bytes,
+            tree_max_entries,
+            pack_max_objects,
         })
     }
 
@@ -212,6 +234,21 @@ mod tests {
         assert_eq!(cfg.project_limit, 5);
         assert_eq!(cfg.doc_max_bytes, 4 * 1024 * 1024);
         assert_eq!(cfg.object_max_bytes, 16 * 1024 * 1024);
+    }
+
+    #[test]
+    fn tree_and_pack_object_limits_default_and_reject_zero() {
+        let cfg = Config::from_lookup(lookup_from(REQUIRED)).expect("필수 값이 모두 있음");
+        assert_eq!(cfg.tree_max_entries, 100_000);
+        assert_eq!(cfg.pack_max_objects, 1_000_000);
+
+        let mut pairs = REQUIRED.to_vec();
+        pairs.push(("TREE_MAX_ENTRIES", "0"));
+        pairs.push(("PACK_MAX_OBJECTS", "x"));
+        let bad = Config::from_lookup(lookup_from(&pairs))
+            .err()
+            .expect("0·숫자 아님은 실패");
+        assert_eq!(bad, vec!["TREE_MAX_ENTRIES", "PACK_MAX_OBJECTS"]);
     }
 
     #[test]

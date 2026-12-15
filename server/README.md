@@ -13,6 +13,10 @@
 | `PROJECT_MAX_BYTES` | 아니요 | `100000000` (100 MB) | 올리기 본문(pack) 크기 상한. 넘으면 409 `QUOTA` |
 | `DOC_MAX_BYTES` | 아니요 | `4194304` (4 MiB) | 파일 1개 크기 상한. 넘으면 413 `TOO_LARGE` |
 | `OBJECT_MAX_BYTES` | 아니요 | `16777216` (16 MiB) | pack 안 객체 1개(delta 결과 포함) 크기 상한. 넘으면 409 `QUOTA` |
+| `PACK_MAX_OBJECTS` | 아니요 | `1000000` | pack 1개의 객체 수 상한. 넘으면 409 `QUOTA` |
+| `TREE_MAX_ENTRIES` | 아니요 | `100000` | 프로젝트 트리의 파일·폴더 수 상한. 같은 폴더를 여러 이름으로 가리키면 이름마다 따로 셉니다. 넘으면 409 `QUOTA` |
+
+경로 1개의 길이는 4096 bytes(UTF-8)까지입니다. 넘으면 409 `QUOTA`입니다.
 
 숫자 값이 0이거나 숫자가 아니면 서버가 시작하지 않고 변수 이름을 로그에 씁니다.
 
@@ -21,12 +25,12 @@
 ```
 {DATA_DIR}/
   projects/{id}.git   프로젝트 저장소(bare). cache/{head}.pack = 받기용 pack
-  tmp/                올리기·받기 임시 파일. 서버 시작 때 비웁니다
+  tmp/                올리기·받기 임시 파일(만드는 중인 받기용 pack 포함). 서버 시작 때 비웁니다
   orphans/            DB 행이 없는 저장소를 옮겨 두는 곳 (아래 참고)
 ```
 
-- 서버는 시작할 때 `DATA_DIR`에 파일을 써 보고, 실패하면 시작하지 않습니다(로그: `DATA_DIR에 쓸 수 없습니다`). 성공하면 `DATA_DIR 쓰기 시험 통과`를 씁니다. 시작하지 않으면 `/healthz` 확인이 실패하므로 Railway는 이전 배포를 유지합니다.
-- Docker 이미지는 root로 시작해 `docker-entrypoint.sh`가 `DATA_DIR`의 소유자를 uid 10001로 바꾼 뒤 `setpriv`로 uid 10001이 되어 서버를 실행합니다. 서버 프로세스는 root가 아닙니다. 데이터가 많으면 `chown -R` 때문에 시작이 조금 늦어질 수 있습니다.
+- 서버는 시작할 때 DB에 연결하기 전에 `DATA_DIR`에 파일을 써 보고, 실패하면 시작하지 않습니다(로그: `DATA_DIR에 쓸 수 없습니다`). 이때는 마이그레이션도 실행하지 않습니다. 성공하면 `DATA_DIR 쓰기 시험 통과`를 씁니다. 시작하지 않으면 `/healthz` 확인이 실패하므로 Railway는 이전 배포를 유지합니다.
+- Docker 이미지는 root로 시작해 `docker-entrypoint.sh`가 `DATA_DIR`의 소유자를 uid 10001로 바꾼 뒤 `setpriv`로 uid 10001이 되어 서버를 실행합니다. 서버 프로세스는 root가 아닙니다. 데이터가 많으면 `chown -R` 때문에 시작이 조금 늦어질 수 있습니다. `DATA_DIR`가 비었거나, 절대 경로가 아니거나, 루트(`/`)이면 소유자를 바꾸지 않고 바로 종료합니다.
 - Railway: 서비스에 volume을 추가하고 mount 경로를 `/data`로, 변수 `DATA_DIR=/data`를 넣습니다. volume이 있는 서비스는 다시 배포할 때 잠시 멈춥니다.
 - 로컬 Docker 실행 예: `docker run --rm -p 8080:8080 --env-file .env -e DATA_DIR=/data -v spec-data:/data spec-app-server`
 
@@ -60,6 +64,8 @@
 DELETE FROM _sqlx_migrations WHERE version = 2;
 DROP TABLE tuples, projects;
 ```
+
+`DATA_DIR` 쓰기 시험에서 실패해 시작하지 못한 배포는 DB에 연결하기 전에 종료하므로 마이그레이션을 실행하지 않습니다. 그 배포만 있었다면 `SELECT version FROM _sqlx_migrations`에 2가 없으므로, 위 SQL 없이 이전 바이너리로 되돌립니다.
 
 ## 테스트
 

@@ -58,6 +58,8 @@ pub fn test_config(web_dir: &TempDir) -> Config {
         project_max_bytes: 100_000_000,
         doc_max_bytes: DOC_MAX,
         object_max_bytes: 16 * 1024 * 1024,
+        tree_max_entries: 100_000,
+        pack_max_objects: 1_000_000,
     }
 }
 
@@ -720,6 +722,41 @@ impl TestRepo {
         pb.write_buf(&mut buf).unwrap();
         buf.to_vec()
     }
+}
+
+/// `x.md` 1개인 트리 위에 "같은 하위 트리를 `a`·`b` 두 이름으로 가리키는" 단계를 `levels`번 쌓는다.
+/// 객체는 `levels + 2`개뿐이지만 걸으면 방문 항목이 약 2^(levels+1)개다.
+pub fn fanout_tree(repo: &TestRepo, levels: usize) -> Oid {
+    nested_tree(repo, levels, &["a", "b"])
+}
+
+/// `x.md` 1개인 트리를 이름 `names`(모두 같은 하위 트리)로 `levels`번 감싼다.
+pub fn nested_tree(repo: &TestRepo, levels: usize, names: &[&str]) -> Oid {
+    let mut tb = repo.repo.treebuilder(None).unwrap();
+    tb.insert("x.md", repo.blob(b"x"), 0o100644).unwrap();
+    let mut tree = tb.write().unwrap();
+    for _ in 0..levels {
+        let mut tb = repo.repo.treebuilder(None).unwrap();
+        for name in names {
+            tb.insert(name, tree, 0o040000).unwrap();
+        }
+        tree = tb.write().unwrap();
+    }
+    tree
+}
+
+/// 기본 프로젝트(`base_files`)의 `docs/` 아래에 `sub` 트리를 폴더 `name`으로 넣은 commit.
+pub fn commit_with_docs_subtree(repo: &TestRepo, name: &str, sub: Oid) -> Oid {
+    let root = repo.repo.find_tree(repo.tree(&base_files())).unwrap();
+    let docs_id = root.get_name("docs").expect("docs 폴더").id();
+    let docs = repo.repo.find_tree(docs_id).unwrap();
+    let mut docs_b = repo.repo.treebuilder(Some(&docs)).unwrap();
+    docs_b.insert(name, sub, 0o040000).unwrap();
+    let docs_id = docs_b.write().unwrap();
+    let mut root_b = repo.repo.treebuilder(Some(&root)).unwrap();
+    root_b.insert("docs", docs_id, 0o040000).unwrap();
+    let root_id = root_b.write().unwrap();
+    repo.commit_tree(root_id, &[])
 }
 
 /// 3개 commit 이력(c1 → c2 → c3). 반환: `[c1, c2, c3]`.

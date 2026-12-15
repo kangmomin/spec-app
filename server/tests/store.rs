@@ -312,3 +312,120 @@ fn ct04_filter_config_for_project_role_keeps_all_but_remote_url() {
     );
     assert_eq!(out.remote_url, None);
 }
+
+// --- 트리 fan-out·경로 길이·객체 수 상한 ---
+
+use spec_app_server::store::{
+    DEFAULT_TREE_MAX_ENTRIES, MAX_PATH_BYTES, cached_pack, check_tree_with, precheck_pack_with,
+    validate_head_with,
+};
+
+fn assert_quota_with(result: Result<impl std::fmt::Debug, StoreError>, needle: &str) {
+    match result {
+        Err(StoreError::Quota(msg)) => {
+            assert!(msg.contains(needle), "message에 {needle} 없음: {msg}")
+        }
+        other => panic!("Quota({needle}) 기대, 실제: {other:?}"),
+    }
+}
+
+#[test]
+fn tree_fanout_bomb_is_rejected_with_quota() {
+    let repo = TestRepo::new();
+    // 객체 22개, 방문 경로 약 2^21개
+    let bomb = fanout_tree(&repo, 20);
+    let head = commit_with_docs_subtree(&repo, "bomb", bomb);
+    let pack = repo.pack(head);
+    assert!(
+        pack.len() < 16 * 1024,
+        "bomb pack은 작아야 함: {}",
+        pack.len()
+    );
+
+    let limit = DEFAULT_TREE_MAX_ENTRIES.to_string();
+    assert_quota_with(
+        check_tree_with(&repo.repo, bomb, DEFAULT_TREE_MAX_ENTRIES),
+        &limit,
+    );
+    assert_quota_with(check_tree(&repo.repo, bomb), &limit);
+    assert_quota_with(validate_head(&repo.repo, head, DOC_MAX), &limit);
+}
+
+#[test]
+fn tree_entry_limit_counts_files_and_folders_of_normal_project() {
+    let repo = TestRepo::new();
+    let tree = repo.tree(&base_files());
+    // 루트 4 + .spec 1 + docs 4 + 결제 2 + 수업 2
+    check_tree_with(&repo.repo, tree, 13).expect("상한과 같으면 통과");
+    assert_quota_with(check_tree_with(&repo.repo, tree, 12), "12개");
+
+    let head = *project_history(&repo).last().unwrap();
+    validate_head_with(&repo.repo, head, DOC_MAX, DEFAULT_TREE_MAX_ENTRIES)
+        .expect("정상 프로젝트는 기본 상한 안");
+}
+
+#[test]
+fn tree_same_subtree_under_two_small_names_passes() {
+    // 같은 tree oid 재사용 자체는 막지 않는다(빈 폴더들이 같은 oid를 쓰는 경우).
+    let repo = TestRepo::new();
+    let shared = fanout_tree(&repo, 3);
+    let head = commit_with_docs_subtree(&repo, "공유", shared);
+    validate_head(&repo.repo, head, DOC_MAX).expect("작은 공유 트리는 통과");
+}
+
+#[test]
+fn tree_path_over_4096_bytes_is_rejected_with_quota() {
+    let repo = TestRepo::new();
+    let long = "a".repeat(200);
+    // 20단계: 20 × 201 + "x.md" = 4024 bytes → 통과
+    let ok = nested_tree(&repo, 20, &[long.as_str()]);
+    check_tree(&repo.repo, ok).expect("4096 bytes 이하 경로는 통과");
+    // 21단계: 폴더 경로만 21 × 201 - 1 = 4220 bytes
+    let deep = nested_tree(&repo, 21, &[long.as_str()]);
+    assert_quota_with(check_tree(&repo.repo, deep), &MAX_PATH_BYTES.to_string());
+}
+
+#[test]
+fn pack_object_count_over_limit_is_rejected_with_quota() {
+    let repo = TestRepo::new();
+    let head = *project_history(&repo).last().unwrap();
+    let (pack, count) = repo.pack_with_count(head);
+    let count = count as u64;
+    let stats = precheck_pack_with(&pack[..], limits(16 * MIB, 200 * MIB), count)
+        .expect("상한과 같으면 통과");
+    assert_eq!(stats.objects, count);
+    assert_quota_with(
+        precheck_pack_with(&pack[..], limits(16 * MIB, 200 * MIB), count - 1),
+        &(count - 1).to_string(),
+    );
+}
+
+#[test]
+fn cached_pack_builds_in_tmp_and_leaves_only_head_pack() {
+    let repo = TestRepo::new();
+    let head = *project_history(&repo).last().unwrap();
+    repo.repo
+        .reference("refs/heads/main", head, true, "test")
+        .unwrap();
+    let tmp = tempfile::tempdir().unwrap();
+    let tmp_dir = tmp.path().join("tmp");
+
+    let (got_head, path) = cached_pack(repo.repo.path(), &tmp_dir).expect("pack 캐시");
+    assert_eq!(got_head, head);
+    assert_eq!(
+        path,
+        repo.repo.path().join("cache").join(format!("{head}.pack"))
+    );
+    assert!(path.is_file());
+    assert_eq!(
+        dir_entries(&repo.repo.path().join("cache")),
+        vec![format!("{head}.pack")]
+    );
+    assert!(dir_entries(&tmp_dir).is_empty(), "tmp에 남은 임시 파일");
+    let (_dir, unpacked) = unpack(&std::fs::read(&path).unwrap());
+    unpacked.find_commit(head).expect("head commit");
+
+    // 두 번째 요청은 만든 파일을 그대로 쓴다.
+    let (_, again) = cached_pack(repo.repo.path(), &tmp_dir).expect("캐시 재사용");
+    assert_eq!(again, path);
+}

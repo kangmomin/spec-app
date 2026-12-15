@@ -576,3 +576,42 @@ async fn ct06_removing_last_tuple_returns_200_and_next_request_404() {
     assert_eq!(projects.status, StatusCode::OK, "{}", projects.text());
     assert_eq!(projects.json(), json!([]));
 }
+
+// --- 판정 순서 1·2는 본문 형식 검사보다 먼저 ---
+
+async fn raw_invite(p: &Proj, token: &str, content_type: &str, body: &str) -> Resp {
+    send(
+        &p.app.router,
+        bearer(
+            Method::POST,
+            &format!("/api/projects/{}/members", p.id),
+            token,
+        )
+        .header(header::CONTENT_TYPE, content_type)
+        .body(Body::from(body.to_string()))
+        .unwrap(),
+    )
+    .await
+}
+
+#[tokio::test]
+#[ignore = "TEST_DATABASE_URL 필요"]
+async fn ct06_rules_1_and_2_come_before_body_format_400() {
+    let p = setup().await;
+    let henry = login(&p.app, "henry").await;
+    let ivy = login(&p.app, "ivy").await;
+    p.grant_project("ivy", "editor").await;
+    let bad_bodies = [
+        ("application/json", "{bad"),
+        ("application/json", "{}"),
+        ("text/plain", r#"{"email":"a@example.com"}"#),
+    ];
+    for (ct, body) in bad_bodies {
+        let resp = raw_invite(&p, &henry, ct, body).await;
+        assert_api_error(&resp, StatusCode::NOT_FOUND, "NOT_FOUND");
+        let resp = raw_invite(&p, &ivy, ct, body).await;
+        assert_api_error(&resp, StatusCode::FORBIDDEN, "FORBIDDEN");
+        let resp = raw_invite(&p, &p.owner, ct, body).await;
+        assert_api_error(&resp, StatusCode::BAD_REQUEST, "BAD_REQUEST");
+    }
+}

@@ -269,8 +269,14 @@ async fn upsert(
     State(state): State<AppState>,
     user: CurrentUser,
     UrlPath(id): UrlPath<String>,
-    JsonBody(body): JsonBody<UpsertBody>,
+    body: Result<JsonBody<UpsertBody>, ApiError>,
 ) -> Result<Response, ApiError> {
+    let pool = &state.pool;
+    let me = membership(pool, &id, user.user_id).await?;
+    // Why: 판정 순서 1(404)·2(403)가 본문 형식 오류(400)보다 먼저다. 본문 거부도 이 뒤에 돌려준다.
+    check_rules(&requester_facts(me.as_ref())).map_err(rule_error)?;
+    let JsonBody(body) = body?;
+
     let bad = || ApiError::new(ErrorCode::BadRequest);
     let email = normalize_email(&body.email).ok_or_else(bad)?;
     let role = Role::parse(&body.role).ok_or_else(bad)?;
@@ -281,8 +287,6 @@ async fn upsert(
     }
     let type_str = object_type_str(target_type);
 
-    let pool = &state.pool;
-    let me = membership(pool, &id, user.user_id).await?;
     let mut facts = requester_facts(me.as_ref());
     facts.requested_role = Some(role);
     facts.target_type = target_type;

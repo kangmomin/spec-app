@@ -563,9 +563,11 @@ async fn create(
         total_max_bytes: config.project_max_bytes.saturating_mul(2),
     };
     let doc_max = config.doc_max_bytes;
+    let tree_max = config.tree_max_entries;
+    let max_objects = config.pack_max_objects;
     let (repo, project_config) = blocking(move || {
-        store::precheck_pack(std::fs::File::open(pack.path())?, limits)?;
-        let prepared = store::prepare_repo(&tmp, pack.path(), head, doc_max)?;
+        store::precheck_pack_with(std::fs::File::open(pack.path())?, limits, max_objects)?;
+        let prepared = store::prepare_repo(&tmp, pack.path(), head, doc_max, tree_max)?;
         drop(pack);
         Ok(prepared)
     })
@@ -676,8 +678,9 @@ async fn pack(
     }
     let _permit = state.transfers.try_download()?;
     let dir = repo_dir(&state.config, &id);
+    let tmp = tmp_dir(&state.config);
     let (head, file) = blocking(move || {
-        let (head, path) = store::cached_pack(&dir)?;
+        let (head, path) = store::cached_pack(&dir, &tmp)?;
         Ok((head, std::fs::File::open(path)?))
     })
     .await?;
@@ -694,13 +697,14 @@ async fn files(
     let _permit = state.transfers.try_download()?;
     let dir = repo_dir(&state.config, &id);
     let tmp = tmp_dir(&state.config);
+    let tree_max = state.config.tree_max_entries;
     let file = blocking(move || {
         std::fs::create_dir_all(&tmp)?;
         // Why: 응답 전체를 메모리에 두지 않으려고 이름 없는 임시 파일에 쓴 뒤 흘려보낸다(닫으면 사라짐).
         let mut file = tempfile::tempfile_in(&tmp)?;
         {
             let mut out = BufWriter::new(&mut file);
-            store::write_files_json(&dir, m.role, &m.grants, &mut out)?;
+            store::write_files_json(&dir, m.role, &m.grants, tree_max, &mut out)?;
         }
         file.seek(SeekFrom::Start(0))?;
         Ok(file)

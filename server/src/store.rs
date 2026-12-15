@@ -48,6 +48,13 @@ pub struct PackStats {
     pub inflated_bytes: u64,
 }
 
+/// 트리 1개를 걸을 때 방문하는 항목(파일+폴더) 수 기본 상한 (`TREE_MAX_ENTRIES`).
+pub const DEFAULT_TREE_MAX_ENTRIES: u64 = 100_000;
+/// pack 1개의 객체 수 기본 상한 (`PACK_MAX_OBJECTS`).
+pub const DEFAULT_PACK_MAX_OBJECTS: u64 = 1_000_000;
+/// 저장소 기준 경로 1개의 길이 상한(UTF-8 bytes).
+pub const MAX_PATH_BYTES: usize = 4096;
+
 const MAIN_REF: &str = "refs/heads/main";
 const MAX_TREE_DEPTH: usize = 64;
 const OBJ_OFS_DELTA: u8 = 6;
@@ -151,7 +158,17 @@ fn inflate_object<R: Read>(
 }
 
 /// 올리기 처리 순서 5: pack을 끝까지 차례로 풀며 크기 상한을 검사하고 끝 SHA-1을 확인한다.
+/// 객체 수 상한은 `DEFAULT_PACK_MAX_OBJECTS`.
 pub fn precheck_pack<R: Read>(reader: R, limits: PackLimits) -> Result<PackStats, StoreError> {
+    precheck_pack_with(reader, limits, DEFAULT_PACK_MAX_OBJECTS)
+}
+
+/// `precheck_pack`과 같고, pack 헤더의 객체 수가 `max_objects`를 넘으면 풀기 전에 `Quota`.
+pub fn precheck_pack_with<R: Read>(
+    reader: R,
+    limits: PackLimits,
+    max_objects: u64,
+) -> Result<PackStats, StoreError> {
     let mut r = HashingReader {
         inner: BufReader::with_capacity(64 * 1024, reader),
         hasher: Sha1::new(),
@@ -163,6 +180,12 @@ pub fn precheck_pack<R: Read>(reader: R, limits: PackLimits) -> Result<PackStats
         return Err(broken_pack());
     }
     let declared_count = u32::from_be_bytes([header[8], header[9], header[10], header[11]]);
+    // Why: 아래 반복은 헤더 수만큼만 읽으므로 헤더 값이 거짓이면 형식·checksum 검사에서 실패한다.
+    if u64::from(declared_count) > max_objects {
+        return Err(StoreError::Quota(format!(
+            "pack 객체 수가 상한({max_objects}개)을 넘었습니다"
+        )));
+    }
 
     let mut stats = PackStats {
         objects: 0,
@@ -275,47 +298,95 @@ fn join(dir: &str, name: &str) -> String {
     }
 }
 
+fn path_quota(path: &str) -> StoreError {
+    let shown: String = path.chars().take(80).collect();
+    StoreError::Quota(format!(
+        "경로 길이가 상한({MAX_PATH_BYTES} bytes)을 넘었습니다: {shown}…"
+    ))
+}
+
 /// 트리를 검사하며 파일(blob) 경로를 모은다.
+// Why: 같은 하위 트리를 여러 이름으로 가리키면 작은 pack으로도 방문 경로가 2^깊이로 늘어나므로 방문 항목 수를 센다.
+struct TreeWalk<'r> {
+    repo: &'r Repository,
+    max_entries: u64,
+    entries: u64,
+    files: Vec<(String, Oid)>,
+}
+
+impl<'r> TreeWalk<'r> {
+    fn new(repo: &'r Repository, max_entries: u64) -> Self {
+        Self {
+            repo,
+            max_entries,
+            entries: 0,
+            files: Vec::new(),
+        }
+    }
+
+    fn walk(&mut self, tree: Oid, dir: &str, depth: usize) -> Result<(), StoreError> {
+        if depth > MAX_TREE_DEPTH {
+            return Err(invalid(format!("폴더가 너무 깊습니다: {dir}")));
+        }
+        let tree = self
+            .repo
+            .find_tree(tree)
+            .map_err(|_| invalid(format!("트리를 읽지 못했습니다: {dir}")))?;
+        self.entries += tree.len() as u64;
+        if self.entries > self.max_entries {
+            return Err(StoreError::Quota(format!(
+                "프로젝트의 파일·폴더 수가 상한({}개)을 넘었습니다. 같은 폴더를 여러 이름으로 가리키는 경우도 따로 셉니다",
+                self.max_entries
+            )));
+        }
+        let mut names = Vec::with_capacity(tree.len());
+        for entry in tree.iter() {
+            let name = std::str::from_utf8(entry.name_bytes())
+                .map_err(|_| invalid(format!("UTF-8이 아닌 이름이 있습니다: {dir}")))?
+                .to_string();
+            names.push(name);
+        }
+        check_siblings(dir, names.iter().map(String::as_str)).map_err(|e| invalid(e.message))?;
+        for (entry, name) in tree.iter().zip(&names) {
+            let path = join(dir, name);
+            if path.len() > MAX_PATH_BYTES {
+                return Err(path_quota(&path));
+            }
+            let kind = match entry.filemode() {
+                0o100644 | 0o100755 => EntryKind::File,
+                0o040000 => EntryKind::Dir,
+                _ => return Err(invalid(format!("허용되지 않는 항목입니다: {path}"))),
+            };
+            check_entry(dir, name, kind).map_err(|e| invalid(e.message))?;
+            match kind {
+                EntryKind::File => self.files.push((path, entry.id())),
+                EntryKind::Dir => self.walk(entry.id(), &path, depth + 1)?,
+            }
+        }
+        Ok(())
+    }
+}
+
 fn walk_tree(
     repo: &Repository,
     tree: Oid,
-    dir: &str,
-    depth: usize,
-    files: &mut Vec<(String, Oid)>,
-) -> Result<(), StoreError> {
-    if depth > MAX_TREE_DEPTH {
-        return Err(invalid(format!("폴더가 너무 깊습니다: {dir}")));
-    }
-    let tree = repo
-        .find_tree(tree)
-        .map_err(|_| invalid(format!("트리를 읽지 못했습니다: {dir}")))?;
-    let mut names = Vec::with_capacity(tree.len());
-    for entry in tree.iter() {
-        let name = std::str::from_utf8(entry.name_bytes())
-            .map_err(|_| invalid(format!("UTF-8이 아닌 이름이 있습니다: {dir}")))?
-            .to_string();
-        names.push(name);
-    }
-    check_siblings(dir, names.iter().map(String::as_str)).map_err(|e| invalid(e.message))?;
-    for (entry, name) in tree.iter().zip(&names) {
-        let path = join(dir, name);
-        let kind = match entry.filemode() {
-            0o100644 | 0o100755 => EntryKind::File,
-            0o040000 => EntryKind::Dir,
-            _ => return Err(invalid(format!("허용되지 않는 항목입니다: {path}"))),
-        };
-        check_entry(dir, name, kind).map_err(|e| invalid(e.message))?;
-        match kind {
-            EntryKind::File => files.push((path, entry.id())),
-            EntryKind::Dir => walk_tree(repo, entry.id(), &path, depth + 1, files)?,
-        }
-    }
-    Ok(())
+    max_entries: u64,
+) -> Result<Vec<(String, Oid)>, StoreError> {
+    let mut walk = TreeWalk::new(repo, max_entries);
+    walk.walk(tree, "", 0)?;
+    Ok(walk.files)
 }
 
 /// 올리기 처리 순서 7: 트리 전체의 이름(`tree_rules`)과 mode(100644·100755·040000)를 검사한다.
+/// 항목 수 상한은 `DEFAULT_TREE_MAX_ENTRIES`.
 pub fn check_tree(repo: &Repository, tree: Oid) -> Result<(), StoreError> {
-    walk_tree(repo, tree, "", 0, &mut Vec::new())
+    check_tree_with(repo, tree, DEFAULT_TREE_MAX_ENTRIES)
+}
+
+/// `check_tree`와 같고, 방문 항목(파일+폴더) 수가 `max_entries`를 넘거나 경로가
+/// `MAX_PATH_BYTES`를 넘으면 `Quota`.
+pub fn check_tree_with(repo: &Repository, tree: Oid, max_entries: u64) -> Result<(), StoreError> {
+    walk_tree(repo, tree, max_entries).map(|_| ())
 }
 
 /// 올리기 처리 순서 8: `.spec/config.json` 내용을 파싱·검사한다.
@@ -357,10 +428,21 @@ fn read_config_at(repo: &Repository, tree: &git2::Tree<'_>) -> Result<Config, St
 }
 
 /// 올리기 처리 순서 7~9: head가 commit인지, 트리, config, 문서 blob 크기(≤ `doc_max_bytes`)를 차례로 검사한다.
+/// 트리 항목 수 상한은 `DEFAULT_TREE_MAX_ENTRIES`.
 pub fn validate_head(
     repo: &Repository,
     head: Oid,
     doc_max_bytes: u64,
+) -> Result<Config, StoreError> {
+    validate_head_with(repo, head, doc_max_bytes, DEFAULT_TREE_MAX_ENTRIES)
+}
+
+/// `validate_head`와 같고, 트리 항목 수 상한으로 `tree_max_entries`를 쓴다.
+pub fn validate_head_with(
+    repo: &Repository,
+    head: Oid,
+    doc_max_bytes: u64,
+    tree_max_entries: u64,
 ) -> Result<Config, StoreError> {
     let commit = repo
         .find_commit(head)
@@ -368,8 +450,7 @@ pub fn validate_head(
     let tree = commit
         .tree()
         .map_err(|_| invalid("head의 트리를 읽지 못했습니다"))?;
-    let mut files = Vec::new();
-    walk_tree(repo, tree.id(), "", 0, &mut files)?;
+    let files = walk_tree(repo, tree.id(), tree_max_entries)?;
     let config = read_config_at(repo, &tree)?;
     let odb = repo.odb().map_err(io_error)?;
     // [Assumption] 문서뿐 아니라 트리의 모든 파일에 같은 크기 상한을 둔다(.gitignore 등도 작아야 정상).
@@ -436,6 +517,7 @@ pub fn prepare_repo(
     pack_file: &Path,
     head: Oid,
     doc_max_bytes: u64,
+    tree_max_entries: u64,
 ) -> Result<(tempfile::TempDir, Config), StoreError> {
     let dir = tempfile::Builder::new()
         .suffix(".git")
@@ -449,7 +531,7 @@ pub fn prepare_repo(
     // Why: Indexer가 만든 pack은 새로 연 저장소에서만 보인다. rename 전에 핸들을 모두 닫는다.
     let config = {
         let repo = open_bare(dir.path())?;
-        let config = validate_head(&repo, head, doc_max_bytes)?;
+        let config = validate_head_with(&repo, head, doc_max_bytes, tree_max_entries)?;
         repo.reference(MAIN_REF, head, true, "upload")
             .map_err(io_error)?;
         repo.set_head(MAIN_REF).map_err(io_error)?;
@@ -458,8 +540,9 @@ pub fn prepare_repo(
     Ok((dir, config))
 }
 
-/// 받기 pack: `{repo}/cache/{head}.pack`에 1번 만들고(임시 파일 → rename) 그 경로를 돌려준다.
-pub fn cached_pack(repo_dir: &Path) -> Result<(Oid, PathBuf), StoreError> {
+/// 받기 pack: `{repo}/cache/{head}.pack`에 1번 만들고(`tmp_dir`의 임시 파일 → rename) 그 경로를 돌려준다.
+/// `tmp_dir`은 `repo_dir`과 같은 파일 시스템이어야 한다.
+pub fn cached_pack(repo_dir: &Path, tmp_dir: &Path) -> Result<(Oid, PathBuf), StoreError> {
     let repo = open_bare(repo_dir)?;
     let head = head_of(&repo)?;
     let cache = repo_dir.join("cache");
@@ -468,7 +551,9 @@ pub fn cached_pack(repo_dir: &Path) -> Result<(Oid, PathBuf), StoreError> {
         return Ok((head, path));
     }
     std::fs::create_dir_all(&cache)?;
-    let mut tmp = tempfile::NamedTempFile::new_in(&cache)?;
+    std::fs::create_dir_all(tmp_dir)?;
+    // Why: 만들다 서버가 멈추면 남는 임시 파일을 시작 때 `tmp/` 정리로 지우기 위해 `tmp/`에 만든다.
+    let mut tmp = tempfile::NamedTempFile::new_in(tmp_dir)?;
     {
         let mut pb = repo.packbuilder().map_err(io_error)?;
         pb.set_threads(1);
@@ -501,10 +586,12 @@ pub fn cached_pack(repo_dir: &Path) -> Result<(Oid, PathBuf), StoreError> {
 
 /// 받기 files: 볼 수 있는 문서, 볼 수 있는 폴더의 `.gitkeep`, `.gitignore`, `.gitattributes`를
 /// `{head, config, files:[{path, contentBase64}]}` JSON으로 `out`에 차례로 쓴다.
+/// 트리 항목 수 상한은 `tree_max_entries`(올리기와 같은 값).
 pub fn write_files_json<W: Write>(
     repo_dir: &Path,
     role: Option<Role>,
     grants: &[Grant],
+    tree_max_entries: u64,
     out: &mut W,
 ) -> Result<(), StoreError> {
     let repo = open_bare(repo_dir)?;
@@ -514,8 +601,8 @@ pub fn write_files_json<W: Write>(
         .and_then(|c| c.tree())
         .map_err(io_error)?;
     let config = read_config_at(&repo, &tree).map_err(|e| StoreError::Io(format!("{e:?}")))?;
-    let mut files = Vec::new();
-    walk_tree(&repo, tree.id(), "", 0, &mut files).map_err(|e| StoreError::Io(format!("{e:?}")))?;
+    let files = walk_tree(&repo, tree.id(), tree_max_entries)
+        .map_err(|e| StoreError::Io(format!("{e:?}")))?;
 
     let filtered = filter_config(&config, role, grants);
     let config_json =

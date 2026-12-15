@@ -172,6 +172,12 @@ pub async fn run() -> ExitCode {
         }
     };
 
+    // Why: 시작하지 못할 배포가 DB를 먼저 마이그레이션하면 이전 바이너리로 되돌릴 때 SQL 정리가 필요해진다.
+    if let Err(err) = config.check_data_dir() {
+        eprintln!("DATA_DIR에 쓸 수 없습니다: {err}");
+        return ExitCode::FAILURE;
+    }
+    println!("DATA_DIR 쓰기 시험 통과");
     let Some(pool) = connect_db(&config.database_url).await else {
         eprintln!("DB에 연결하지 못해 종료합니다");
         return ExitCode::FAILURE;
@@ -180,11 +186,6 @@ pub async fn run() -> ExitCode {
         eprintln!("마이그레이션 실패: {err}");
         return ExitCode::FAILURE;
     }
-    if let Err(err) = config.check_data_dir() {
-        eprintln!("DATA_DIR에 쓸 수 없습니다: {err}");
-        return ExitCode::FAILURE;
-    }
-    println!("DATA_DIR 쓰기 시험 통과");
     if let Err(err) = projects::sweep_data_dir(&pool, &config.data_dir).await {
         eprintln!("데이터 폴더 정리 실패: {err}");
     }
