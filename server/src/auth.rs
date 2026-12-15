@@ -483,7 +483,7 @@ async fn app_token(
         return Err(ErrorCode::RateLimited.into());
     }
     let request: TokenRequest =
-        serde_json::from_slice(&body).map_err(|_| ApiError::new(ErrorCode::BadRequest))?;
+        serde_json::from_slice(&body).map_err(|_| ApiError::new(ErrorCode::InvalidCode))?;
     if !is_valid_verifier(&request.verifier)
         || request.code.is_empty()
         || request.code.len() > MAX_CODE_LEN

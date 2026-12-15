@@ -109,7 +109,11 @@ where
     F: FnOnce(TokenResponse) -> Result<T, E>,
 {
     let (login_timeout, request_timeout) = timeouts;
-    let healthy = client.get(format!("{server_url}/healthz")).timeout(request_timeout).send().await;
+    // Why: 서버가 늦게 깨어나는 동안 취소하면 브라우저를 열지 않아야 한다.
+    let healthy = tokio::select! {
+        _ = cancel.cancelled() => return Err(cancelled()),
+        r = client.get(format!("{server_url}/healthz")).timeout(request_timeout).send() => r,
+    };
     if !healthy.is_ok_and(|r| r.status().is_success()) {
         return Err(unreachable());
     }
@@ -124,6 +128,9 @@ where
         [("client", "app"), ("port", port_text.as_str()), ("challenge", challenge.as_str()), ("state", state.as_str())],
     )
     .map_err(|_| failed())?;
+    if cancel.is_cancelled() {
+        return Err(cancelled());
+    }
     opener.open(start.as_str()).map_err(|_| error(ErrorCode::OpenBrowserFailed, OPEN_FAILED_MESSAGE))?;
 
     let (mut stream, callback) = tokio::select! {

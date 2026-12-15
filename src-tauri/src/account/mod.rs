@@ -278,7 +278,7 @@ impl AccountState {
 
     pub async fn set_server_url(&self, url: &str) -> Result<AccountStatus, AppError> {
         let url = normalize_server_url(url)?;
-        let old = {
+        let (old, saved) = {
             let mut s = self.0.lock();
             if self.0.server_url(&mut s) == url {
                 return self.0.local_status(&mut s);
@@ -293,12 +293,14 @@ impl AccountState {
             }
             s.unreachable = false;
             let server_url = (url != self.0.options.default_server_url).then(|| url.clone());
-            self.0.save_file(&mut s, AccountFile { server_url, email: None, name: None })?;
-            old
+            // Why: 파일 저장이 실패해도 토큰은 이미 지웠다. 옛 서버 세션이 남지 않게 로그아웃을 먼저 시도한 뒤 오류를 돌려준다.
+            let saved = self.0.save_file(&mut s, AccountFile { server_url, email: None, name: None });
+            (old, saved)
         };
         if let Some(token) = old {
             self.0.remote_logout(&token).await;
         }
+        saved?;
         let mut s = self.0.lock();
         self.0.local_status(&mut s)
     }

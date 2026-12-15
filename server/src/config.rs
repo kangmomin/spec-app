@@ -40,7 +40,7 @@ impl Config {
         let database_url = required("DATABASE_URL");
         let google_client_id = required("GOOGLE_CLIENT_ID");
         let google_client_secret = required("GOOGLE_CLIENT_SECRET");
-        let public_url = required("PUBLIC_URL").trim_end_matches('/').to_string();
+        let public_url = normalize_origin(required("PUBLIC_URL").trim_end_matches('/'));
         if !public_url.is_empty() && !is_origin_url(&public_url) {
             bad.push("PUBLIC_URL");
         }
@@ -105,6 +105,17 @@ where
             }
         },
     }
+}
+
+// Why: 브라우저는 Origin을 소문자·기본 포트 생략으로 보낸다. 설정 값도 같은 모양으로 맞춰야 문자열 비교가 맞는다.
+fn normalize_origin(url: &str) -> String {
+    let lower = url.to_ascii_lowercase();
+    lower
+        .strip_suffix(":443")
+        .filter(|_| lower.starts_with("https://"))
+        .or_else(|| lower.strip_suffix(":80").filter(|_| lower.starts_with("http://")))
+        .unwrap_or(&lower)
+        .to_string()
 }
 
 // Why: redirect_uri와 Origin 비교가 이 값에 기대므로 경로·쿼리가 붙은 주소는 받지 않는다.

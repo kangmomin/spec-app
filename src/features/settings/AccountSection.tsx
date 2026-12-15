@@ -55,15 +55,21 @@ export function AccountSection() {
       </div>
       {status.isPending ? (
         <StatusLine text={CHECKING} />
-      ) : status.isError ? (
+      ) : status.data ? (
+        // Why: 다시 읽기가 실패해도 마지막 상태로 폼을 유지한다. 주소 변경·로그아웃 수단과 방금 띄운 오류 문구가 사라지지 않게 한다.
+        <AccountForm status={status.data} checking={status.isFetching} readFailed={status.isError} />
+      ) : (
         <>
           <StatusLine text="" />
           <p role="alert" className="text-sm text-destructive">
             서버 계정 상태를 읽지 못했습니다
           </p>
+          <div>
+            <Button type="button" variant="outline" onClick={() => void status.refetch()}>
+              다시 시도
+            </Button>
+          </div>
         </>
-      ) : (
-        <AccountForm status={status.data} />
       )}
     </section>
   );
@@ -78,14 +84,28 @@ function StatusLine({ text }: { text: string }) {
   );
 }
 
-function AccountForm({ status }: { status: AccountStatus }) {
+function AccountForm({
+  status,
+  checking,
+  readFailed,
+}: {
+  status: AccountStatus;
+  checking: boolean;
+  readFailed: boolean;
+}) {
   const queryClient = useQueryClient();
   const [loggingIn, setLoggingIn] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<AppError | null>(null);
 
   const pending = loggingIn || status.loginPending;
-  const statusText = pending ? PENDING : status.signedIn && !status.reachable ? UNREACHABLE : "";
+  const statusText = pending
+    ? PENDING
+    : checking
+      ? CHECKING
+      : status.signedIn && !status.reachable
+        ? UNREACHABLE
+        : "";
 
   // Why: 호출 중 버튼을 disabled로 바꾸면 키보드 포커스를 잃는다. 대신 중복 호출만 막는다.
   async function run(call: () => Promise<AccountStatus>) {
@@ -145,6 +165,11 @@ function AccountForm({ status }: { status: AccountStatus }) {
         {error && (
           <p role="alert" className="text-sm text-destructive">
             {error.message}
+          </p>
+        )}
+        {readFailed && !error && (
+          <p role="alert" className="text-sm text-destructive">
+            서버 계정 상태를 읽지 못했습니다
           </p>
         )}
       </div>
