@@ -36,6 +36,10 @@ axum = { version = "0.8.9", default-features = false, features = ["http1", "toki
 tokio = { version = "1.54.2", features = ["macros", "net", "sync", "time"] }
 tokio-util = "0.7.20"
 schemars = "1.2.3"
+# Why: 서버 계정 로그인용 HTTP. TLS는 updater 플러그인과 같은 ring을 쓴다(rustls·reqwest 기본값은 aws-lc를 켠다).
+reqwest = { version = "0.13.5", default-features = false, features = ["json", "rustls-no-provider"] }
+rustls = { version = "0.23.49", default-features = false, features = ["std", "ring"] }
+tauri-plugin-opener = "2.7.3"
 
 [dev-dependencies]
 spec-app-connect = { path = "connect" }

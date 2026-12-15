@@ -164,6 +164,17 @@ fn fails_before_change(code: ErrorCode) -> bool {
         | ErrorCode::AuthorInvalid => true,
         // Why: 문서 만들기는 번호를 config에 저장한 뒤 같은 이름 파일을 만나면 PATH_EXISTS를 돌려준다.
         ErrorCode::PathExists | ErrorCode::Io => false,
+        // Why: 서버 계정 오류는 문서 도구에서 나오지 않는다. 나온다면 변경 여부를 모르므로 바뀌었을 수 있다고 본다.
+        ErrorCode::ServerUrlInvalid
+        | ErrorCode::ServerUnreachable
+        | ErrorCode::LoginInProgress
+        | ErrorCode::LoginCancelled
+        | ErrorCode::LoginTimeout
+        | ErrorCode::LoginDenied
+        | ErrorCode::LoginFailed
+        | ErrorCode::EmailNotVerified
+        | ErrorCode::RateLimited
+        | ErrorCode::OpenBrowserFailed => false,
     }
 }
 

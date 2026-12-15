@@ -78,7 +78,17 @@ export type ErrorCode =
   | "REASON_EMPTY"
   | "AUTHOR_MISSING"
   | "AUTHOR_INVALID"
-  | "IO";
+  | "IO"
+  | "SERVER_URL_INVALID"
+  | "SERVER_UNREACHABLE"
+  | "LOGIN_IN_PROGRESS"
+  | "LOGIN_CANCELLED"
+  | "LOGIN_TIMEOUT"
+  | "LOGIN_DENIED"
+  | "LOGIN_FAILED"
+  | "EMAIL_NOT_VERIFIED"
+  | "RATE_LIMITED"
+  | "OPEN_BROWSER_FAILED";
 
 export type AppError = { code: ErrorCode; message: string };
 

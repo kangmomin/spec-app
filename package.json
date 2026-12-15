@@ -6,6 +6,7 @@
   "scripts": {
     "dev": "vite",
     "build": "tsc && vite build",
+    "build:web": "vite build -c vite.web.config.ts",
     "preview": "vite preview",
     "tauri": "tauri",
     "test": "vitest run",
