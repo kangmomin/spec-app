@@ -3,7 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { useState } from "react";
 import { describe, expect, it, vi } from "vitest";
 import type { DocMeta, DocStatus, ProjectInfo, TreeNode } from "@/lib/ipc";
-import { callsOf, mockCommands } from "@/test/ipcMock";
+import { callsOf, mockCommands, serverHandlers } from "@/test/ipcMock";
 import { renderWithClient } from "@/test/render";
 import { PropertiesPanel } from "./PropertiesPanel";
 
@@ -50,6 +50,7 @@ function Harness({ initial, onChange }: { initial: DocMeta; onChange: (meta: Doc
 
 function renderPanel(initial: DocMeta = meta) {
   const ipc = mockCommands({
+    ...serverHandlers(),
     get_project: () => project,
     get_tree: () => tree,
     get_status: () => ({ changedDocs: [], hasChanges: false }),

@@ -174,7 +174,15 @@ fn fails_before_change(code: ErrorCode) -> bool {
         | ErrorCode::LoginFailed
         | ErrorCode::EmailNotVerified
         | ErrorCode::RateLimited
-        | ErrorCode::OpenBrowserFailed => false,
+        | ErrorCode::OpenBrowserFailed
+        | ErrorCode::NotSignedIn
+        | ErrorCode::Forbidden
+        | ErrorCode::Quota
+        | ErrorCode::TooLarge
+        | ErrorCode::AlreadyUploaded
+        | ErrorCode::UnrecordedChanges
+        | ErrorCode::OwnerRequired
+        | ErrorCode::InvalidInput => false,
     }
 }
 

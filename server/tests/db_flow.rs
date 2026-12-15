@@ -17,7 +17,10 @@ async fn me_with_bearer(app: &TestApp, token: &str) -> Resp {
 async fn exchange(app: &TestApp, code: &str, verifier: &str) -> Resp {
     send(
         &app.router,
-        post_json("/auth/app/token", &json!({ "code": code, "verifier": verifier })),
+        post_json(
+            "/auth/app/token",
+            &json!({ "code": code, "verifier": verifier }),
+        ),
     )
     .await
 }
@@ -38,12 +41,23 @@ fn assert_unauthenticated(resp: &Resp) {
 #[ignore = "TEST_DATABASE_URL 필요"]
 async fn ct01_web_callback_sets_session_cookie_and_redirects_projects() {
     let app = app_with_db(|_| {}).await;
-    let resp = web_login_with(&app, claims("sub-ct01", "ct01@example.com", Some("CT One")), None).await;
+    let resp = web_login_with(
+        &app,
+        claims("sub-ct01", "ct01@example.com", Some("CT One")),
+        None,
+    )
+    .await;
 
     assert_eq!(resp.status, StatusCode::FOUND, "{}", resp.text());
     assert_eq!(resp.location(), "/projects");
     let sid = resp.set_cookie(SID).expect("세션 쿠키 없음");
-    for a in ["HttpOnly", "Secure", "SameSite=Lax", "Path=/", "Max-Age=2592000"] {
+    for a in [
+        "HttpOnly",
+        "Secure",
+        "SameSite=Lax",
+        "Path=/",
+        "Max-Age=2592000",
+    ] {
         assert!(has_attr(&sid, a), "{a} 없음: {sid}");
     }
     assert_removal(&resp.set_cookie(TX).expect("oauth_tx 삭제 쿠키 없음"));
@@ -63,7 +77,10 @@ async fn ct01_web_callback_sets_session_cookie_and_redirects_projects() {
 
     let me = me_with_cookie(&app, &token).await;
     assert_eq!(me.status, StatusCode::OK, "{}", me.text());
-    assert_eq!(me.json(), json!({ "email": "ct01@example.com", "name": "CT One" }));
+    assert_eq!(
+        me.json(),
+        json!({ "email": "ct01@example.com", "name": "CT One" })
+    );
 }
 
 // --- CT-02 ---
@@ -73,17 +90,31 @@ async fn ct01_web_callback_sets_session_cookie_and_redirects_projects() {
 async fn ct02_app_callback_redirects_loopback_with_code_and_app_state() {
     let app = app_with_db(|_| {}).await;
     let started = start_app(&app).await;
-    app.google.set("code-ct02", Ok(claims("sub-ct02", "ct02@example.com", None)));
-    let resp = callback(&app, &started, &format!("code=code-ct02&state={}", started.state)).await;
+    app.google.set(
+        "code-ct02",
+        Ok(claims("sub-ct02", "ct02@example.com", None)),
+    );
+    let resp = callback(
+        &app,
+        &started,
+        &format!("code=code-ct02&state={}", started.state),
+    )
+    .await;
 
     assert_eq!(resp.status, StatusCode::FOUND, "{}", resp.text());
     let loc = resp.location();
-    assert_eq!(url_base(&loc), format!("http://127.0.0.1:{APP_PORT}/callback"));
+    assert_eq!(
+        url_base(&loc),
+        format!("http://127.0.0.1:{APP_PORT}/callback")
+    );
     assert_eq!(query_param(&loc, "state").as_deref(), Some(APP_STATE));
     let code = query_param(&loc, "code").expect("code 없음");
     assert!(!code.is_empty());
     assert_ne!(code, "code-ct02", "Google 코드를 그대로 넘기면 안 됨");
-    assert!(resp.set_cookie(SID).is_none(), "앱 로그인은 웹 세션 쿠키를 만들지 않음");
+    assert!(
+        resp.set_cookie(SID).is_none(),
+        "앱 로그인은 웹 세션 쿠키를 만들지 않음"
+    );
     assert_removal(&resp.set_cookie(TX).expect("oauth_tx 삭제 쿠키 없음"));
 
     let (n,): (i64,) = sqlx::query_as(
@@ -102,13 +133,20 @@ async fn ct02_app_callback_redirects_loopback_with_code_and_app_state() {
 #[ignore = "TEST_DATABASE_URL 필요"]
 async fn ct03_app_token_with_correct_verifier_returns_token_and_user() {
     let app = app_with_db(|_| {}).await;
-    let code = app_code(&app, claims("sub-ct03", "ct03@example.com", Some("App Person"))).await;
+    let code = app_code(
+        &app,
+        claims("sub-ct03", "ct03@example.com", Some("App Person")),
+    )
+    .await;
     let resp = exchange(&app, &code, VERIFIER).await;
 
     assert_eq!(resp.status, StatusCode::OK, "{}", resp.text());
     let body = resp.json();
     assert_same_shape(&body, include_str!("../../contract/http/app_token_ok.json"));
-    assert_eq!(body["user"], json!({ "email": "ct03@example.com", "name": "App Person" }));
+    assert_eq!(
+        body["user"],
+        json!({ "email": "ct03@example.com", "name": "App Person" })
+    );
     let token = body["token"].as_str().unwrap();
 
     let (kind,): (String,) = sqlx::query_as("SELECT kind FROM sessions WHERE token_hash = $1")
@@ -130,7 +168,10 @@ async fn ct03_wrong_verifier_returns_invalid_code() {
     let code = app_code(&app, claims("sub-ct03w", "w@example.com", None)).await;
     let resp = exchange(&app, &code, &"x".repeat(43)).await;
     assert_invalid_code(&resp);
-    assert_same_shape(&resp.json(), include_str!("../../contract/http/error_invalid_code.json"));
+    assert_same_shape(
+        &resp.json(),
+        include_str!("../../contract/http/error_invalid_code.json"),
+    );
 }
 
 #[tokio::test]
@@ -267,7 +308,10 @@ async fn ct05_logout_with_unknown_session_returns_204() {
     let resp = send(
         &app.router,
         req(Method::POST, "/auth/logout")
-            .header(header::COOKIE, sid_cookie("c2Vzc2lvbi10b2tlbi1ub3QtaW4tZGI"))
+            .header(
+                header::COOKIE,
+                sid_cookie("c2Vzc2lvbi10b2tlbi1ub3QtaW4tZGI"),
+            )
             .header(header::ORIGIN, PUBLIC_URL)
             .body(Body::empty())
             .unwrap(),
@@ -316,11 +360,24 @@ async fn ct14_me_success_is_not_cached() {
 #[ignore = "TEST_DATABASE_URL 필요"]
 async fn relogin_upserts_user_by_sub_with_lowercase_email() {
     let app = app_with_db(|_| {}).await;
-    let first = web_login_with(&app, claims("sub-upsert", "First@Example.COM", Some("First")), None).await;
+    let first = web_login_with(
+        &app,
+        claims("sub-upsert", "First@Example.COM", Some("First")),
+        None,
+    )
+    .await;
     let sid1 = cookie_value(&first.set_cookie(SID).expect("첫 로그인"));
-    assert_eq!(me_with_cookie(&app, &sid1).await.json(), json!({ "email": "first@example.com", "name": "First" }));
+    assert_eq!(
+        me_with_cookie(&app, &sid1).await.json(),
+        json!({ "email": "first@example.com", "name": "First" })
+    );
 
-    let second = web_login_with(&app, claims("sub-upsert", "Second@Example.com", Some("")), None).await;
+    let second = web_login_with(
+        &app,
+        claims("sub-upsert", "Second@Example.com", Some("")),
+        None,
+    )
+    .await;
     let sid2 = cookie_value(&second.set_cookie(SID).expect("두 번째 로그인"));
     assert_eq!(
         me_with_cookie(&app, &sid2).await.json(),
@@ -328,12 +385,11 @@ async fn relogin_upserts_user_by_sub_with_lowercase_email() {
         "이름이 비면 email 앞부분"
     );
 
-    let (n, email): (i64, String) = sqlx::query_as(
-        "SELECT count(*) OVER (), email FROM users WHERE google_sub = 'sub-upsert'",
-    )
-    .fetch_one(&app.pool)
-    .await
-    .unwrap();
+    let (n, email): (i64, String) =
+        sqlx::query_as("SELECT count(*) OVER (), email FROM users WHERE google_sub = 'sub-upsert'")
+            .fetch_one(&app.pool)
+            .await
+            .unwrap();
     assert_eq!(n, 1, "같은 sub는 행 1개");
     assert_eq!(email, "second@example.com");
 }
@@ -370,7 +426,10 @@ async fn bearer_wins_when_cookie_and_bearer_are_both_sent() {
         &app.router,
         req(Method::GET, "/api/me")
             .header(header::COOKIE, sid_cookie(&web))
-            .header(header::AUTHORIZATION, "Bearer c2Vzc2lvbi10b2tlbi1ub3QtaW4tZGI")
+            .header(
+                header::AUTHORIZATION,
+                "Bearer c2Vzc2lvbi10b2tlbi1ub3QtaW4tZGI",
+            )
             .body(Body::empty())
             .unwrap(),
     )
@@ -431,11 +490,10 @@ async fn cleanup_deletes_only_expired_rows() {
     let deleted = cleanup::delete_expired(&app.pool).await.expect("정리");
     assert_eq!(deleted, 2);
 
-    let (s, c): (i64, i64) = sqlx::query_as(
-        "SELECT (SELECT count(*) FROM sessions), (SELECT count(*) FROM app_codes)",
-    )
-    .fetch_one(&app.pool)
-    .await
-    .unwrap();
+    let (s, c): (i64, i64) =
+        sqlx::query_as("SELECT (SELECT count(*) FROM sessions), (SELECT count(*) FROM app_codes)")
+            .fetch_one(&app.pool)
+            .await
+            .unwrap();
     assert_eq!((s, c), (1, 1), "만료되지 않은 행은 남아야 함");
 }

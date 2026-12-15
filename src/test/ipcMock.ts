@@ -1,5 +1,5 @@
 import { mockIPC } from "@tauri-apps/api/mocks";
-import type { AccountStatus, AppError, ErrorCode } from "@/lib/ipc";
+import type { AccountStatus, AppError, ErrorCode, ServerLink } from "@/lib/ipc";
 
 type Args = Record<string, unknown>;
 export type IpcHandler = (args: Args) => unknown;
@@ -58,5 +58,13 @@ export function accountHandlers(status: AccountStatus = accountStatus()): Record
     login: () => status,
     cancel_login: () => ({ ...status, loginPending: false }),
     logout: () => signedOut,
+  };
+}
+
+// Why: 문서 화면을 그리는 테스트가 서버 링크 명령을 빠뜨려 mockCommands 오류가 나지 않게 한다. 기본은 서버에 연결하지 않은 프로젝트이다.
+export function serverHandlers(link: ServerLink | null = null): Record<string, IpcHandler> {
+  return {
+    get_server_link: () => link,
+    refresh_server_link: () => link,
   };
 }

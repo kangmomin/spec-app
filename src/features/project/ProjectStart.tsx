@@ -1,11 +1,12 @@
 import { useState } from "react";
 import { Button } from "@/components/ui/button";
+import { DownloadDialog } from "@/features/server/DownloadDialog";
 import { CreateProjectDialog } from "./CreateProjectDialog";
 import { OpenProjectDialog } from "./OpenProjectDialog";
 import { RecentProjects } from "./RecentProjects";
 
 export function ProjectStart() {
-  const [dialog, setDialog] = useState<"create" | "open" | null>(null);
+  const [dialog, setDialog] = useState<"create" | "open" | "download" | null>(null);
   const closeOn = (open: boolean) => {
     if (!open) setDialog(null);
   };
@@ -22,11 +23,15 @@ export function ProjectStart() {
           <Button variant="outline" onClick={() => setDialog("open")}>
             프로젝트 열기
           </Button>
+          <Button variant="outline" onClick={() => setDialog("download")}>
+            서버에서 받기
+          </Button>
         </div>
         <RecentProjects />
       </div>
       <CreateProjectDialog open={dialog === "create"} onOpenChange={closeOn} />
       <OpenProjectDialog open={dialog === "open"} onOpenChange={closeOn} />
+      <DownloadDialog open={dialog === "download"} onOpenChange={closeOn} />
     </main>
   );
 }

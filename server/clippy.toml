@@ -1,0 +1,2 @@
+# Why: 테스트의 사례 표(튜플 Vec)가 기본 기준(250)을 조금 넘는다. 표를 type으로 빼면 읽기 어려워진다.
+type-complexity-threshold = 300

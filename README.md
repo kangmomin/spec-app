@@ -41,7 +41,7 @@ npm run tauri dev
 
 ```sh
 docker build -t spec-app-server .
-docker run --rm -p 8080:8080 --env-file .env spec-app-server
+docker run --rm -p 8080:8080 --env-file .env -e DATA_DIR=/data -v spec-data:/data spec-app-server
 ```
 
 테스트: `TEST_DATABASE_URL=postgres://… cargo test --manifest-path server/Cargo.toml -- --include-ignored` (`--include-ignored`를 빼면 DB가 필요한 테스트를 건너뜁니다).
@@ -53,12 +53,14 @@ docker run --rm -p 8080:8080 --env-file .env spec-app-server
 | `DATABASE_URL` | 예 | PostgreSQL 연결 주소. Railway에서는 PostgreSQL 서비스의 변수를 참조합니다 |
 | `GOOGLE_CLIENT_ID` | 예 | Google OAuth 클라이언트 ID |
 | `GOOGLE_CLIENT_SECRET` | 예 | Google OAuth 클라이언트 비밀번호. 저장소와 로그에 쓰지 않습니다 |
+| `DATA_DIR` | 예 | 올린 프로젝트(Git 저장소)를 두는 폴더. Railway에서는 volume을 `/data`에 붙이고 `/data`로 둡니다. 시작할 때 쓰기를 시험합니다 |
 | `PUBLIC_URL` | 예 | 서버의 공개 주소 (예: `https://<도메인>`). 쿠키와 Google 리디렉션 주소의 기준입니다 |
 | `PORT` | 아니요 | 기본 8080. Railway가 자동으로 넣습니다 |
 | `WEB_DIR` | 아니요 | 웹 정적 파일 폴더. Docker 이미지에서는 `/app/web` |
 | `IP_HEADER` | 아니요 | 클라이언트 IP를 담은 헤더 이름 (프록시가 넣는 헤더) |
 | `TRUST_PROXY_HOPS` | 아니요 | `X-Forwarded-For`에서 믿을 프록시 수. `IP_HEADER`가 있으면 쓰지 않습니다 |
 | `AUTH_RATE_LIMIT`, `API_RATE_LIMIT` | 아니요 | IP별 1분 요청 수 상한. 기본 30, 300 |
+| `PROJECT_LIMIT`, `PROJECT_MAX_BYTES`, `DOC_MAX_BYTES`, `OBJECT_MAX_BYTES` | 아니요 | 계정별 프로젝트 수와 크기 상한. 자세한 내용은 [`server/README.md`](server/README.md) |
 
 ### Google OAuth 등록
 
@@ -69,7 +71,7 @@ docker run --rm -p 8080:8080 --env-file .env spec-app-server
 ### 배포 순서
 
 1. Railway 프로젝트에 PostgreSQL을 추가합니다.
-2. 이 저장소로 서비스를 만듭니다. `railway.json`이 Dockerfile 빌드와 `/healthz` 확인을 정합니다.
+2. 이 저장소로 서비스를 만듭니다. `railway.json`이 Dockerfile 빌드와 `/healthz` 확인을 정합니다. 서비스에 volume을 붙이고 mount 경로를 `/data`로 둡니다.
 3. 위 환경 변수를 넣고 공개 도메인을 만듭니다.
 4. 배포 뒤 `https://<도메인>/healthz`가 `ok`를 돌려주는지 확인합니다.
 

@@ -3,7 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 import App from "@/App";
 import type { Author, ProjectInfo } from "@/lib/ipc";
-import { callsOf, mockCommands } from "@/test/ipcMock";
+import { callsOf, mockCommands, serverHandlers } from "@/test/ipcMock";
 import { renderWithClient } from "@/test/render";
 
 // Tauri 창 API는 외부 의존성이다.
@@ -28,6 +28,7 @@ const author: Author = { name: "김기획", email: "planner@example.com" };
 function renderStart(savedAuthor: Author | null) {
   let current: ProjectInfo | null = null;
   const ipc = mockCommands({
+    ...serverHandlers(),
     get_project: () => current,
     get_author: () => savedAuthor,
     create_project: ({ path, name, prefix }) => {

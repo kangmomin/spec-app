@@ -4,7 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { DocFile, DocMeta, ProjectInfo, WriteResult } from "@/lib/ipc";
 import { queryKeys } from "@/lib/queryKeys";
 import { getSaveGuard, type FlushResult } from "@/lib/saveGuard";
-import { appError, callsOf, mockCommands, type IpcHandler } from "@/test/ipcMock";
+import { appError, callsOf, mockCommands, serverHandlers, type IpcHandler } from "@/test/ipcMock";
 import { renderWithClient } from "@/test/render";
 import { DocEditor } from "./DocEditor";
 
@@ -49,6 +49,7 @@ type Setup = {
 
 function handlers({ docs, write, getProject }: Setup): Record<string, IpcHandler> {
   return {
+    ...serverHandlers(),
     get_project: getProject ?? (() => project),
     read_doc: ({ path }) => {
       const doc = docs[path as string];

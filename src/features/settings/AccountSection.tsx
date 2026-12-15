@@ -4,11 +4,11 @@ import { useEffect, useId, useState, type FormEvent } from "react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { useLogin, type LoginResult } from "@/features/server/useLogin";
 import {
   ACCOUNT_CHANGED_EVENT,
   cancelLogin,
   getAccountStatus,
-  login,
   logout,
   setServerUrl,
   toAppError,
@@ -27,7 +27,6 @@ export function AccountSection() {
   const queryClient = useQueryClient();
   // Why: 서버 쪽 상태(세션 만료 등)는 화면 밖에서 바뀐다. 설정 화면을 열 때마다 다시 읽는다.
   const status = useQuery({ queryKey: queryKeys.account, queryFn: getAccountStatus, refetchOnMount: "always" });
-  const [loggingIn, setLoggingIn] = useState(false);
   // Why: 버튼 이름만 바뀌면 화면 읽기 프로그램이 결과를 읽지 않는다. 끝난 동작의 결과를 상태 문구로 알린다.
   const [notice, setNotice] = useState("");
 
@@ -48,7 +47,7 @@ export function AccountSection() {
   }, [queryClient]);
 
   const data = status.data;
-  const pending = loggingIn || (data?.loginPending ?? false);
+  const { pending, start: beginLogin } = useLogin(data);
   const statusText = pending
     ? PENDING
     : status.isFetching
@@ -77,7 +76,7 @@ export function AccountSection() {
           status={data}
           pending={pending}
           readFailed={status.isError}
-          setLoggingIn={setLoggingIn}
+          beginLogin={beginLogin}
           setNotice={setNotice}
         />
       ) : (
@@ -108,13 +107,13 @@ function AccountForm({
   status,
   pending,
   readFailed,
-  setLoggingIn,
+  beginLogin,
   setNotice,
 }: {
   status: AccountStatus;
   pending: boolean;
   readFailed: boolean;
-  setLoggingIn: (value: boolean) => void;
+  beginLogin: () => Promise<LoginResult>;
   setNotice: (text: string) => void;
 }) {
   const queryClient = useQueryClient();
@@ -140,19 +139,12 @@ function AccountForm({
   // Why: login은 브라우저 로그인이 끝날 때(최대 10분)까지 기다린다. 기다리는 동안에도 취소를 누를 수 있어야 해서 busy를 쓰지 않는다.
   async function startLogin() {
     if (pending || busy) return;
-    setLoggingIn(true);
     setError(null);
     setNotice("");
-    try {
-      queryClient.setQueryData(queryKeys.account, await login());
-      setNotice("로그인했습니다");
-    } catch (e) {
-      const failure = toAppError(e);
-      // Why: 사용자가 직접 취소한 경우는 오류로 알리지 않는다. 취소 결과는 취소 버튼 쪽에서 알린다.
-      if (failure.code !== "LOGIN_CANCELLED") setError(failure);
-    } finally {
-      setLoggingIn(false);
-    }
+    const result = await beginLogin();
+    // Why: 사용자가 직접 취소한 경우(cancelled)는 오류로 알리지 않는다. 취소 결과는 취소 버튼 쪽에서 알린다.
+    if (result.status === "done") setNotice("로그인했습니다");
+    else if (result.status === "failed") setError(result.error);
   }
 
   const action = pending

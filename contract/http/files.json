@@ -1,0 +1,1 @@
+{"head":"0123456789abcdef0123456789abcdef01234567","config":{"version":1,"name":"수강 정책","prefix":"SP","docsRoot":"docs","folderPrefixes":{"결제":"PAY"},"lastNumbers":{"SP":3,"PAY":2},"remoteUrl":null},"files":[{"path":"docs/결제/환불.md","contentBase64":"LS0tCmlkOiBQQVktMQotLS0K"},{"path":"docs/결제/.gitkeep","contentBase64":""}]}

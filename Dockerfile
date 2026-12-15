@@ -8,7 +8,9 @@ RUN npm run build:web
 
 # 2) 서버 빌드: 의존성만 먼저 빌드해 소스 변경 때 다시 받지 않게 한다
 FROM rust:1-slim-bookworm AS server
-WORKDIR /build
+# 서버는 경로 의존성 ../src-tauri/core(권한 판정·트리 이름 규칙)를 쓰므로 같은 상대 위치에 둔다
+WORKDIR /build/server
+COPY src-tauri/core /build/src-tauri/core
 COPY server/Cargo.toml server/Cargo.lock server/build.rs ./
 RUN mkdir -p src migrations \
     && echo 'fn main() {}' > src/main.rs \
@@ -25,12 +27,16 @@ FROM debian:bookworm-slim
 RUN apt-get update \
     && apt-get install -y --no-install-recommends ca-certificates \
     && rm -rf /var/lib/apt/lists/* \
-    && useradd --system --uid 10001 --no-create-home --shell /usr/sbin/nologin app
+    && useradd --system --uid 10001 --no-create-home --shell /usr/sbin/nologin app \
+    && command -v setpriv
 WORKDIR /app
-COPY --from=server /build/target/release/spec-app-server /app/spec-app-server
+COPY --from=server /build/server/target/release/spec-app-server /app/spec-app-server
 COPY --from=web /build/dist-web /app/web
+COPY docker-entrypoint.sh /app/docker-entrypoint.sh
+RUN chmod 0755 /app/docker-entrypoint.sh
 ENV WEB_DIR=/app/web \
     PORT=8080
 EXPOSE 8080
-USER app
+# root로 시작해 DATA_DIR(volume) 소유자를 맞춘 뒤 uid 10001로 낮춰 실행한다(docker-entrypoint.sh)
+ENTRYPOINT ["/app/docker-entrypoint.sh"]
 CMD ["/app/spec-app-server"]

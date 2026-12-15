@@ -3,6 +3,7 @@ import { useId, useRef, useState, type KeyboardEvent } from "react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { RecordDialog } from "@/features/record/RecordDialog";
+import { useEditPermission, useServerLink } from "@/features/server/useServerLink";
 import { getTree, renameEntry, toAppError, type TreeNode } from "@/lib/ipc";
 import { queryKeys } from "@/lib/queryKeys";
 import { useSaveGuard } from "@/lib/saveGuard";
@@ -19,10 +20,27 @@ export function DocHeader({ focusAfterRecord }: DocHeaderProps) {
 
   return (
     <header className="flex items-start gap-4 border-b px-6 py-3">
-      <div className="min-w-0 flex-1">{path && <DocTitle path={path} />}</div>
+      <div className="grid min-w-0 flex-1 gap-1">
+        <LinkNotice />
+        {path && <DocTitle path={path} />}
+      </div>
       <RecordStatus onRecord={() => setRecordOpen(true)} />
       <RecordDialog open={recordOpen} onOpenChange={setRecordOpen} focusAfterRecord={focusAfterRecord} />
     </header>
+  );
+}
+
+// Why: 권한을 잃었거나 링크 파일을 읽지 못하면 모든 문서가 읽기 전용이다. 이유를 문서 머리에 알린다.
+function LinkNotice() {
+  const link = useServerLink();
+  let text: string | null = null;
+  if (link.isError) text = "서버 연결 정보를 읽지 못했습니다. 읽기 전용입니다";
+  else if (link.data?.state === "revoked") text = "이 프로젝트의 권한이 없습니다";
+  // Why: 권한이 바뀌는 순간 화면 읽기 프로그램이 읽도록 항상 그린 상태 영역의 내용만 바꾼다.
+  return (
+    <p role="status" className="px-2 text-sm text-destructive">
+      {text}
+    </p>
   );
 }
 
@@ -81,19 +99,28 @@ function DocTitle({ path }: { path: string }) {
   const guard = useSaveGuard();
   const { replacePath } = useCurrentDoc();
   const { renaming, beginRename } = useDocRename();
+  const { writable, reason } = useEditPermission(path);
   const tree = useQuery({ queryKey: queryKeys.tree, queryFn: getTree });
   const errorId = useId();
+  const reasonId = useId();
   // Why: 이름 변경 후에도 같은 입력란에 포커스를 두려고 key로 다시 만들지 않는다. 대신 값마다 경로를 함께 저장한다.
   const [edit, setEdit] = useState<{ path: string; draft: string } | null>(null);
   const [error, setError] = useState<{ path: string; message: string } | null>(null);
   const committing = useRef(false);
+  const [shownWritable, setShownWritable] = useState(writable);
+
+  // Why: 편집 권한을 잃으면 작성 중인 제목을 버린다. 남겨 두면 권한이 돌아왔을 때 다른 사람이 바꾼 제목을 덮는다.
+  if (writable !== shownWritable) {
+    setShownWritable(writable);
+    if (!writable) setEdit(null);
+  }
 
   const title = (tree.data && findDocTitle(tree.data, path)) ?? fileTitle(path);
   const draft = edit?.path === path ? edit.draft : null;
   const shownError = error?.path === path ? error.message : null;
 
   async function commit() {
-    if (committing.current || draft === null) return;
+    if (committing.current || draft === null || !writable) return;
     if (draft === title) {
       setEdit(null);
       return;
@@ -143,7 +170,7 @@ function DocTitle({ path }: { path: string }) {
       <Input
         aria-label="문서 제목"
         value={draft ?? title}
-        readOnly={renaming}
+        readOnly={renaming || !writable}
         onChange={(e) => {
           setEdit({ path, draft: e.target.value });
           setError(null);
@@ -151,13 +178,18 @@ function DocTitle({ path }: { path: string }) {
         onKeyDown={onKeyDown}
         onBlur={() => void commit()}
         aria-invalid={shownError ? true : undefined}
-        aria-describedby={shownError ? errorId : undefined}
+        aria-describedby={[shownError ? errorId : null, writable ? null : reasonId].filter(Boolean).join(" ") || undefined}
         className="h-9 border-transparent px-2 font-heading text-lg font-semibold hover:border-input"
       />
       {shownError && (
         <p id={errorId} role="alert" className="px-2 text-sm text-destructive">
           {shownError}
         </p>
+      )}
+      {!writable && (
+        <span id={reasonId} className="sr-only">
+          {reason}
+        </span>
       )}
     </div>
   );

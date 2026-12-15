@@ -1,8 +1,8 @@
 import { screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it } from "vitest";
-import type { Author, ProjectInfo } from "@/lib/ipc";
-import { accountHandlers, callsOf, mockCommands } from "@/test/ipcMock";
+import type { Author, ProjectInfo, ServerLink } from "@/lib/ipc";
+import { accountHandlers, callsOf, mockCommands, serverHandlers } from "@/test/ipcMock";
 import { renderWithClient } from "@/test/render";
 import { SettingsView } from "./SettingsView";
 
@@ -13,6 +13,7 @@ describe("SettingsView", () => {
     let savedAuthor: Author | null = null;
     const { calls } = mockCommands({
       ...accountHandlers(),
+      ...serverHandlers(),
       get_project: () => project,
       get_author: () => savedAuthor,
       set_author: ({ name, email }) => {
@@ -31,5 +32,25 @@ describe("SettingsView", () => {
 
     await waitFor(() => expect(callsOf(calls, "set_author")).toHaveLength(1));
     expect(callsOf(calls, "set_author")[0].args).toEqual({ name: "김기획", email: "planner@example.com" });
+  });
+
+  it("CT-12 서버 프로젝트의 admin 이상이면 설정에 '서버 프로젝트 멤버' 절을 보인다", async () => {
+    const link: ServerLink = {
+      serverUrl: "https://spec.example.com",
+      projectId: "Ab3dEf6hIj9kLm2nOp5qRs",
+      role: "admin",
+      grants: [],
+      state: "fresh",
+    };
+    mockCommands({
+      ...accountHandlers(),
+      ...serverHandlers(link),
+      get_project: () => project,
+      get_author: () => null,
+      list_members: () => [],
+    });
+    renderWithClient(<SettingsView />);
+
+    expect(await screen.findByRole("heading", { name: "서버 프로젝트 멤버" })).toBeInTheDocument();
   });
 });

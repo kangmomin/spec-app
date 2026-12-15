@@ -29,7 +29,7 @@ pub(crate) const TOOL_NAMES: [&str; 11] = [
 ];
 
 // Why: 테스트가 PC의 전역 Git 설정을 읽지 않게 한다(core testutil::isolate_git과 같은 방식).
-fn isolate_git() {
+pub(crate) fn isolate_git() {
     static ONCE: Once = Once::new();
     ONCE.call_once(|| {
         let none = std::env::temp_dir().join("spec-app-tests-no-git-config");

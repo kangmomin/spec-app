@@ -1,0 +1,19 @@
+[
+  { "name": "역할 없음, grant 없음", "role": null, "grants": [], "path": "결제/환불.md", "expected": "none" },
+  { "name": "owner는 모든 문서 편집", "role": "owner", "grants": [], "path": "결제/환불.md", "expected": "edit" },
+  { "name": "admin은 모든 문서 편집", "role": "admin", "grants": [], "path": "수강/a.md", "expected": "edit" },
+  { "name": "project editor는 모든 문서 편집", "role": "editor", "grants": [], "path": "a.md", "expected": "edit" },
+  { "name": "project viewer는 읽기", "role": "viewer", "grants": [], "path": "수강/a.md", "expected": "view" },
+  { "name": "폴더 editor는 안의 문서 편집", "role": null, "grants": [{ "type": "folder", "path": "결제", "relation": "editor" }], "path": "결제/환불.md", "expected": "edit" },
+  { "name": "폴더 editor는 하위 폴더 문서도 편집", "role": null, "grants": [{ "type": "folder", "path": "결제", "relation": "editor" }], "path": "결제/카드/한도.md", "expected": "edit" },
+  { "name": "폴더 editor는 형제 폴더에 권한 없음", "role": null, "grants": [{ "type": "folder", "path": "결제", "relation": "editor" }], "path": "수강/a.md", "expected": "none" },
+  { "name": "이름 앞부분만 같은 폴더는 권한 없음", "role": null, "grants": [{ "type": "folder", "path": "결제", "relation": "editor" }], "path": "결제안내/a.md", "expected": "none" },
+  { "name": "폴더 자신도 판정 대상", "role": null, "grants": [{ "type": "folder", "path": "결제", "relation": "viewer" }], "path": "결제", "expected": "view" },
+  { "name": "project viewer + 폴더 editor = 그 폴더 편집 (더하기만)", "role": "viewer", "grants": [{ "type": "folder", "path": "결제", "relation": "editor" }], "path": "결제/환불.md", "expected": "edit" },
+  { "name": "project viewer + 폴더 editor = 다른 폴더는 읽기", "role": "viewer", "grants": [{ "type": "folder", "path": "결제", "relation": "editor" }], "path": "수강/a.md", "expected": "view" },
+  { "name": "위 폴더 editor는 아래 viewer grant로 줄지 않음", "role": null, "grants": [{ "type": "folder", "path": "결제", "relation": "editor" }, { "type": "doc", "path": "결제/환불.md", "relation": "viewer" }], "path": "결제/환불.md", "expected": "edit" },
+  { "name": "문서 viewer는 그 문서만 읽기", "role": null, "grants": [{ "type": "doc", "path": "결제/환불.md", "relation": "viewer" }], "path": "결제/환불.md", "expected": "view" },
+  { "name": "문서 grant는 같은 폴더의 다른 문서에 권한 없음", "role": null, "grants": [{ "type": "doc", "path": "결제/환불.md", "relation": "editor" }], "path": "결제/결제수단.md", "expected": "none" },
+  { "name": "프로젝트 루트는 역할만으로 판정", "role": null, "grants": [{ "type": "folder", "path": "결제", "relation": "editor" }], "path": "", "expected": "none" },
+  { "name": "잘못된 경로는 권한 없음", "role": "owner", "grants": [], "path": "../x.md", "expected": "none" }
+]

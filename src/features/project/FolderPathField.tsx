@@ -8,13 +8,16 @@ type FolderPathFieldProps = {
   value: string;
   onChange: (value: string) => void;
   error?: string | null;
+  /** Why: 작업 중에는 값을 바꾸지 못하게 한다. disabled 대신 써서 키보드 포커스를 잃지 않는다 */
+  busy?: boolean;
 };
 
-export function FolderPathField({ value, onChange, error }: FolderPathFieldProps) {
+export function FolderPathField({ value, onChange, error, busy = false }: FolderPathFieldProps) {
   const id = useId();
   const errorId = `${id}-error`;
 
   async function browse() {
+    if (busy) return;
     try {
       const selected = await open({ directory: true, multiple: false });
       if (typeof selected === "string") onChange(selected);
@@ -31,12 +34,13 @@ export function FolderPathField({ value, onChange, error }: FolderPathFieldProps
           id={id}
           value={value}
           onChange={(e) => onChange(e.target.value)}
+          readOnly={busy}
           autoComplete="off"
           spellCheck={false}
           aria-invalid={error ? true : undefined}
           aria-describedby={error ? errorId : undefined}
         />
-        <Button type="button" variant="outline" onClick={() => void browse()}>
+        <Button type="button" variant="outline" aria-disabled={busy || undefined} onClick={() => void browse()}>
           찾아보기
         </Button>
       </div>

@@ -4,7 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import App from "@/App";
 import type { Author, DocFile, ProjectInfo, StatusInfo, TreeNode } from "@/lib/ipc";
 import { registerSaveGuard, type FlushResult } from "@/lib/saveGuard";
-import { appError, callsOf, mockCommands, type IpcHandler } from "@/test/ipcMock";
+import { appError, callsOf, mockCommands, serverHandlers, type IpcHandler } from "@/test/ipcMock";
 import { renderWithClient } from "@/test/render";
 
 type CloseEvent = { preventDefault: () => void };
@@ -134,6 +134,7 @@ async function renderMain(overrides: Record<string, IpcHandler> = {}) {
     status: { changedDocs: [], hasChanges: false },
   };
   const ipc = mockCommands({
+    ...serverHandlers(),
     get_project: () => world.project,
     open_project: ({ path }) => {
       world.project = { ...otherProject, path: path as string };

@@ -72,6 +72,22 @@ export type AccountStatus = {
   reachable: boolean;
 };
 
+export type Role = "owner" | "admin" | "editor" | "viewer";
+export type GrantType = "project" | "folder" | "doc";
+export type Grant = { type: GrantType; path: string; relation: "editor" | "viewer" };
+export type ServerLinkState = "fresh" | "stale" | "revoked";
+export type ServerLink = { serverUrl: string; projectId: string; role: Role | null; grants: Grant[]; state: ServerLinkState };
+export type ServerProject = { id: string; name: string; role: Role | null; access: "full" | "partial" };
+export type Member = {
+  id: string;
+  email: string;
+  name: string | null;
+  role: Role;
+  target: { type: GrantType; path: string };
+  pending: boolean;
+  isMe: boolean;
+};
+
 export type ErrorCode =
   | "NOT_A_PROJECT"
   | "CONFIG_INVALID"
@@ -98,7 +114,15 @@ export type ErrorCode =
   | "LOGIN_FAILED"
   | "EMAIL_NOT_VERIFIED"
   | "RATE_LIMITED"
-  | "OPEN_BROWSER_FAILED";
+  | "OPEN_BROWSER_FAILED"
+  | "NOT_SIGNED_IN"
+  | "FORBIDDEN"
+  | "QUOTA"
+  | "TOO_LARGE"
+  | "ALREADY_UPLOADED"
+  | "UNRECORDED_CHANGES"
+  | "OWNER_REQUIRED"
+  | "INVALID_INPUT";
 
 export type AppError = { code: ErrorCode; message: string };
 
@@ -156,3 +180,15 @@ export const setServerUrl = (url: string) => invoke<AccountStatus>("set_server_u
 export const login = () => invoke<AccountStatus>("login");
 export const cancelLogin = () => invoke<AccountStatus>("cancel_login");
 export const logout = () => invoke<AccountStatus>("logout");
+
+// Why: 서버 프로젝트 명령이다. 링크는 `.spec/server.json`에서 읽고, 요청은 Rust가 링크 주소와 계정 토큰으로 보낸다.
+export const getServerLink = () => invoke<ServerLink | null>("get_server_link");
+export const refreshServerLink = () => invoke<ServerLink | null>("refresh_server_link");
+export const listServerProjects = () => invoke<ServerProject[]>("list_server_projects");
+export const uploadProject = () => invoke<ServerLink>("upload_project");
+export const downloadProject = (projectId: string, path: string) =>
+  invoke<ProjectInfo>("download_project", { projectId, path });
+export const listMembers = () => invoke<Member[]>("list_members");
+export const inviteMember = (email: string, role: Role) => invoke<Member[]>("invite_member", { email, role });
+export const setMemberRole = (memberId: string, role: Role) => invoke<Member[]>("set_member_role", { memberId, role });
+export const removeMember = (memberId: string) => invoke<Member[]>("remove_member", { memberId });

@@ -28,7 +28,7 @@ describe("web App 라우팅", () => {
   });
 
   it("/projects이면 프로젝트 화면을 보이고 제목을 바꾼다", async () => {
-    mockFetch({ "GET /api/me": () => jsonResponse(200, meOk) });
+    mockFetch({ "GET /api/me": () => jsonResponse(200, meOk), "GET /api/projects": () => jsonResponse(200, []) });
 
     renderAt("/projects");
 
@@ -37,7 +37,7 @@ describe("web App 라우팅", () => {
   });
 
   it.each(["/", "/unknown/path"])("그 밖의 경로(%s)는 /projects로 바꾼다", async (path) => {
-    mockFetch({ "GET /api/me": () => jsonResponse(200, meOk) });
+    mockFetch({ "GET /api/me": () => jsonResponse(200, meOk), "GET /api/projects": () => jsonResponse(200, []) });
 
     renderAt(path);
 

@@ -30,6 +30,14 @@ pub enum ErrorCode {
     EmailNotVerified,
     RateLimited,
     OpenBrowserFailed,
+    NotSignedIn,
+    Forbidden,
+    Quota,
+    TooLarge,
+    AlreadyUploaded,
+    UnrecordedChanges,
+    OwnerRequired,
+    InvalidInput,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, thiserror::Error)]
@@ -118,6 +126,14 @@ mod tests {
             (ErrorCode::EmailNotVerified, "EMAIL_NOT_VERIFIED"),
             (ErrorCode::RateLimited, "RATE_LIMITED"),
             (ErrorCode::OpenBrowserFailed, "OPEN_BROWSER_FAILED"),
+            (ErrorCode::NotSignedIn, "NOT_SIGNED_IN"),
+            (ErrorCode::Forbidden, "FORBIDDEN"),
+            (ErrorCode::Quota, "QUOTA"),
+            (ErrorCode::TooLarge, "TOO_LARGE"),
+            (ErrorCode::AlreadyUploaded, "ALREADY_UPLOADED"),
+            (ErrorCode::UnrecordedChanges, "UNRECORDED_CHANGES"),
+            (ErrorCode::OwnerRequired, "OWNER_REQUIRED"),
+            (ErrorCode::InvalidInput, "INVALID_INPUT"),
         ];
         for (code, text) in codes {
             assert_eq!(serde_json::to_value(code).unwrap(), serde_json::json!(text));

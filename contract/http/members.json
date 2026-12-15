@@ -1,0 +1,1 @@
+[{"id":"1","email":"owner@example.com","name":"Owner","role":"owner","target":{"type":"project","path":""},"pending":false,"isMe":true},{"id":"2","email":"invited@example.com","name":null,"role":"editor","target":{"type":"folder","path":"결제"},"pending":true,"isMe":false}]

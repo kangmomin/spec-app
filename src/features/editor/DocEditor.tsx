@@ -1,8 +1,9 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { EditorContent, useEditor, type Editor } from "@tiptap/react";
-import { useEffect, useId, useRef, useState } from "react";
+import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { PropertiesPanel } from "@/features/properties/PropertiesPanel";
+import { useEditPermission } from "@/features/server/useServerLink";
 import { useDocRename } from "@/features/shell/CurrentDocContext";
 import { useOpenDocChanged } from "@/features/shell/useDocsChanged";
 import { getProject, readDoc, toAppError, type AppError, type DocFile, type DocMeta } from "@/lib/ipc";
@@ -19,9 +20,13 @@ export type DocEditorProps = {
   path: string;
 };
 
-const EDITOR_PROPS = {
-  attributes: { "aria-label": "문서 본문", role: "textbox", "aria-multiline": "true" },
-};
+const EDITOR_ATTRIBUTES = { "aria-label": "문서 본문", role: "textbox", "aria-multiline": "true" };
+const EDITOR_PROPS = { attributes: EDITOR_ATTRIBUTES };
+
+// Why: 편집할 수 없는 본문도 키보드로 읽을 수 있어야 한다(RawDocView와 같음).
+function readOnlyProps(noticeId: string) {
+  return { attributes: { ...EDITOR_ATTRIBUTES, "aria-readonly": "true", "aria-describedby": noticeId, tabindex: "0" } };
+}
 
 function causeText(error: AppError): string {
   if (error.code === "NOT_FOUND") return "문서가 삭제되었습니다";
@@ -104,6 +109,23 @@ type EditorBodyProps = { path: string; file: DocFile; meta: DocMeta; onUnsupport
 function EditorBody({ path, file, meta: openedMeta, onUnsupported }: EditorBodyProps) {
   const queryClient = useQueryClient();
   const { renaming } = useDocRename();
+  // Why: 서버 권한이 편집이 아니면 읽기 전용이다. 남은 입력은 자동 저장이 로컬 파일에 그대로 쓴다.
+  const { writable, reason: readOnlyReason } = useEditPermission(path);
+  const editable = !renaming && writable;
+  const readOnlyId = useId();
+  const renamingId = useId();
+  // Why: 이름 변경 중에도 본문은 읽기 전용이다. aria-readonly는 실제 편집 가능 여부(editable)를 따른다.
+  const reasonId = writable ? renamingId : readOnlyId;
+  const editorProps = useMemo(() => (editable ? EDITOR_PROPS : readOnlyProps(reasonId)), [editable, reasonId]);
+  const controlsRef = useRef<HTMLDivElement>(null);
+  const [shownWritable, setShownWritable] = useState(writable);
+  const [permissionNotice, setPermissionNotice] = useState("");
+
+  // Why: 편집 중에 권한을 잃으면 알린다. 처음 열 때(권한 확인 전 → 결과)는 바뀐 것이 아니므로 알리지 않는다.
+  if (writable !== shownWritable) {
+    setShownWritable(writable);
+    setPermissionNotice(writable ? "" : "편집 권한이 없어져 읽기 전용이 되었습니다");
+  }
   // Why: 문서마다 1번만 초기화한다. 저장 뒤 캐시가 바뀌어도 편집기 내용을 다시 넣지 않는다.
   const [content] = useState(() => parseMarkdown(file.body));
   const [meta, setMeta] = useState(openedMeta);
@@ -112,7 +134,8 @@ function EditorBody({ path, file, meta: openedMeta, onUnsupported }: EditorBodyP
   const editor = useEditor({
     extensions: editorExtensions,
     content,
-    editorProps: EDITOR_PROPS,
+    editable,
+    editorProps,
     onUpdate: ({ editor: changed }) => {
       latest.current = { meta: latest.current.meta, body: bodyOf(changed) };
       autosave.edit(latest.current);
@@ -125,8 +148,14 @@ function EditorBody({ path, file, meta: openedMeta, onUnsupported }: EditorBodyP
 
   useEffect(() => {
     // Why: 이름 변경 중의 입력은 옮기기 전 경로에 저장된다. 읽기 전용 전환은 변경이 아니므로 update를 보내지 않는다.
-    editor.setEditable(!renaming, false);
-  }, [editor, renaming]);
+    editor.setEditable(editable, false);
+  }, [editor, editable]);
+
+  // Why: 속성·도구가 비활성이 되면 그 안의 포커스를 잃는다. 브라우저가 포커스를 치우기 전에 본문으로 옮긴다.
+  useLayoutEffect(() => {
+    if (editable || editor.isDestroyed) return;
+    if (controlsRef.current?.contains(document.activeElement)) editor.view.dom.focus();
+  }, [editor, editable]);
 
   function changeMeta(next: DocMeta) {
     setMeta(next);
@@ -161,11 +190,30 @@ function EditorBody({ path, file, meta: openedMeta, onUnsupported }: EditorBodyP
 
   return (
     <div className="flex flex-col">
-      <SaveStatus view={autosave.view} renaming={renaming} onChooseConflict={autosave.reopenConflict} />
-      <fieldset disabled={renaming} className="m-0 min-w-0 border-0 p-0">
-        <PropertiesPanel key={panelVersion} meta={meta} onChange={changeMeta} />
-      </fieldset>
-      <EditorToolbar editor={editor} disabled={renaming} />
+      <SaveStatus
+        view={autosave.view}
+        renaming={renaming}
+        renamingId={renamingId}
+        onChooseConflict={autosave.reopenConflict}
+      />
+      <p role="status" className="sr-only">
+        {permissionNotice}
+      </p>
+      {!writable && (
+        <p id={readOnlyId} className="px-6 text-sm text-muted-foreground">
+          {readOnlyReason}
+        </p>
+      )}
+      <div ref={controlsRef}>
+        <fieldset
+          disabled={!editable}
+          aria-describedby={editable ? undefined : reasonId}
+          className="m-0 min-w-0 border-0 p-0"
+        >
+          <PropertiesPanel key={panelVersion} meta={meta} onChange={changeMeta} />
+        </fieldset>
+        <EditorToolbar editor={editor} disabled={!editable} describedBy={editable ? undefined : reasonId} />
+      </div>
       <EditorContent editor={editor} className="doc-editor" />
       <SaveConflictDialog
         open={autosave.view.conflictOpen}
@@ -180,15 +228,19 @@ function EditorBody({ path, file, meta: openedMeta, onUnsupported }: EditorBodyP
   );
 }
 
-type SaveStatusProps = { view: AutosaveView; renaming: boolean; onChooseConflict: () => void };
+type SaveStatusProps = { view: AutosaveView; renaming: boolean; renamingId: string; onChooseConflict: () => void };
 
-function SaveStatus({ view, renaming, onChooseConflict }: SaveStatusProps) {
+function SaveStatus({ view, renaming, renamingId, onChooseConflict }: SaveStatusProps) {
   const failure = view.saving ? null : view.error;
   const saved = view.saved && !view.dirty && !view.saving && !failure;
 
   return (
     <div className="flex min-h-8 flex-wrap items-center justify-end gap-x-3 px-6 pt-2 text-sm">
-      {renaming && <span className="text-muted-foreground">이름을 바꾸는 중입니다. 끝날 때까지 읽기 전용입니다</span>}
+      {renaming && (
+        <span id={renamingId} className="text-muted-foreground">
+          이름을 바꾸는 중입니다. 끝날 때까지 읽기 전용입니다
+        </span>
+      )}
       {view.saving && <span className="text-muted-foreground">저장 중</span>}
       <span aria-live="polite" className="text-muted-foreground">
         {saved ? "저장됨" : ""}

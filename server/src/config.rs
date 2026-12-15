@@ -1,5 +1,11 @@
 use std::path::PathBuf;
 
+use crate::store::{DEFAULT_PACK_MAX_OBJECTS, DEFAULT_TREE_MAX_ENTRIES};
+
+const MIB: u64 = 1024 * 1024;
+// "100 MB"는 10^8 바이트로 둔다(문구의 "100 MB"와 같은 값).
+const DEFAULT_PROJECT_MAX_BYTES: u64 = 100_000_000;
+
 #[derive(Clone)]
 pub struct Config {
     pub database_url: String,
@@ -12,6 +18,20 @@ pub struct Config {
     pub trust_proxy_hops: usize,
     pub auth_rate_limit: u32,
     pub api_rate_limit: u32,
+    /// 프로젝트 저장소(`projects/`), 임시 파일(`tmp/`), 고아 저장소(`orphans/`)의 상위 폴더.
+    pub data_dir: PathBuf,
+    /// 사용자 1명이 owner인 프로젝트 수 상한.
+    pub project_limit: u32,
+    /// 올리기 본문(pack) 크기 상한.
+    pub project_max_bytes: u64,
+    /// 문서 blob 1개 크기 상한.
+    pub doc_max_bytes: u64,
+    /// pack 안 객체·delta 결과 1개 크기 상한.
+    pub object_max_bytes: u64,
+    /// 트리를 걸을 때 방문하는 항목(파일+폴더) 수 상한.
+    pub tree_max_entries: u64,
+    /// pack 1개의 객체 수 상한.
+    pub pack_max_objects: u64,
 }
 
 impl Config {
@@ -51,6 +71,34 @@ impl Config {
         let api_rate_limit = parse_or(&get, "API_RATE_LIMIT", 300u32, &mut bad, |n| *n > 0);
         let web_dir = PathBuf::from(get("WEB_DIR").unwrap_or_else(|| "dist-web".into()));
         let ip_header = get("IP_HEADER");
+        let data_dir = PathBuf::from(get("DATA_DIR").unwrap_or_else(|| {
+            bad.push("DATA_DIR");
+            String::new()
+        }));
+        let project_limit = parse_or(&get, "PROJECT_LIMIT", 5u32, &mut bad, |n| *n > 0);
+        let project_max_bytes = parse_or(
+            &get,
+            "PROJECT_MAX_BYTES",
+            DEFAULT_PROJECT_MAX_BYTES,
+            &mut bad,
+            |n| *n > 0,
+        );
+        let doc_max_bytes = parse_or(&get, "DOC_MAX_BYTES", 4 * MIB, &mut bad, |n| *n > 0);
+        let object_max_bytes = parse_or(&get, "OBJECT_MAX_BYTES", 16 * MIB, &mut bad, |n| *n > 0);
+        let tree_max_entries = parse_or(
+            &get,
+            "TREE_MAX_ENTRIES",
+            DEFAULT_TREE_MAX_ENTRIES,
+            &mut bad,
+            |n| *n > 0,
+        );
+        let pack_max_objects = parse_or(
+            &get,
+            "PACK_MAX_OBJECTS",
+            DEFAULT_PACK_MAX_OBJECTS,
+            &mut bad,
+            |n| *n > 0,
+        );
 
         if !bad.is_empty() {
             return Err(bad);
@@ -66,7 +114,22 @@ impl Config {
             trust_proxy_hops,
             auth_rate_limit,
             api_rate_limit,
+            data_dir,
+            project_limit,
+            project_max_bytes,
+            doc_max_bytes,
+            object_max_bytes,
+            tree_max_entries,
+            pack_max_objects,
         })
+    }
+
+    // Why: volume 권한이 틀리면 첫 올리기에서야 실패하므로, 시작 때 실제로 써 보고 실패하면 서버를 띄우지 않는다.
+    pub fn check_data_dir(&self) -> std::io::Result<()> {
+        std::fs::create_dir_all(&self.data_dir)?;
+        let probe = self.data_dir.join(".write-test");
+        std::fs::write(&probe, b"ok")?;
+        std::fs::remove_file(&probe)
     }
 
     // Why: http 주소는 로컬 확인용이라 `__Host-` 접두사와 Secure를 쓸 수 없다.
@@ -113,7 +176,11 @@ fn normalize_origin(url: &str) -> String {
     lower
         .strip_suffix(":443")
         .filter(|_| lower.starts_with("https://"))
-        .or_else(|| lower.strip_suffix(":80").filter(|_| lower.starts_with("http://")))
+        .or_else(|| {
+            lower
+                .strip_suffix(":80")
+                .filter(|_| lower.starts_with("http://"))
+        })
         .unwrap_or(&lower)
         .to_string()
 }
@@ -149,6 +216,7 @@ mod tests {
         ("PUBLIC_URL", "https://spec.example.test"),
         ("PORT", "8080"),
         ("WEB_DIR", "/app/dist-web"),
+        ("DATA_DIR", "/data"),
     ];
 
     #[test]
@@ -156,6 +224,31 @@ mod tests {
         let cfg = Config::from_lookup(lookup_from(REQUIRED)).expect("필수 값이 모두 있음");
         assert_eq!(cfg.auth_rate_limit, 30);
         assert_eq!(cfg.api_rate_limit, 300);
+    }
+
+    // 근거: Plan "올리기 처리 순서" 2·5·9 (PROJECT_LIMIT 5, OBJECT_MAX_BYTES 16 MiB, DOC_MAX_BYTES 4 MiB)
+    #[test]
+    fn ct02_upload_limits_default_to_plan_values() {
+        let cfg = Config::from_lookup(lookup_from(REQUIRED)).expect("필수 값이 모두 있음");
+        assert_eq!(cfg.data_dir, PathBuf::from("/data"));
+        assert_eq!(cfg.project_limit, 5);
+        assert_eq!(cfg.doc_max_bytes, 4 * 1024 * 1024);
+        assert_eq!(cfg.object_max_bytes, 16 * 1024 * 1024);
+    }
+
+    #[test]
+    fn tree_and_pack_object_limits_default_and_reject_zero() {
+        let cfg = Config::from_lookup(lookup_from(REQUIRED)).expect("필수 값이 모두 있음");
+        assert_eq!(cfg.tree_max_entries, 100_000);
+        assert_eq!(cfg.pack_max_objects, 1_000_000);
+
+        let mut pairs = REQUIRED.to_vec();
+        pairs.push(("TREE_MAX_ENTRIES", "0"));
+        pairs.push(("PACK_MAX_OBJECTS", "x"));
+        let bad = Config::from_lookup(lookup_from(&pairs))
+            .err()
+            .expect("0·숫자 아님은 실패");
+        assert_eq!(bad, vec!["TREE_MAX_ENTRIES", "PACK_MAX_OBJECTS"]);
     }
 
     #[test]

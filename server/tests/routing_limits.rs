@@ -21,8 +21,14 @@ fn assert_json_error(resp: &Resp, status: StatusCode, code: &str) {
 
 fn assert_base_security_headers(resp: &Resp) {
     assert_eq!(resp.header("x-frame-options").as_deref(), Some("DENY"));
-    assert_eq!(resp.header("x-content-type-options").as_deref(), Some("nosniff"));
-    assert_eq!(resp.header("strict-transport-security").as_deref(), Some("max-age=31536000"));
+    assert_eq!(
+        resp.header("x-content-type-options").as_deref(),
+        Some("nosniff")
+    );
+    assert_eq!(
+        resp.header("strict-transport-security").as_deref(),
+        Some("max-age=31536000")
+    );
     assert_eq!(resp.header("content-security-policy").as_deref(), Some(CSP));
 }
 
@@ -37,8 +43,10 @@ fn get_from(uri: &str, addr: &str) -> Request<Body> {
 }
 
 fn logout_with_cookie(origin: Option<&str>) -> Request<Body> {
-    let mut b = req(Method::POST, "/auth/logout")
-        .header(header::COOKIE, sid_cookie("c2Vzc2lvbi10b2tlbi1ub3QtaW4tZGI"));
+    let mut b = req(Method::POST, "/auth/logout").header(
+        header::COOKIE,
+        sid_cookie("c2Vzc2lvbi10b2tlbi1ub3QtaW4tZGI"),
+    );
     if let Some(o) = origin {
         b = b.header(header::ORIGIN, o);
     }
@@ -53,7 +61,11 @@ async fn ct07_web_start_over_limit_redirects_login_rate() {
     for i in 0..30 {
         let resp = send(&app.router, get("/auth/google/start?client=web")).await;
         assert_eq!(resp.status, StatusCode::FOUND, "{i}");
-        assert!(resp.location().starts_with(FAKE_AUTHORIZE), "{i}번째: {}", resp.location());
+        assert!(
+            resp.location().starts_with(FAKE_AUTHORIZE),
+            "{i}번째: {}",
+            resp.location()
+        );
     }
     let resp = send(&app.router, get("/auth/google/start?client=web")).await;
     assert_eq!(resp.status, StatusCode::FOUND);
@@ -73,7 +85,10 @@ async fn ct07_app_start_over_limit_redirects_loopback_rate() {
     let resp = send(&app.router, get(&uri)).await;
     assert_eq!(resp.status, StatusCode::FOUND);
     let loc = resp.location();
-    assert_eq!(url_base(&loc), format!("http://127.0.0.1:{APP_PORT}/callback"));
+    assert_eq!(
+        url_base(&loc),
+        format!("http://127.0.0.1:{APP_PORT}/callback")
+    );
     assert_eq!(query_param(&loc, "error").as_deref(), Some("rate"));
     assert_eq!(query_param(&loc, "state").as_deref(), Some(APP_STATE));
 }
@@ -84,10 +99,16 @@ async fn ct07_start_checks_format_before_limit() {
     let _ = start_web(&app).await;
     let resp = send(
         &app.router,
-        get(&format!("/auth/google/start?client=app&port=80&challenge={CHALLENGE}&state={APP_STATE}")),
+        get(&format!(
+            "/auth/google/start?client=app&port=80&challenge={CHALLENGE}&state={APP_STATE}"
+        )),
     )
     .await;
-    assert_eq!(resp.status, StatusCode::BAD_REQUEST, "형식 오류가 제한보다 먼저");
+    assert_eq!(
+        resp.status,
+        StatusCode::BAD_REQUEST,
+        "형식 오류가 제한보다 먼저"
+    );
 }
 
 #[tokio::test]
@@ -99,7 +120,10 @@ async fn ct07_api_over_300_returns_429_rate_limited() {
     }
     let resp = send(&app.router, get("/api/me")).await;
     assert_json_error(&resp, StatusCode::TOO_MANY_REQUESTS, "RATE_LIMITED");
-    assert_same_shape(&resp.json(), include_str!("../../contract/http/error_rate_limited.json"));
+    assert_same_shape(
+        &resp.json(),
+        include_str!("../../contract/http/error_rate_limited.json"),
+    );
 }
 
 #[tokio::test]
@@ -115,12 +139,27 @@ async fn ct07_auth_and_api_limits_are_separate() {
 #[tokio::test]
 async fn ct07_limit_is_per_client_ip() {
     let app = app_without_db(|c| c.auth_rate_limit = 1);
-    let a = send(&app.router, get_from("/auth/google/start?client=web", "198.51.100.10:1000")).await;
+    let a = send(
+        &app.router,
+        get_from("/auth/google/start?client=web", "198.51.100.10:1000"),
+    )
+    .await;
     assert!(a.location().starts_with(FAKE_AUTHORIZE));
-    let a2 = send(&app.router, get_from("/auth/google/start?client=web", "198.51.100.10:1001")).await;
+    let a2 = send(
+        &app.router,
+        get_from("/auth/google/start?client=web", "198.51.100.10:1001"),
+    )
+    .await;
     assert_eq!(a2.location(), "/login?error=rate");
-    let b = send(&app.router, get_from("/auth/google/start?client=web", "198.51.100.11:1000")).await;
-    assert!(b.location().starts_with(FAKE_AUTHORIZE), "다른 IP는 따로 센다");
+    let b = send(
+        &app.router,
+        get_from("/auth/google/start?client=web", "198.51.100.11:1000"),
+    )
+    .await;
+    assert!(
+        b.location().starts_with(FAKE_AUTHORIZE),
+        "다른 IP는 따로 센다"
+    );
 }
 
 // --- CT-04 / 계약 예시 (DB 불필요) ---
@@ -130,7 +169,10 @@ async fn ct04_me_without_session_returns_401_unauthenticated() {
     let app = app_without_db(|_| {});
     let resp = send(&app.router, get("/api/me")).await;
     assert_json_error(&resp, StatusCode::UNAUTHORIZED, "UNAUTHENTICATED");
-    assert_same_shape(&resp.json(), include_str!("../../contract/http/error_unauthenticated.json"));
+    assert_same_shape(
+        &resp.json(),
+        include_str!("../../contract/http/error_unauthenticated.json"),
+    );
 }
 
 // --- CT-05 Origin ---
@@ -145,7 +187,11 @@ async fn ct05_cookie_logout_without_origin_is_forbidden() {
 #[tokio::test]
 async fn ct05_cookie_logout_with_other_origin_is_forbidden() {
     let app = app_without_db(|_| {});
-    for origin in ["https://evil.example.net", "http://spec.example.test", "null"] {
+    for origin in [
+        "https://evil.example.net",
+        "http://spec.example.test",
+        "null",
+    ] {
         let resp = send(&app.router, logout_with_cookie(Some(origin))).await;
         assert_json_error(&resp, StatusCode::FORBIDDEN, "FORBIDDEN");
     }
@@ -154,7 +200,13 @@ async fn ct05_cookie_logout_with_other_origin_is_forbidden() {
 #[tokio::test]
 async fn ct05_logout_without_credentials_returns_204() {
     let app = app_without_db(|_| {});
-    let resp = send(&app.router, req(Method::POST, "/auth/logout").body(Body::empty()).unwrap()).await;
+    let resp = send(
+        &app.router,
+        req(Method::POST, "/auth/logout")
+            .body(Body::empty())
+            .unwrap(),
+    )
+    .await;
     assert_eq!(resp.status, StatusCode::NO_CONTENT, "{}", resp.text());
 }
 
@@ -201,7 +253,11 @@ async fn ct14_api_responses_have_security_headers_and_no_store() {
     let app = app_without_db(|_| {});
     for path in ["/api/me", "/api/x"] {
         let resp = send(&app.router, get(path)).await;
-        assert_eq!(resp.header("cache-control").as_deref(), Some("no-store"), "{path}");
+        assert_eq!(
+            resp.header("cache-control").as_deref(),
+            Some("no-store"),
+            "{path}"
+        );
         assert_base_security_headers(&resp);
     }
 }
@@ -219,7 +275,16 @@ async fn ct14_index_html_has_security_headers_and_no_cache() {
 async fn ct14_auth_start_has_security_headers() {
     let app = app_without_db(|_| {});
     let started = start_web(&app).await;
-    assert_eq!(started.resp.header("cache-control").as_deref(), Some("no-store"));
-    assert_eq!(started.resp.header("x-frame-options").as_deref(), Some("DENY"));
-    assert_eq!(started.resp.header("x-content-type-options").as_deref(), Some("nosniff"));
+    assert_eq!(
+        started.resp.header("cache-control").as_deref(),
+        Some("no-store")
+    );
+    assert_eq!(
+        started.resp.header("x-frame-options").as_deref(),
+        Some("DENY")
+    );
+    assert_eq!(
+        started.resp.header("x-content-type-options").as_deref(),
+        Some("nosniff")
+    );
 }
