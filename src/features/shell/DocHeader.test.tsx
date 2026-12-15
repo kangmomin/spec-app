@@ -4,7 +4,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import App from "@/App";
 import type { Author, DocFile, ErrorCode, ProjectInfo, StatusInfo, TreeNode } from "@/lib/ipc";
 import { registerSaveGuard } from "@/lib/saveGuard";
-import { appError, callsOf, mockCommands, type IpcHandler } from "@/test/ipcMock";
+import { appError, callsOf, mockCommands, serverHandlers, type IpcHandler } from "@/test/ipcMock";
 import { renderWithClient } from "@/test/render";
 
 // Tauri 창 API는 외부 의존성이다.
@@ -125,6 +125,7 @@ type Options = { status?: StatusInfo; handlers?: Record<string, IpcHandler> };
 
 async function renderMain({ status = { changedDocs: [], hasChanges: false }, handlers = {} }: Options = {}) {
   const ipc = mockCommands({
+    ...serverHandlers(),
     get_project: () => project,
     get_tree: () => tree,
     get_status: () => status,

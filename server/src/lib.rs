@@ -3,8 +3,12 @@ pub mod cleanup;
 pub mod config;
 pub mod error;
 pub mod google;
+pub mod invites;
 pub mod limit;
+pub mod members;
+pub mod projects;
 pub mod session;
+pub mod store;
 pub mod web;
 
 use std::net::{Ipv4Addr, SocketAddr};
@@ -64,6 +68,8 @@ impl AppState {
 pub fn router(state: AppState) -> Router {
     let api = Router::new()
         .route("/me", get(me))
+        .merge(projects::routes())
+        .merge(members::routes())
         .fallback(error::not_found)
         .layer(middleware::from_fn_with_state(
             state.clone(),

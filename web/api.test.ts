@@ -1,7 +1,8 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import unauthenticated from "../contract/http/error_unauthenticated.json";
 import meOk from "../contract/http/me_ok.json";
-import { getMe, logout } from "./api";
+import projectsList from "../contract/http/projects_list.json";
+import { getMe, listProjects, logout } from "./api";
 import { emptyResponse, jsonResponse, mockFetch, requestsTo } from "./test/fetchMock";
 
 afterEach(() => {
@@ -50,5 +51,30 @@ describe("web api", () => {
 
     await expect(logout()).rejects.toBeDefined();
     expect(requestsTo(fetchMock, "POST /auth/logout")).toBe(1);
+  });
+
+  it("CT-13 listProjects는 GET /api/projects 200 본문(contract projects_list.json)을 그대로 돌려준다", async () => {
+    const fetchMock = mockFetch({ "GET /api/projects": () => jsonResponse(200, projectsList) });
+
+    await expect(listProjects()).resolves.toEqual(projectsList);
+    expect(requestsTo(fetchMock, "GET /api/projects")).toBe(1);
+  });
+
+  it("CT-13 listProjects는 401이면 로그아웃 상태(null)를 돌려준다", async () => {
+    mockFetch({ "GET /api/projects": () => jsonResponse(401, unauthenticated) });
+
+    await expect(listProjects()).resolves.toBeNull();
+  });
+
+  it("CT-13 listProjects는 그 밖의 응답 실패와 연결 실패를 거부한다", async () => {
+    mockFetch({ "GET /api/projects": () => emptyResponse(500) });
+    await expect(listProjects()).rejects.toBeDefined();
+
+    mockFetch({
+      "GET /api/projects": () => {
+        throw new TypeError("Failed to fetch");
+      },
+    });
+    await expect(listProjects()).rejects.toBeDefined();
   });
 });

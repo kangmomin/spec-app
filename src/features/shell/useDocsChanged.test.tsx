@@ -6,7 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { DocEditor } from "@/features/editor/DocEditor";
 import { useTree } from "@/features/tree/useTree";
 import type { DocFile, DocMeta, ProjectInfo } from "@/lib/ipc";
-import { appError, callsOf, mockCommands } from "@/test/ipcMock";
+import { appError, callsOf, mockCommands, serverHandlers } from "@/test/ipcMock";
 import { renderWithClient } from "@/test/render";
 import { useDocsChanged } from "./useDocsChanged";
 import { useStatus } from "./useStatus";
@@ -60,6 +60,7 @@ type World = { docs: Record<string, DocFile>; readGate?: Promise<void> };
 function mockWorld(world: World) {
   return mockCommands(
     {
+      ...serverHandlers(),
       get_project: () => project,
       get_tree: () => [],
       get_status: () => ({ changedDocs: [], hasChanges: false }),

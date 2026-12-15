@@ -12,6 +12,16 @@ pub struct Config {
     pub trust_proxy_hops: usize,
     pub auth_rate_limit: u32,
     pub api_rate_limit: u32,
+    /// 프로젝트 저장소(`projects/`), 임시 파일(`tmp/`), 고아 저장소(`orphans/`)의 상위 폴더.
+    pub data_dir: PathBuf,
+    /// 사용자 1명이 owner인 프로젝트 수 상한.
+    pub project_limit: u32,
+    /// 올리기 본문(pack) 크기 상한.
+    pub project_max_bytes: u64,
+    /// 문서 blob 1개 크기 상한.
+    pub doc_max_bytes: u64,
+    /// pack 안 객체·delta 결과 1개 크기 상한.
+    pub object_max_bytes: u64,
 }
 
 impl Config {
@@ -66,6 +76,12 @@ impl Config {
             trust_proxy_hops,
             auth_rate_limit,
             api_rate_limit,
+            // TODO(Phase 6.2): DATA_DIR(필수)·PROJECT_LIMIT·PROJECT_MAX_BYTES·DOC_MAX_BYTES·OBJECT_MAX_BYTES 읽기.
+            data_dir: PathBuf::new(),
+            project_limit: 0,
+            project_max_bytes: 0,
+            doc_max_bytes: 0,
+            object_max_bytes: 0,
         })
     }
 
@@ -149,6 +165,7 @@ mod tests {
         ("PUBLIC_URL", "https://spec.example.test"),
         ("PORT", "8080"),
         ("WEB_DIR", "/app/dist-web"),
+        ("DATA_DIR", "/data"),
     ];
 
     #[test]
@@ -156,6 +173,16 @@ mod tests {
         let cfg = Config::from_lookup(lookup_from(REQUIRED)).expect("필수 값이 모두 있음");
         assert_eq!(cfg.auth_rate_limit, 30);
         assert_eq!(cfg.api_rate_limit, 300);
+    }
+
+    // 근거: Plan "올리기 처리 순서" 2·5·9 (PROJECT_LIMIT 5, OBJECT_MAX_BYTES 16 MiB, DOC_MAX_BYTES 4 MiB)
+    #[test]
+    fn ct02_upload_limits_default_to_plan_values() {
+        let cfg = Config::from_lookup(lookup_from(REQUIRED)).expect("필수 값이 모두 있음");
+        assert_eq!(cfg.data_dir, PathBuf::from("/data"));
+        assert_eq!(cfg.project_limit, 5);
+        assert_eq!(cfg.doc_max_bytes, 4 * 1024 * 1024);
+        assert_eq!(cfg.object_max_bytes, 16 * 1024 * 1024);
     }
 
     #[test]

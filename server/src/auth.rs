@@ -558,6 +558,11 @@ mod tests {
             trust_proxy_hops: 0,
             auth_rate_limit: 30,
             api_rate_limit: 300,
+            data_dir: PathBuf::from("data"),
+            project_limit: 5,
+            project_max_bytes: 100_000_000,
+            doc_max_bytes: 4 * 1024 * 1024,
+            object_max_bytes: 16 * 1024 * 1024,
         }
     }
 

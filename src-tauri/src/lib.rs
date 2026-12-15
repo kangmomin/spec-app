@@ -3,6 +3,7 @@ mod commands;
 mod mcp;
 mod recent;
 mod remote;
+mod server;
 
 use commands::{AppPaths, ProjectState};
 use mcp::{McpState, ToolDeps};
@@ -57,7 +58,15 @@ pub fn run() {
             app.manage(McpState::init(deps, paths.config_dir.clone()));
             let opener = std::sync::Arc::new(account::login::TauriOpener(app.handle().clone()));
             let tokens = account::default_store(isolated);
-            app.manage(account::AccountState::new(paths.config_dir.clone(), tokens, opener, account::AccountOptions::production()));
+            let account = account::AccountState::new(paths.config_dir.clone(), tokens, opener, account::AccountOptions::production());
+            let handle = app.handle().clone();
+            // Why: 서버 요청이 401로 토큰을 지우면 화면이 계정·링크 상태를 다시 읽게 한다.
+            let notify: server::AccountNotifier = std::sync::Arc::new(move || {
+                use tauri::Emitter;
+                let _ = handle.emit(commands::account::ACCOUNT_CHANGED_EVENT, ());
+            });
+            app.manage(server::ServerClient::new(account.clone(), server::ServerOptions::production(), notify));
+            app.manage(account);
             app.manage(paths);
             Ok(())
         })
@@ -91,6 +100,15 @@ pub fn run() {
             commands::account::login,
             commands::account::cancel_login,
             commands::account::logout,
+            commands::server::get_server_link,
+            commands::server::refresh_server_link,
+            commands::server::list_server_projects,
+            commands::server::upload_project,
+            commands::server::download_project,
+            commands::server::list_members,
+            commands::server::invite_member,
+            commands::server::set_member_role,
+            commands::server::remove_member,
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");

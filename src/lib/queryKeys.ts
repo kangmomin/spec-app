@@ -9,4 +9,7 @@ export const queryKeys = {
   mcp: ["mcp"] as const,
   remote: ["remote"] as const,
   account: ["account"] as const,
+  serverLink: ["serverLink"] as const,
+  serverProjects: ["serverProjects"] as const,
+  members: ["members"] as const,
 };
