@@ -60,7 +60,7 @@ function CreateDocForm({ folderPath, onCreated, onDone }: CreateDocFormProps) {
       void invalidateTreeAndStatus(queryClient);
       onCreated?.(created.path);
       onDone();
-      void openDoc(created.path);
+      void openDoc(created.path, created.meta.id);
     } catch (e) {
       const appError = toAppError(e);
       const onTitle = appError.code === "NAME_INVALID" || appError.code === "PATH_EXISTS";

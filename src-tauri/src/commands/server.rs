@@ -3,8 +3,9 @@ use std::path::PathBuf;
 use spec_core::AppError;
 use spec_core::access::Role;
 use spec_core::project::ProjectInfo;
-use tauri::State;
+use tauri::{AppHandle, State};
 
+use super::sync::linked_manager;
 use super::{AppPaths, ProjectState, blocking, no_project};
 use crate::server::{self, Member, ServerClient, ServerLink, ServerProject, transfer};
 
@@ -22,11 +23,19 @@ pub async fn get_server_link(state: State<'_, ProjectState>) -> Result<Option<Se
 
 #[tauri::command]
 pub async fn refresh_server_link(
+    app: AppHandle,
     state: State<'_, ProjectState>,
     client: State<'_, ServerClient>,
 ) -> Result<Option<ServerLink>, AppError> {
     let root = project_root(&state).await?;
-    client.refresh_link(&root).await
+    let link = client.refresh_link(&root).await?;
+    // Why: 권한(볼 수 있는 폴더)이 바뀌었으면 새로 보이게 된 파일도 받는다. 응답은 기다리지 않는다.
+    if let Ok(Some(manager)) = linked_manager(&app, &state).await {
+        tauri::async_runtime::spawn(async move {
+            let _ = manager.reconcile().await;
+        });
+    }
+    Ok(link)
 }
 
 #[tauri::command]

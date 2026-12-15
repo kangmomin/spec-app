@@ -14,6 +14,8 @@ use spec_remote_proto::Scope;
 
 use crate::commands::vcs::record_with_author;
 use crate::commands::{ProjectState, with_project};
+use crate::server::read_link;
+use crate::sync;
 
 pub type Notify = Arc<dyn Fn(Vec<String>) + Send + Sync>;
 
@@ -161,7 +163,8 @@ fn fails_before_change(code: ErrorCode) -> bool {
         | ErrorCode::NoChanges
         | ErrorCode::ReasonEmpty
         | ErrorCode::AuthorMissing
-        | ErrorCode::AuthorInvalid => true,
+        | ErrorCode::AuthorInvalid
+        | ErrorCode::SyncRequired => true,
         // Why: 문서 만들기는 번호를 config에 저장한 뒤 같은 이름 파일을 만나면 PATH_EXISTS를 돌려준다.
         ErrorCode::PathExists | ErrorCode::Io => false,
         // Why: 서버 계정 오류는 문서 도구에서 나오지 않는다. 나온다면 변경 여부를 모르므로 바뀌었을 수 있다고 본다.
@@ -183,7 +186,6 @@ fn fails_before_change(code: ErrorCode) -> bool {
         | ErrorCode::UnrecordedChanges
         | ErrorCode::OwnerRequired
         | ErrorCode::InvalidInput
-        | ErrorCode::SyncRequired
         | ErrorCode::Unsupported => false,
     }
 }
@@ -231,6 +233,12 @@ impl SpecTools {
         self.run(f, changed, true).await
     }
 
+    /// 열린 프로젝트가 서버에 연결된 프로젝트면 그 폴더.
+    async fn linked_root(&self) -> Option<std::path::PathBuf> {
+        let root = self.deps.project.0.lock().await.as_ref().map(|ctx| ctx.root().to_path_buf())?;
+        matches!(read_link(&root), Ok(Some(_)) | Err(_)).then_some(root)
+    }
+
     // Why: 연결이 끊겨 도구 실행이 취소되어도 파일 작업이 끝날 때까지 잠금을 쥐고, 바뀐 뒤에는 화면에 알리도록 별도 작업으로 실행한다.
     async fn run<T, F, P>(&self, f: F, changed: P, writes: bool) -> Result<CallToolResult, ErrorData>
     where
@@ -238,6 +246,10 @@ impl SpecTools {
         T: Serialize + Send + 'static,
         P: FnOnce(&T) -> Option<Vec<String>> + Send + 'static,
     {
+        // Why: 연결된 프로젝트의 파일을 도구가 바꾸면 서버 상태와 갈라진다. 바꾸기 전에 거부하므로 화면에 알리지 않는다.
+        if writes && let Some(root) = self.linked_root().await {
+            return to_result::<()>(sync::reject_tool_write(&root));
+        }
         let project = self.deps.project.clone();
         let notify = self.deps.notify.clone();
         let task = tauri::async_runtime::spawn(async move {
@@ -290,6 +302,14 @@ impl SpecTools {
         annotations(read_only_hint = true, open_world_hint = false)
     )]
     async fn get_status(&self) -> Result<CallToolResult, ErrorData> {
+        // Why: 연결된 프로젝트의 기록 상태 출처는 서버다(화면 get_status와 같은 값).
+        if let Some(root) = self.linked_root().await {
+            let result = match sync::active_for(&root) {
+                Some(manager) => manager.get_status().await,
+                None => Err(sync::offline_error()),
+            };
+            return to_result(result);
+        }
         self.read(record::get_status).await
     }
 

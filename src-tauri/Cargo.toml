@@ -46,14 +46,19 @@ git2 = { version = "0.21.0", default-features = false, features = ["vendored-lib
 base64 = "0.22.1"
 # Why: 받은 pack·파일 묶음을 메모리에 다 두지 않고 이름 없는 임시 파일에 받는다.
 tempfile = "3.27.0"
+# Why: 로컬 Y를 편집기와 같은 형식으로 다룬다. core와 같은 버전이어야 update 형식이 맞는다.
+yrs = "=0.28.2"
+# Why: 문서 방 WebSocket. TLS는 reqwest와 같은 rustls(ring)를 쓰고 aws-lc는 넣지 않는다.
+tokio-tungstenite = { version = "0.29.0", default-features = false, features = ["connect", "rustls-tls-native-roots"] }
+futures-util = { version = "0.3.34", default-features = false, features = ["sink", "std"] }
+# Why: `.ylog` 레코드의 끝 잘림·손상을 찾는다.
+crc32fast = "1.5.6"
 
 [dev-dependencies]
 spec-app-connect = { path = "connect" }
 tokio = { version = "1.54.2", features = ["io-util", "macros", "rt-multi-thread"] }
 # Why: sync 테스트의 가짜 서버가 WebSocket을 받는다.
 axum = { version = "0.8.9", default-features = false, features = ["http1", "tokio", "ws"] }
-# Why: sync 테스트가 다른 사람의 편집(Y update)을 만든다. core와 같은 버전이어야 update 형식이 맞는다.
-yrs = "=0.28.2"
 
 [profile.release]
 codegen-units = 1

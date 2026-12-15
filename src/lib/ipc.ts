@@ -1,4 +1,5 @@
-import { invoke } from "@tauri-apps/api/core";
+import { Channel, invoke } from "@tauri-apps/api/core";
+import { decodeFrame, encodeFrame } from "@/features/collab/frame";
 
 // Why: Rust serde 구조체와 필드 이름을 맞춘다. Rust는 없는 값을 null로 보내고 필드를 생략하지 않는다.
 
@@ -242,15 +243,23 @@ export async function collabOpen(
   docId: string | null,
   onMessage: (message: ArrayBuffer) => void,
 ): Promise<CollabOpenResult> {
-  void path;
-  void docId;
-  void onMessage;
-  return Promise.reject(toAppError(new Error("collab_open")));
+  const channel = new Channel<unknown>((message) => onMessage(toArrayBuffer(message)));
+  const raw = await invoke<unknown>("collab_open", { path, docId, channel });
+  const frame = decodeFrame(toArrayBuffer(raw));
+  return { ...(frame.json as Omit<CollabOpenResult, "update">), update: frame.bin };
 }
+/** Why: raw body는 프레임(`update`) 1개다. JSON 칸에 {session, seq}, bin 칸에 편집기 update */
 export async function collabPush(session: string, seq: number, update: Uint8Array): Promise<void> {
-  void session;
-  void seq;
-  void update;
+  const body = encodeFrame({ kind: "update", docId: "", json: { session, seq }, bin: update, sv: new Uint8Array() });
+  await invoke<void>("collab_push", body);
 }
 export const collabFlush = (session: string) => invoke<void>("collab_flush", { session });
 export const collabClose = (session: string) => invoke<void>("collab_close", { session });
+
+// Why: raw 응답은 보통 ArrayBuffer로 오지만, 작은 값은 typed array·숫자 배열로 올 수 있다.
+function toArrayBuffer(value: unknown): ArrayBuffer {
+  if (value instanceof ArrayBuffer) return value;
+  if (ArrayBuffer.isView(value)) return new Uint8Array(value.buffer, value.byteOffset, value.byteLength).slice().buffer;
+  if (Array.isArray(value)) return Uint8Array.from(value as number[]).buffer;
+  throw new Error("서버 응답을 읽을 수 없습니다");
+}

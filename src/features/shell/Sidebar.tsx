@@ -10,6 +10,7 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
+import { SyncSwitch } from "@/features/collab/SyncSwitch";
 import { CreateProjectDialog } from "@/features/project/CreateProjectDialog";
 import { OpenProjectDialog } from "@/features/project/OpenProjectDialog";
 import { useOpenRecent, useRecentProjects } from "@/features/project/useRecentProjects";
@@ -88,6 +89,7 @@ export function Sidebar({ project, settingsOpen, onOpenSettings }: SidebarProps)
           </p>
         )}
       </div>
+      <SyncSwitch />
       <section aria-labelledby={docsHeadingId} className="min-h-0 flex-1 overflow-auto p-2">
         <h2 id={docsHeadingId} className="px-2 py-1 text-xs font-medium text-muted-foreground">
           문서

@@ -139,6 +139,14 @@ pub(crate) struct Session {
     token: StoredToken,
 }
 
+/// 실시간 sync WebSocket의 서버 주소와 토큰.
+// Why: Debug를 구현하지 않는다. 토큰 원문을 가지고 있다.
+#[derive(Clone)]
+pub(crate) struct LiveAuth {
+    pub origin: String,
+    pub token: String,
+}
+
 // Why: Debug를 구현하지 않는다. 토큰 저장소를 가진 AccountState를 가지고 있다.
 #[derive(Clone)]
 pub struct ServerClient {
@@ -292,6 +300,39 @@ impl ServerClient {
         Ok((link, session))
     }
 
+    /// 실시간 sync의 WebSocket 인증 값(링크 서버의 토큰).
+    pub(crate) fn live_auth(&self, link: &ServerLink) -> Result<LiveAuth, AppError> {
+        let session = self.link_session(link)?;
+        Ok(LiveAuth { origin: session.origin, token: session.token.token })
+    }
+
+    /// WebSocket 4401·업그레이드 401: HTTP 401과 같게 그 토큰만 지우고 알린다.
+    pub(crate) fn forget_live_token(&self, auth: &LiveAuth) -> Result<(), AppError> {
+        let token = StoredToken { origin: auth.origin.clone(), token: auth.token.clone() };
+        if self.account.forget_token(&token)? {
+            (self.notify)();
+        }
+        Ok(())
+    }
+
+    /// 링크 서버의 `/api/projects/{id}/{path}` 요청. 2xx 응답 JSON을 돌려준다.
+    pub(crate) async fn project_request<T: DeserializeOwned>(
+        &self,
+        link: &ServerLink,
+        method: reqwest::Method,
+        path: &str,
+        body: Option<&serde_json::Value>,
+        timeout: Duration,
+    ) -> Result<T, AppError> {
+        let session = self.link_session(link)?;
+        let url = format!("{}/api/projects/{}/{path}", session.origin, link.project_id);
+        let mut request = self.http()?.request(method, url).timeout(timeout);
+        if let Some(body) = body {
+            request = request.json(body);
+        }
+        read_json(self.send(&session, request).await?).await
+    }
+
     /// 올리기 진행 중 표시. 이미 있으면 None.
     pub(crate) fn claim_upload(&self, root: &Path) -> Option<UploadClaim> {
         let mut set = self.uploading.lock().unwrap_or_else(PoisonError::into_inner);
@@ -401,7 +442,8 @@ pub(crate) fn ensure_excluded(root: &Path) -> Result<(), AppError> {
         Err(e) => return Err(e.into()),
     };
     let before = text.len();
-    for name in [LINK_FILE, UPLOAD_KEY_FILE] {
+    // Why: sync 설정·로컬 Y·백업도 기록·상태 검사에 들어가지 않아야 한다.
+    for name in [LINK_FILE, UPLOAD_KEY_FILE, "sync.json", "sync/"] {
         let line = format!("{SPEC_DIR}/{name}");
         if !text.lines().any(|l| l.trim() == line) {
             if !text.is_empty() && !text.ends_with('\n') {

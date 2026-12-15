@@ -4,10 +4,9 @@ mod mcp;
 mod recent;
 mod remote;
 mod server;
-// Why: 명령·이벤트 연결 전이라 아직 부르는 곳이 없다. 명령을 연결하면 이 허용을 지운다.
-#[allow(dead_code)]
 mod sync;
 
+use commands::sync::SyncHub;
 use commands::{AppPaths, ProjectState};
 use mcp::{McpState, ToolDeps};
 use remote::{RemoteOptions, RemoteState};
@@ -34,6 +33,7 @@ pub fn run() {
         // Why: 링크 클릭 처리 스크립트를 넣지 않는다. 편집기 안 링크의 기존 동작을 바꾸지 않고 Rust에서만 브라우저를 연다.
         .plugin(tauri_plugin_opener::Builder::new().open_js_links_on_click(false).build())
         .manage(ProjectState::default())
+        .manage(SyncHub::default())
         .setup(|app| {
             let config_dir = choose_config_dir(std::env::var_os(CONFIG_DIR_ENV), app.path().app_config_dir().ok())
                 .ok_or("앱 설정 폴더를 찾을 수 없습니다")?;
@@ -112,7 +112,20 @@ pub fn run() {
             commands::server::invite_member,
             commands::server::set_member_role,
             commands::server::remove_member,
+            commands::sync::get_sync_status,
+            commands::sync::set_sync,
+            commands::sync::collab_open,
+            commands::sync::collab_push,
+            commands::sync::collab_flush,
+            commands::sync::collab_close,
         ])
-        .run(tauri::generate_context!())
-        .expect("error while running tauri application");
+        .build(tauri::generate_context!())
+        .expect("error while running tauri application")
+        .run(|app, event| {
+            // Why: 편집기 push는 fsync 뒤에 돌아오지만, 종료 직전 대기열에 남은 로컬 Y 쓰기를 끝낸다.
+            if let tauri::RunEvent::Exit = event {
+                let hub = app.state::<SyncHub>().inner().clone();
+                tauri::async_runtime::block_on(hub.flush_on_exit());
+            }
+        });
 }

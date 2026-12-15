@@ -1,8 +1,10 @@
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
+import { SyncNotices } from "@/features/collab/SyncNotices";
+import { useLinkedSync, useRecordsChanged } from "@/features/collab/useSync";
 import { DocEditor } from "@/features/editor/DocEditor";
-import { useRefreshServerLinkOnOpen } from "@/features/server/useServerLink";
+import { useRefreshServerLinkOnOpen, useServerLinkChanged } from "@/features/server/useServerLink";
 import { SettingsView } from "@/features/settings/SettingsView";
 import type { ProjectInfo } from "@/lib/ipc";
 import { CurrentDocProvider, useCurrentDoc } from "./CurrentDocContext";
@@ -32,12 +34,17 @@ type ShellLayoutProps = {
 };
 
 function ShellLayout({ project, view, onViewChange }: ShellLayoutProps) {
-  const { path } = useCurrentDoc();
+  const { path, docId } = useCurrentDoc();
   const flushBeforeAction = useFlushBeforeAction();
   const mainRef = useRef<HTMLElement>(null);
+  const linked = useLinkedSync() !== null;
   useCloseGuard(flushBeforeAction);
   useDocsChanged();
+  useRecordsChanged();
+  useServerLinkChanged();
   useRefreshServerLinkOnOpen(project.path);
+  // Why: 연결된 프로젝트는 docId가 문서의 1차 키다. 이름 변경·이동으로 경로만 바뀌면 편집기를 다시 그리지 않는다.
+  const editorKey = project.path + (linked && docId ? `#${docId}` : (path ?? ""));
 
   useEffect(() => {
     if (takeMainFocusRequest()) mainRef.current?.focus();
@@ -58,6 +65,7 @@ function ShellLayout({ project, view, onViewChange }: ShellLayoutProps) {
     <div className="flex h-screen overflow-hidden bg-background text-foreground">
       <Sidebar project={project} settingsOpen={view === "settings"} onOpenSettings={() => void openSettings()} />
       <main ref={mainRef} tabIndex={-1} className="flex min-w-0 flex-1 flex-col outline-none">
+        <SyncNotices />
         {view === "settings" ? (
           <div className="grid min-h-0 flex-1 content-start gap-4 overflow-auto p-6">
             <div>
@@ -73,7 +81,7 @@ function ShellLayout({ project, view, onViewChange }: ShellLayoutProps) {
             <div className="min-h-0 flex-1 overflow-auto">
               {path ? (
                 // Why: 속성 패널의 meta와 자동 저장은 편집기가 가지므로 패널은 DocEditor 안에 둔다.
-                <DocEditor key={project.path + path} path={path} />
+                <DocEditor key={editorKey} path={path} docId={docId ?? null} />
               ) : (
                 <p className="p-6 text-sm text-muted-foreground">문서를 고르거나 새로 만드십시오</p>
               )}

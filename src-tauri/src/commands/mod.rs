@@ -4,6 +4,7 @@ pub mod mcp;
 pub mod project;
 pub mod remote;
 pub mod server;
+pub mod sync;
 pub mod update;
 pub mod vcs;
 

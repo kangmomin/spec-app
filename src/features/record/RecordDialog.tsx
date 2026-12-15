@@ -13,9 +13,10 @@ import {
 } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { useLinkedSync } from "@/features/collab/useSync";
 import { AuthorFields } from "@/features/project/AuthorFields";
 import { useFlushBeforeAction } from "@/features/shell/SaveFailedDialog";
-import { recordChanges, setAuthor, toAppError, type AppError } from "@/lib/ipc";
+import { recordChanges, setAuthor, toAppError, type AppError, type RecordSkipped } from "@/lib/ipc";
 import { queryKeys } from "@/lib/queryKeys";
 
 export type RecordDialogProps = {
@@ -27,11 +28,25 @@ export type RecordDialogProps = {
 const AUTHOR_PROMPT = "작성자 이름과 이메일을 입력하십시오";
 const NOTICE_MS = 4000;
 
+function skippedText(skipped: RecordSkipped[]): string {
+  return `${skipped.length}개 문서는 너무 커서 기록하지 않았습니다: ${skipped.map((s) => s.path).join(", ")}`;
+}
+
 export function RecordDialog({ open, onOpenChange, focusAfterRecord }: RecordDialogProps) {
   const [busy, setBusy] = useState(false);
   // Why: 같은 알림을 연달아 띄워도 다시 읽히도록 문구 대신 표시 시각을 key로 쓴다.
   const [noticeAt, setNoticeAt] = useState<number | null>(null);
+  // Why: 너무 커서 빠진 문서가 있으면 잠깐 뜨는 알림 대신 대화 상자에 남겨 사용자가 닫을 때까지 보인다.
+  const [skipped, setSkipped] = useState<RecordSkipped[] | null>(null);
+  const [seenOpen, setSeenOpen] = useState(open);
   const recorded = useRef(false);
+  // Why: 연결된 프로젝트는 서버가 로그인한 사람을 작성자로 기록한다. 다른 사람의 저장 안 된 변경도 같은 기록에 들어간다.
+  const linked = useLinkedSync() !== null;
+
+  if (open !== seenOpen) {
+    setSeenOpen(open);
+    if (open) setSkipped(null);
+  }
 
   useEffect(() => {
     if (noticeAt === null) return;
@@ -60,17 +75,29 @@ export function RecordDialog({ open, onOpenChange, focusAfterRecord }: RecordDia
         >
           <DialogHeader>
             <DialogTitle>변경 기록</DialogTitle>
-            <DialogDescription>기록 안 한 변경을 모두 1개의 기록으로 저장합니다. 무엇을 왜 바꾸었는지 적으십시오.</DialogDescription>
+            <DialogDescription>
+              기록 안 한 변경을 모두 1개의 기록으로 저장합니다. 무엇을 왜 바꾸었는지 적으십시오.
+              {linked && " 다른 사람의 저장 안 된 변경도 함께 기록됩니다."}
+            </DialogDescription>
           </DialogHeader>
-          <RecordForm
-            busy={busy}
-            setBusy={setBusy}
-            onRecorded={() => {
-              recorded.current = true;
-              setNoticeAt(Date.now());
-              onOpenChange(false);
-            }}
-          />
+          {skipped ? (
+            <SkippedResult skipped={skipped} />
+          ) : (
+            <RecordForm
+              busy={busy}
+              setBusy={setBusy}
+              askAuthorOnError={!linked}
+              onRecorded={(left) => {
+                recorded.current = true;
+                if (left.length > 0) {
+                  setSkipped(left);
+                  return;
+                }
+                setNoticeAt(Date.now());
+                onOpenChange(false);
+              }}
+            />
+          )}
         </DialogContent>
       </Dialog>
       {createPortal(
@@ -87,6 +114,21 @@ export function RecordDialog({ open, onOpenChange, focusAfterRecord }: RecordDia
   );
 }
 
+function SkippedResult({ skipped }: { skipped: RecordSkipped[] }) {
+  return (
+    <div className="grid gap-4">
+      <div role="status" className="grid gap-1 text-sm">
+        <p>변경을 기록했습니다</p>
+        <p className="text-destructive">{skippedText(skipped)}</p>
+      </div>
+      <DialogFooter>
+        {/* Why: 기록 버튼이 사라지므로 포커스를 닫기 버튼으로 옮긴다. */}
+        <DialogClose render={<Button type="button" autoFocus />}>닫기</DialogClose>
+      </DialogFooter>
+    </div>
+  );
+}
+
 function errorText(error: AppError): string {
   return error.code === "NO_CHANGES" ? "기록할 변경이 없습니다" : error.message;
 }
@@ -94,10 +136,12 @@ function errorText(error: AppError): string {
 type RecordFormProps = {
   busy: boolean;
   setBusy: (busy: boolean) => void;
-  onRecorded: () => void;
+  /** 작성자 오류면 작성자 입력 단계를 보인다. 연결된 프로젝트는 단계가 없다 */
+  askAuthorOnError: boolean;
+  onRecorded: (skipped: RecordSkipped[]) => void;
 };
 
-function RecordForm({ busy, setBusy, onRecorded }: RecordFormProps) {
+function RecordForm({ busy, setBusy, askAuthorOnError, onRecorded }: RecordFormProps) {
   const id = useId();
   const queryClient = useQueryClient();
   const flushBeforeAction = useFlushBeforeAction();
@@ -121,11 +165,12 @@ function RecordForm({ busy, setBusy, onRecorded }: RecordFormProps) {
 
   async function record() {
     if (!(await flushBeforeAction())) return;
+    let skipped: RecordSkipped[];
     try {
-      await recordChanges(reason);
+      skipped = (await recordChanges(reason)).skipped ?? [];
     } catch (e) {
       const appError = toAppError(e);
-      if (appError.code === "AUTHOR_MISSING" || appError.code === "AUTHOR_INVALID") {
+      if (askAuthorOnError && (appError.code === "AUTHOR_MISSING" || appError.code === "AUTHOR_INVALID")) {
         setAuthorStep(
           appError.code === "AUTHOR_MISSING"
             ? { message: AUTHOR_PROMPT, invalid: false }
@@ -139,7 +184,7 @@ function RecordForm({ busy, setBusy, onRecorded }: RecordFormProps) {
       return;
     }
     void queryClient.invalidateQueries({ queryKey: queryKeys.status });
-    onRecorded();
+    onRecorded(skipped);
   }
 
   async function submit(event: FormEvent) {

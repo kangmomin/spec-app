@@ -1,7 +1,14 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { listen } from "@tauri-apps/api/event";
 import { useEffect, useMemo, useRef } from "react";
-import { ACCOUNT_CHANGED_EVENT, getServerLink, refreshServerLink, type ProjectInfo, type ServerLink } from "@/lib/ipc";
+import {
+  ACCOUNT_CHANGED_EVENT,
+  getServerLink,
+  refreshServerLink,
+  SERVER_LINK_CHANGED_EVENT,
+  type ProjectInfo,
+  type ServerLink,
+} from "@/lib/ipc";
 import { queryKeys } from "@/lib/queryKeys";
 import { canEdit } from "./canEdit";
 
@@ -44,7 +51,10 @@ async function applyServerLink(queryClient: QueryClientLike, call: () => Promise
   if (projectPathOf(queryClient) !== project) return false;
   await queryClient.cancelQueries({ queryKey: queryKeys.serverLink });
   if (projectPathOf(queryClient) !== project) return false;
+  const before = queryClient.getQueryData<ServerLink | null>(queryKeys.serverLink);
   queryClient.setQueryData(queryKeys.serverLink, next);
+  // Why: 올리기로 링크가 생기거나 없어지면 sync 대상 여부가 바뀐다(get_sync_status가 null ↔ 상태).
+  if (((before ?? null) === null) !== (next === null)) void queryClient.invalidateQueries({ queryKey: queryKeys.sync });
   return true;
 }
 
@@ -102,6 +112,29 @@ export function useAccountChangedRefresh() {
         await queryClient.invalidateQueries({ queryKey: queryKeys.serverLink });
         if (queryClient.getQueryData(queryKeys.serverLink)) await refreshLink(queryClient);
       })();
+    }).then(
+      (unlisten) => {
+        if (disposed) unlisten();
+        else stop = unlisten;
+      },
+      () => {},
+    );
+    return () => {
+      disposed = true;
+      stop?.();
+    };
+  }, [queryClient]);
+}
+
+/** Why: 트리 조작·권한 변경·회수 뒤 Rust가 링크 파일을 바꾸고 보낸다. 셸에서 1번 듣는다 */
+export function useServerLinkChanged() {
+  const queryClient = useQueryClient();
+
+  useEffect(() => {
+    let disposed = false;
+    let stop: (() => void) | undefined;
+    void listen(SERVER_LINK_CHANGED_EVENT, () => {
+      void queryClient.invalidateQueries({ queryKey: queryKeys.serverLink });
     }).then(
       (unlisten) => {
         if (disposed) unlisten();

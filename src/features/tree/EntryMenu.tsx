@@ -1,5 +1,5 @@
 import { EllipsisIcon } from "lucide-react";
-import { useRef } from "react";
+import { useId, useRef } from "react";
 import { Button } from "@/components/ui/button";
 import {
   DropdownMenu,
@@ -19,11 +19,16 @@ type EntryMenuProps = {
   onOpenChange: (open: boolean) => void;
   onSelect: (action: EntryAction) => void;
   getReturnElement: () => HTMLElement | null;
+  /** 연결된 프로젝트에서 이 항목을 지금 바꿀 수 없는 이유. 있으면 모든 항목이 비활성이다 */
+  disabledReason?: string | null;
 };
 
-export function EntryMenu({ node, label, open, onOpenChange, onSelect, getReturnElement }: EntryMenuProps) {
+export function EntryMenu({ node, label, open, onOpenChange, onSelect, getReturnElement, disabledReason = null }: EntryMenuProps) {
   // Why: 항목을 고르면 대화 상자가 포커스를 받는다. 이때 메뉴가 트리 항목으로 포커스를 되돌리면 대화 상자의 포커스를 빼앗는다.
   const picked = useRef(false);
+  const reasonId = useId();
+  const disabled = disabledReason !== null;
+  const itemProps = disabled ? { disabled: true, "aria-describedby": reasonId } : {};
 
   function pick(action: EntryAction) {
     picked.current = true;
@@ -50,16 +55,32 @@ export function EntryMenu({ node, label, open, onOpenChange, onSelect, getReturn
         align="end"
         finalFocus={() => (picked.current ? false : (getReturnElement() ?? true))}
       >
+        {disabled && (
+          <p id={reasonId} className="max-w-56 px-1.5 py-1 text-xs text-muted-foreground">
+            {disabledReason}
+          </p>
+        )}
         {node.kind === "folder" && (
           <>
-            <DropdownMenuItem onClick={() => pick("newDoc")}>새 문서</DropdownMenuItem>
-            <DropdownMenuItem onClick={() => pick("newFolder")}>새 폴더</DropdownMenuItem>
+            <DropdownMenuItem {...itemProps} onClick={() => pick("newDoc")}>
+              새 문서
+            </DropdownMenuItem>
+            <DropdownMenuItem {...itemProps} onClick={() => pick("newFolder")}>
+              새 폴더
+            </DropdownMenuItem>
             <DropdownMenuSeparator />
           </>
         )}
-        <DropdownMenuItem onClick={() => pick("rename")}>이름 변경</DropdownMenuItem>
-        {node.kind === "doc" && <DropdownMenuItem onClick={() => pick("move")}>이동</DropdownMenuItem>}
+        <DropdownMenuItem {...itemProps} onClick={() => pick("rename")}>
+          이름 변경
+        </DropdownMenuItem>
+        {node.kind === "doc" && (
+          <DropdownMenuItem {...itemProps} onClick={() => pick("move")}>
+            이동
+          </DropdownMenuItem>
+        )}
         <DropdownMenuItem
+          {...itemProps}
           variant="destructive"
           className="data-[variant=destructive]:text-red-700 data-[variant=destructive]:focus:text-red-700"
           onClick={() => pick("delete")}

@@ -2,13 +2,19 @@ use spec_core::AppError;
 use spec_core::author::{self, Author, AuthorSources};
 use spec_core::project::ProjectCtx;
 use spec_core::vcs::record::{self, RecordInfo, StatusInfo};
-use tauri::State;
+use tauri::{AppHandle, State};
 
+use super::sync::linked_manager;
 use super::{AppPaths, ProjectState, blocking, with_project};
+use crate::sync::SyncRecordInfo;
 
+// Why: 연결된 프로젝트의 기록 상태·기록은 서버가 출처다(로컬 Git은 서버 HEAD를 받기만 한다).
 #[tauri::command]
-pub async fn get_status(state: State<'_, ProjectState>) -> Result<StatusInfo, AppError> {
-    with_project(&state, record::get_status).await
+pub async fn get_status(app: AppHandle, state: State<'_, ProjectState>) -> Result<StatusInfo, AppError> {
+    match linked_manager(&app, &state).await? {
+        Some(manager) => manager.get_status().await,
+        None => with_project(&state, record::get_status).await,
+    }
 }
 
 // Why: 화면과 MCP가 같은 작성자 조회 순서(프로젝트 Git 설정 → 앱 설정 → 전역 Git 설정)로 기록해야 한다.
@@ -19,12 +25,17 @@ pub(crate) fn record_with_author(ctx: &ProjectCtx, sources: &AuthorSources, reas
 
 #[tauri::command]
 pub async fn record_changes(
+    app: AppHandle,
     state: State<'_, ProjectState>,
     paths: State<'_, AppPaths>,
     reason: String,
-) -> Result<RecordInfo, AppError> {
+) -> Result<SyncRecordInfo, AppError> {
+    if let Some(manager) = linked_manager(&app, &state).await? {
+        return manager.record_changes(&reason).await;
+    }
     let config_dir = paths.config_dir.clone();
-    with_project(&state, move |ctx| record_with_author(ctx, &AppPaths { config_dir }.author_sources(), &reason)).await
+    let info = with_project(&state, move |ctx| record_with_author(ctx, &AppPaths { config_dir }.author_sources(), &reason)).await?;
+    Ok(SyncRecordInfo { commit_id: info.commit_id, file_count: info.file_count, skipped: Vec::new() })
 }
 
 #[tauri::command]
