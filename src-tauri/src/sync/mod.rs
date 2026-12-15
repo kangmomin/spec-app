@@ -15,7 +15,7 @@ use std::collections::{HashMap, HashSet};
 use std::path::Path;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use futures_util::StreamExt;
 use serde::{Deserialize, Serialize};
@@ -238,11 +238,17 @@ pub(crate) struct Core {
     state: SyncState,
     docs: HashMap<String, DocEntry>,
     sessions: HashMap<String, SessionInfo>,
-    /// `reset`으로 바뀐 옛 세션. close·flush는 ok·no-op.
-    retired: HashSet<String>,
+    /// `reset`으로 바뀐 옛 세션 → 새 세션. close·flush는 ok·no-op, push는 오류.
+    retired: HashMap<String, String>,
     /// docId → 문서 폴더 기준 경로(마지막 manifest).
     paths: HashMap<String, String>,
     out: Option<mpsc::UnboundedSender<Out>>,
+    /// `out`을 만든 연결 번호. 끝난 옛 연결이 새 연결의 통로를 닫지 않게 한다.
+    out_conn: u64,
+    next_conn: u64,
+    /// sync를 다시 켠 뒤 처음 연결에서만 `merged`를 알린다.
+    merge_on_next_conn: bool,
+    notify_merged: bool,
     next_seq: u64,
     /// 서버로 보낸 update seq → (docId, 편집기 세션·seq 목록).
     sent: HashMap<u64, (String, Vec<(String, u64)>)>,
@@ -263,6 +269,8 @@ pub(crate) struct Inner {
     core: Mutex<Core>,
     /// 문서 파일 이동·쓰기(reconcile, Y → `.md`)의 차례.
     fs_lock: tokio::sync::Mutex<()>,
+    // Why: reconcile은 네트워크를 기다리는 동안 fs_lock을 놓는다. reconcile·회수 정리끼리는 이 잠금으로 차례를 맞춘다(순서: 이것 → fs_lock).
+    reconcile_lock: tokio::sync::Mutex<()>,
     cancel: CancellationToken,
     /// 지금 연결 반복의 취소. sync를 끄면 이것만 끈다.
     conn: Mutex<Option<CancellationToken>>,
@@ -286,17 +294,24 @@ impl Drop for SyncManager {
 impl SyncManager {
     pub fn new(ctx: ProjectCtx, client: ServerClient, options: SyncOptions, events: EventSink) -> Self {
         let link = read_link(ctx.root()).ok().flatten();
-        let project_id = link.map(|l| l.project_id);
+        let project_id = link.as_ref().map(|l| l.project_id.clone());
         let store = Arc::new(SyncStore::new(ctx.root(), project_id.as_deref().unwrap_or("none")));
+        if let Some(link) = &link {
+            remember_role(&store, link);
+        }
         let log = LogWriter::spawn(store.clone(), options.log_sync_interval);
         let core = Core {
             enabled: false,
             state: SyncState::Off,
             docs: HashMap::new(),
             sessions: HashMap::new(),
-            retired: HashSet::new(),
+            retired: HashMap::new(),
             paths: HashMap::new(),
             out: None,
+            out_conn: 0,
+            next_conn: 0,
+            merge_on_next_conn: false,
+            notify_merged: false,
             next_seq: 0,
             sent: HashMap::new(),
             last_status: None,
@@ -313,6 +328,7 @@ impl SyncManager {
             log,
             core: Mutex::new(core),
             fs_lock: tokio::sync::Mutex::new(()),
+            reconcile_lock: tokio::sync::Mutex::new(()),
             cancel: CancellationToken::new(),
             conn: Mutex::new(None),
             tasks: Mutex::new(Vec::new()),
@@ -328,6 +344,8 @@ impl SyncManager {
         if inner.started.swap(true, Ordering::SeqCst) || inner.project_id.is_none() {
             return Ok(());
         }
+        // Why: 이전 버전에서 연결한 프로젝트도 sync 설정·로컬 Y·백업이 기록·상태 검사에 들어가지 않게 한다.
+        let _ = crate::server::ensure_excluded(inner.ctx.root());
         let settings = inner.store.read_settings()?;
         {
             let mut core = lock(&inner.core);
@@ -335,14 +353,31 @@ impl SyncManager {
             core.state = if settings.enabled { SyncState::Connecting } else { SyncState::Off };
         }
         inner.load_paths();
+        inner.recover_moves().await;
         inner.load_local_docs().await;
         let ticker = tokio::spawn(status_ticker(inner.clone()));
         lock(&inner.tasks).push(ticker);
+        // Why: 다른 경로(화면의 권한 확인)가 먼저 회수를 기록했어도, 정리를 끝내지 않았으면 여기서 이어서 한다.
+        if inner.sync_revocation().await {
+            inner.emit_status();
+            return Ok(());
+        }
         if settings.enabled {
             inner.spawn_connection();
         }
         inner.emit_status();
         Ok(())
+    }
+
+    /// 화면이 링크를 다시 확인한 뒤: 회수면 정리를 이어서 하고, 아니면 새로 보이게 된 파일을 받는다.
+    pub async fn after_link_refresh(&self) {
+        let inner = &self.inner;
+        if inner.sync_revocation().await {
+            return;
+        }
+        if inner.require_online().is_ok() {
+            let _ = inner.reconcile_now().await;
+        }
     }
 
     pub fn status(&self) -> SyncStatus {
@@ -358,8 +393,10 @@ impl SyncManager {
             core.enabled = enabled;
             if !enabled {
                 core.state = SyncState::Off;
+                core.merge_on_next_conn = false;
             } else if !was {
                 core.state = SyncState::Connecting;
+                core.merge_on_next_conn = true;
             }
             was
         };
@@ -372,7 +409,8 @@ impl SyncManager {
             if let Some(token) = token {
                 token.cancel();
             }
-            inner.disconnected();
+            let conn = lock(&inner.core).out_conn;
+            inner.disconnected(conn);
         }
         inner.emit_status();
         Ok(self.status())
@@ -411,6 +449,8 @@ impl SyncManager {
         self.inner.record(reason).await
     }
 
+    // Why: 앱은 `after_link_refresh`로 부른다. 테스트가 manifest 맞추기만 따로 확인할 때 쓴다.
+    #[cfg_attr(not(test), allow(dead_code))]
     pub async fn reconcile(&self) -> Result<(), AppError> {
         self.inner.require_online()?;
         self.inner.reconcile_now().await.map(|_| ())
@@ -562,14 +602,30 @@ impl Inner {
         lock(&self.tasks).push(task);
     }
 
-    /// 연결이 끊겼을 때: 보내기 통로를 닫고 문서를 join 전 상태로 둔다(다음 연결에서 sv 차이로 다시 보낸다).
-    fn disconnected(&self) {
+    /// 연결 `conn`이 끊겼을 때: 보내기 통로를 닫고 문서를 join 전 상태로 둔다(다음 연결에서 sv 차이로 다시 보낸다).
+    /// 이미 다른 연결이 통로를 가졌으면 아무것도 하지 않는다.
+    fn disconnected(&self, conn: u64) {
         let mut core = lock(&self.core);
+        if core.out_conn != conn {
+            return;
+        }
         core.out = None;
+        core.notify_merged = false;
         core.sent.clear();
         for entry in core.docs.values_mut() {
             entry.on_disconnect();
         }
+    }
+
+    /// 앱 종료·관리자 교체 뒤에 남지 않도록 관리자 취소에 묶어 띄운다.
+    pub(crate) fn spawn_bg(&self, task: impl std::future::Future<Output = ()> + Send + 'static) {
+        let cancel = self.cancel.clone();
+        tokio::spawn(async move {
+            tokio::select! {
+                _ = cancel.cancelled() => {}
+                _ = task => {}
+            }
+        });
     }
 
     /// 대기 → 깨움·취소. 취소면 false.
@@ -584,16 +640,34 @@ impl Inner {
     /// `/access` 다시 확인. 회수(서버 형식 404)면 정리하고 true.
     async fn check_revoked(self: &Arc<Self>) -> bool {
         let before = read_link(self.ctx.root()).ok().flatten();
-        let Ok(Some(after)) = self.client.refresh_link(self.ctx.root()).await else { return false };
-        if after.state != LinkState::Revoked {
-            if before.as_ref().map(|l| (&l.role, &l.grants)) != Some((&after.role, &after.grants)) {
-                self.emit(SyncEvent::ServerLinkChanged);
-            }
+        if let Some(link) = &before {
+            remember_role(&self.store, link);
+        }
+        if let Ok(Some(after)) = self.client.refresh_link(self.ctx.root()).await
+            && after.state != LinkState::Revoked
+            && before.as_ref().map(|l| (&l.role, &l.grants)) != Some((&after.role, &after.grants))
+        {
+            self.emit(SyncEvent::ServerLinkChanged);
+        }
+        self.sync_revocation().await
+    }
+
+    /// 링크 파일이 회수 상태면 정리(끝나지 않았으면 이어서)하고 true. 회수가 아니면 마지막 역할을 기억하고 false.
+    pub(crate) async fn sync_revocation(self: &Arc<Self>) -> bool {
+        // Why: 일시적인 읽기 오류는 회수가 아니다. 지금 상태를 유지한다.
+        let Ok(Some(link)) = read_link(self.ctx.root()) else { return false };
+        if link.state != LinkState::Revoked {
+            remember_role(&self.store, &link);
             return false;
         }
-        // Why: 이미 회수 처리한 링크(역할을 모름)를 다시 지우지 않는다. 마지막 역할이 owner면 파일을 남긴다.
-        let keep = before.as_ref().is_none_or(|l| l.state == LinkState::Revoked || l.role == Some(spec_core::access::Role::Owner));
-        self.revoke(keep).await;
+        let record = self.store.read_access().ok().flatten();
+        if record.as_ref().is_some_and(|r| r.revoke_cleaned) {
+            self.set_state(SyncState::Revoked);
+            return true;
+        }
+        // Why: 마지막 역할이 owner이거나 기억한 적이 없으면 파일을 지우지 않는다(안전한 쪽). 역할 없이 grant만 있던 멤버는 지운다.
+        let keep = record.as_ref().is_none_or(|r| r.role == Some(spec_core::access::Role::Owner));
+        self.revoke(keep, record.and_then(|r| r.role)).await;
         true
     }
 
@@ -603,34 +677,70 @@ impl Inner {
         let (tx, rx) = mpsc::unbounded_channel();
         let conn_cancel = cancel.child_token();
         let writer = tokio::spawn(session::writer_loop(self.clone(), sink, rx, conn_cancel.clone()));
-        lock(&self.core).out = Some(tx);
+        let conn = {
+            let mut core = lock(&self.core);
+            core.next_conn += 1;
+            core.out = Some(tx);
+            core.out_conn = core.next_conn;
+            core.notify_merged = std::mem::take(&mut core.merge_on_next_conn);
+            core.out_conn
+        };
+        // Why: 서버는 ping마다 pong을 준다. 그 2배 동안 아무것도 받지 못하면 끊긴 연결이다.
+        let dead_after = self.options.ping_interval * 2;
+        let mut watchdog = tokio::time::interval(self.options.ping_interval.min(Duration::from_secs(5)));
         let closed = match self.reconcile_now().await {
             Err(_) => Closed::Failed,
             Ok(_) => {
                 self.rejoin_all().await;
                 self.set_state(SyncState::On);
+                let mut last_rx = Instant::now();
                 loop {
                     tokio::select! {
                         _ = conn_cancel.cancelled() => break Closed::Cancelled,
-                        message = stream.next() => match message {
-                            Some(Ok(Message::Binary(bytes))) => {
-                                if let Ok(frame) = Frame::decode(&bytes) {
-                                    self.on_frame(frame);
-                                }
+                        _ = watchdog.tick() => {
+                            if last_rx.elapsed() > dead_after {
+                                break Closed::Lost;
                             }
-                            Some(Ok(Message::Close(frame))) => break frame.map_or(Closed::Lost, |f| Closed::Code(u16::from(f.code))),
-                            Some(Ok(_)) => {}
-                            Some(Err(_)) | None => break Closed::Lost,
-                        },
+                        }
+                        message = stream.next() => {
+                            last_rx = Instant::now();
+                            match message {
+                                Some(Ok(Message::Binary(bytes))) => {
+                                    if let Ok(frame) = Frame::decode(&bytes) {
+                                        self.on_frame(frame);
+                                    }
+                                }
+                                Some(Ok(Message::Close(frame))) => break frame.map_or(Closed::Lost, |f| Closed::Code(u16::from(f.code))),
+                                Some(Ok(_)) => {}
+                                Some(Err(_)) | None => break Closed::Lost,
+                            }
+                        }
                     }
                 }
             }
         };
-        let _ = lock(&self.core).out.take().map(|tx| tx.send(Out::Close));
+        let out = {
+            let mut core = lock(&self.core);
+            if core.out_conn == conn { core.out.take() } else { None }
+        };
+        if let Some(tx) = out {
+            let _ = tx.send(Out::Close);
+        }
         let _ = tokio::time::timeout(CLOSE_TIMEOUT, writer).await;
         conn_cancel.cancel();
-        self.disconnected();
+        self.disconnected(conn);
         closed
+    }
+}
+
+/// 회수가 아닌 링크의 역할을 기억하고 정리 완료 표시를 지운다(다시 초대된 경우).
+fn remember_role(store: &SyncStore, link: &ServerLink) {
+    if link.state == LinkState::Revoked {
+        return;
+    }
+    let next = store::AccessRecord { role: link.role, revoke_cleaned: false };
+    if store.read_access().ok().flatten().as_ref() != Some(&next) {
+        let _ = store.write_access(&next);
     }
 }
 
@@ -651,8 +761,7 @@ async fn connection_loop(inner: Arc<Inner>, cancel: CancellationToken) {
             }
             continue;
         };
-        if link.state == LinkState::Revoked {
-            inner.set_state(SyncState::Revoked);
+        if link.state == LinkState::Revoked && inner.sync_revocation().await {
             return;
         }
         let Ok(auth) = inner.client.live_auth(&link) else {
@@ -713,13 +822,10 @@ async fn connection_loop(inner: Arc<Inner>, cancel: CancellationToken) {
     }
 }
 
-/// 서버 기준 경로(`docs/…`) → 문서 폴더 기준 경로. 문서 폴더 밖이면 None.
+/// 서버 기준 경로(`docs/…`) → 문서 폴더 기준 경로. 문서 폴더 밖이거나 안전하지 않은 형식(`\`·`:`·절대 경로·`..`)이면 None.
 pub(crate) fn to_docs_rel(prefix: &str, repo_path: &str) -> Option<String> {
     let rel = repo_path.strip_prefix(prefix)?;
-    if rel.is_empty() || rel.split('/').any(|s| s.is_empty() || s.starts_with('.') && s != ".gitkeep") {
-        return None;
-    }
-    Some(rel.to_string())
+    docs::is_safe_rel(rel).then(|| rel.to_string())
 }
 
 pub(crate) fn random_id() -> String {

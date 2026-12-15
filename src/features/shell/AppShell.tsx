@@ -46,9 +46,10 @@ function ShellLayout({ project, view, onViewChange }: ShellLayoutProps) {
   // Why: 연결된 프로젝트는 docId가 문서의 1차 키다. 이름 변경·이동으로 경로만 바뀌면 편집기를 다시 그리지 않는다.
   const editorKey = project.path + (linked && docId ? `#${docId}` : (path ?? ""));
 
+  // Why: 셸을 새로 그린 뒤(프로젝트 전환)와 편집기를 닫은 뒤(문서 삭제·권한 없어짐) 요청이 있으면 주 영역에 포커스를 준다.
   useEffect(() => {
     if (takeMainFocusRequest()) mainRef.current?.focus();
-  }, []);
+  }, [path]);
 
   async function openSettings() {
     if (view === "settings") return;

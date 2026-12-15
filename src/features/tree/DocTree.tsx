@@ -285,6 +285,7 @@ export function DocTree() {
             onSelect={(action) => onMenuSelect(node, action)}
             getReturnElement={() => itemEl(node.path)}
             disabledReason={gate(node.path)}
+            renameDisabledReason={gate(parentOf(node.path))}
           />
         </div>
         {children.length > 0 && (

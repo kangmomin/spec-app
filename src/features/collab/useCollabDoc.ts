@@ -54,6 +54,8 @@ type Live = {
   seq: number;
   queue: Uint8Array[];
   sending: Promise<void> | null;
+  /** push가 바뀐 세션 오류를 받았다(reset을 받지 못한 경우) */
+  onStale: (session: string) => void;
 };
 
 function drain(live: Live): Promise<void> {
@@ -63,10 +65,12 @@ function drain(live: Live): Promise<void> {
       const batch = live.queue.length > MERGE_AT ? live.queue.splice(0) : live.queue.splice(0, 1);
       const update = batch.length === 1 ? batch[0] : Y.mergeUpdates(batch);
       live.seq += 1;
+      const session = live.session;
       try {
-        await collabPush(live.session, live.seq, update);
-      } catch {
-        // Why: 세션이 바뀌었거나(reset) 디스크 오류다. Rust가 reset으로 다시 맞추고, flush가 디스크 오류를 알린다.
+        await collabPush(session, live.seq, update);
+      } catch (e) {
+        // Why: CONFLICT = 이미 바뀐 세션이다. 문서를 다시 연다. 그 밖(디스크 오류)은 flush가 알린다.
+        if (toAppError(e).code === "CONFLICT") live.onStale(session);
       }
     }
   };
@@ -92,18 +96,33 @@ function goneOf(json: Record<string, unknown>): GoneReason {
   return json.reason === "hidden" || json.reason === "unsupported" ? json.reason : "deleted";
 }
 
-/** 세션 channel ↔ Y.Doc. 남의 update는 다시 보내지 않고, 읽기 전용이면 로컬 변경을 보내지 않는다 */
-export function useCollabDoc(path: string, docId: string | null): CollabDoc {
+/**
+ * 세션 channel ↔ Y.Doc. 남의 update는 다시 보내지 않고, 읽기 전용이면 로컬 변경을 보내지 않는다.
+ * `canSend` = 서버 권한(링크)으로 이 문서를 바꿀 수 있는지.
+ */
+export function useCollabDoc(path: string, docId: string | null, canSend = true): CollabDoc {
   const [state, setState] = useState<CollabState>(OPENING);
+  const [opening, setOpening] = useState(0);
   const live = useRef<Live | null>(null);
   const open = useEffectEvent((onMessage: (message: ArrayBuffer) => void) => collabOpen(path, docId, onMessage));
+  const sendAllowed = useEffectEvent(() => canSend);
   // Why: 세션은 docId에 묶인다. 이름 변경·이동으로 경로만 바뀌면 다시 열지 않는다. docId가 없는 문서만 경로로 연다.
   const openKey = docId ?? `path:${path}`;
 
   useEffect(() => {
-    const current: Live = { session: null, doc: null, editable: false, seq: 0, queue: [], sending: null };
-    live.current = current;
     let closed = false;
+    const current: Live = {
+      session: null,
+      doc: null,
+      editable: false,
+      seq: 0,
+      queue: [],
+      sending: null,
+      onStale: (session) => {
+        if (!closed && current.session === session) setOpening((n) => n + 1);
+      },
+    };
+    live.current = current;
     let early: ArrayBuffer[] | null = [];
     let detach: (() => void) | null = null;
 
@@ -112,7 +131,7 @@ export function useCollabDoc(path: string, docId: string | null): CollabDoc {
       const doc = new Y.Doc();
       Y.applyUpdate(doc, update, REMOTE);
       const onUpdate = (change: Uint8Array, origin: unknown) => {
-        if (origin === REMOTE || closed || !current.editable) return;
+        if (origin === REMOTE || closed || !current.editable || !sendAllowed()) return;
         current.queue.push(change);
         void drain(current);
       };
@@ -219,7 +238,7 @@ export function useCollabDoc(path: string, docId: string | null): CollabDoc {
         if (current.session !== null) void collabClose(current.session).catch(() => {});
       });
     };
-  }, [openKey]);
+  }, [openKey, opening]);
 
   const flush = useCallback(async () => {
     const current = live.current;

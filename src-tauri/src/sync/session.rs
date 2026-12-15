@@ -23,13 +23,16 @@ use yrs::{Doc, ReadTxn, StateVector, Transact, Update};
 
 use super::client::{Limiter, Ws};
 use super::docs::{self as md, render_from_state};
-use super::store::{self, LocalDoc, LogOp, write_backup};
+use super::store::{self, DocFlags, LocalDoc, LogOp, write_backup};
 use super::{ChannelSink, CollabOpened, CollabReason, Core, Inner, NoticeKind, SyncEvent, SyncState, lock, random_id};
 
-/// 연결 하나에서 background join으로 동시에 열어 두는 문서 수(서버 상한 50보다 낮게).
-const MAX_BACKGROUND: usize = 40;
+/// 서버가 연결 1개에 열어 두는 문서 방 상한. 열린 문서와 background join을 합쳐 이 아래로 둔다.
+const ROOM_LIMIT: usize = 50;
 /// `collab_open`이 `joined`를 기다리는 상한. 넘으면 `connecting`으로 열고 뒤에 `ready`를 보낸다.
 const JOIN_WAIT: Duration = Duration::from_secs(8);
+/// reset 직전 백업을 다시 확인하는 횟수(백업하는 동안 들어온 편집).
+const HELD_BACKUP_TRIES: usize = 3;
+const SESSION_CHANGED_MESSAGE: &str = "편집 세션이 바뀌었습니다. 문서를 다시 여십시오";
 
 /// 쓰기 작업으로 보내는 일.
 pub(crate) enum Out {
@@ -70,6 +73,10 @@ pub(crate) struct DocEntry {
     /// 0 = 없음, 1 = 첫 TOO_LARGE 백업·reset 함, 2 = 읽기 전용.
     pub too_large: u8,
     pub resetting: bool,
+    /// 다시 만들기를 시작할 때(백업한 내용)의 sv. reset 때 이보다 바뀌었으면 그 사이 편집을 다시 백업한다.
+    pub reset_from: Vec<u8>,
+    /// 백업하지 못해 서버와 맞추지 않은 문서. 이번 연결에서는 다시 join하지 않는다.
+    pub hold: bool,
     pub pending_since: Option<Instant>,
     pub last_sent: Option<u64>,
     pub acked_latest: bool,
@@ -97,6 +104,8 @@ impl DocEntry {
             editable: true,
             too_large: 0,
             resetting: false,
+            reset_from: Vec::new(),
+            hold: false,
             pending_since: None,
             last_sent: None,
             acked_latest: true,
@@ -109,25 +118,26 @@ impl DocEntry {
         }
     }
 
-    fn from_local(local: &LocalDoc, unconfirmed: bool, path: Option<String>) -> Self {
+    /// 디스크의 로컬 Y로 만든다. 상태를 적용하지 못하면 None(그 파일은 건드리지 않는다).
+    pub(crate) fn from_local(local: &LocalDoc, flags: &DocFlags, path: Option<String>) -> Option<Self> {
         let mut entry = Self::empty(path);
         let doc = ydoc::new_doc(None);
-        if ydoc::apply_update(&doc, &local.state).is_ok() {
-            entry.doc = doc;
-            entry.has_state = true;
-        }
+        ydoc::apply_update(&doc, &local.state).ok()?;
+        entry.doc = doc;
+        entry.has_state = true;
         entry.generation = local.generation.clone();
         entry.client_id = local.client_id;
-        if local.client_id != 0 {
+        entry.mine = flags.mine.clone();
+        if local.client_id != 0 && !entry.mine.contains(&local.client_id) {
             entry.mine.push(local.client_id);
         }
         entry.acked_sv = local.acked_sv.clone();
         entry.md_sv = local.md_sv.clone();
-        entry.unconfirmed = unconfirmed;
-        if local.is_pending() || unconfirmed {
+        entry.unconfirmed = flags.unconfirmed;
+        if entry.unsaved() {
             entry.pending_since = Some(Instant::now());
         }
-        entry
+        Some(entry)
     }
 
     fn sv(&self) -> StateVector {
@@ -145,6 +155,11 @@ impl DocEntry {
     /// 서버에 저장되었다고 확인하지 못한 내 편집이 있다.
     pub(crate) fn unsaved(&self) -> bool {
         self.has_state && (self.unconfirmed || store::is_ahead(&self.sv(), &store::decode_sv(&self.acked_sv), &self.mine))
+    }
+
+    /// 기록 전에 `saved`를 기다릴 문서. 두 번째 TOO_LARGE 뒤의 변경은 서버가 받지 않으므로 기다리지 않는다.
+    pub(crate) fn awaiting_save(&self) -> bool {
+        self.unsaved() && self.too_large < 2 && !self.hold
     }
 
     fn editable_now(&self) -> bool {
@@ -169,6 +184,10 @@ impl DocEntry {
         matches!(self.join, Join::Joined { .. })
     }
 
+    pub(crate) fn flags(&self) -> DocFlags {
+        DocFlags { unconfirmed: self.unconfirmed, mine: self.mine.clone() }
+    }
+
     pub(crate) fn local_doc(&self, with_state: bool) -> LocalDoc {
         LocalDoc {
             generation: self.generation.clone(),
@@ -184,13 +203,28 @@ impl DocEntry {
         self.outbox_editors.clear();
     }
 
+    fn release_waiters(&mut self) {
+        for waiter in self.waiters.drain(..) {
+            let _ = waiter.send(());
+        }
+    }
+
     pub(crate) fn on_disconnect(&mut self) {
         self.join = Join::None;
         self.clear_outbox();
         self.last_sent = None;
         self.acked_latest = true;
+        self.hold = false;
         self.waiters.clear();
     }
+}
+
+/// 다시 만들기 시작의 결과.
+pub(crate) enum RebuildStep {
+    /// 끝(이미 leave·join을 보냈거나, 다시 만들지 않기로 함).
+    Done,
+    /// 이 백업이 성공하면 다시 만든다.
+    Backup(BackupItem),
 }
 
 impl Core {
@@ -219,15 +253,17 @@ impl Core {
         if self.out.is_none() {
             return;
         }
+        // Why: 서버의 연결당 방 상한은 열린 문서와 background를 합친 수다.
+        let open = self.docs.values().filter(|e| e.join != Join::None && !e.background()).count();
         let active = self.docs.values().filter(|e| e.background()).count();
         let mut ids: Vec<String> = self
             .docs
             .iter()
-            .filter(|(_, e)| e.sessions.is_empty() && e.join == Join::None && e.unsaved())
+            .filter(|(_, e)| e.sessions.is_empty() && e.join == Join::None && e.awaiting_save())
             .map(|(id, _)| id.clone())
             .collect();
         ids.sort();
-        for id in ids.into_iter().take(MAX_BACKGROUND.saturating_sub(active)) {
+        for id in ids.into_iter().take(ROOM_LIMIT.saturating_sub(open).saturating_sub(active)) {
             let Some(entry) = self.docs.get(&id) else { continue };
             let frame = join_frame(&id, entry, true);
             if self.send_server(frame)
@@ -238,8 +274,32 @@ impl Core {
         }
     }
 
+    /// 로컬 Y를 서버 상태로 다시 만들기 시작한다. `backup`이면 먼저 백업할 내용을 돌려주고 leave·join은 백업 뒤로 미룬다.
+    pub(crate) fn begin_rebuild(&mut self, doc_id: &str, backup: bool) -> RebuildStep {
+        let Some(entry) = self.docs.get_mut(doc_id) else { return RebuildStep::Done };
+        if entry.resetting {
+            return RebuildStep::Done;
+        }
+        if !backup {
+            entry.reset_from = entry.sv_bytes();
+            self.start_rebuild(doc_id);
+            return RebuildStep::Done;
+        }
+        let Some(item) = Inner::backup_item(self, doc_id) else {
+            // Why: 경로를 모르면 백업할 수 없다. 보내지 않은 변경을 지키려고 다시 만들지 않는다.
+            self.abort_rebuild(doc_id);
+            return RebuildStep::Done;
+        };
+        if let Some(entry) = self.docs.get_mut(doc_id) {
+            // Why: 백업하는 동안의 편집은 옛 Y에 넣어 두고 서버로 보내지 않는다(resetting).
+            entry.resetting = true;
+            entry.reset_from = entry.sv_bytes();
+        }
+        RebuildStep::Backup(item)
+    }
+
     /// 로컬 Y를 서버 상태로 다시 만든다: leave 뒤 빈 sv로 다시 join(받은 전체 상태로 `reset`).
-    fn start_rebuild(&mut self, doc_id: &str) {
+    pub(crate) fn start_rebuild(&mut self, doc_id: &str) {
         let connected = self.out.is_some();
         let Some(entry) = self.docs.get_mut(doc_id) else { return };
         entry.resetting = true;
@@ -257,6 +317,20 @@ impl Core {
         }
         self.send_server(join);
     }
+
+    /// 백업하지 못했다: 로컬 Y를 그대로 두고 이번 연결에서는 서버와 맞추지 않는다.
+    pub(crate) fn abort_rebuild(&mut self, doc_id: &str) {
+        let Some(entry) = self.docs.get_mut(doc_id) else { return };
+        let was_joined = entry.join != Join::None;
+        entry.resetting = false;
+        entry.hold = true;
+        entry.join = Join::None;
+        entry.clear_outbox();
+        entry.release_waiters();
+        if was_joined {
+            self.send_server(Frame::new(FrameKind::Leave, doc_id));
+        }
+    }
 }
 
 fn join_frame(doc_id: &str, entry: &DocEntry, background: bool) -> Frame {
@@ -265,8 +339,15 @@ fn join_frame(doc_id: &str, entry: &DocEntry, background: bool) -> Frame {
     if background { frame.with_json(&json!({ "background": true })) } else { frame }
 }
 
-fn update_is_empty(update: &[u8]) -> bool {
-    Update::decode_v1(update).map(|u| u.is_empty()).unwrap_or(true)
+/// `diff`에 서버가 모르는 변경이 있는지: 서버 sv 밖의 블록, 또는 서버가 보낸 update의 delete set에 없는 삭제.
+// Why: diff는 로컬의 delete set 전부를 담는다. 삭제를 한 번이라도 한 문서는 join할 때마다 빈 변경을 다시 보내게 된다.
+pub(crate) fn adds_to_server(local_sv: &StateVector, server_sv: &StateVector, diff: &[u8], server_update: &[u8]) -> bool {
+    if local_sv.iter().any(|(client, clock)| *clock > server_sv.get(client)) {
+        return true;
+    }
+    let Ok(diff) = Update::decode_v1(diff) else { return true };
+    let server = Update::decode_v1(server_update).unwrap_or_default();
+    !diff.delete_set().diff(server.delete_set()).is_empty()
 }
 
 #[derive(Deserialize)]
@@ -350,6 +431,23 @@ pub(crate) async fn writer_loop(
     let _ = sink.close().await;
 }
 
+fn read_only_result(session: &str, path: &str, reason: CollabReason, doc_id: &str, title: &str) -> CollabOpened {
+    CollabOpened {
+        session: session.to_string(),
+        doc_id: doc_id.to_string(),
+        generation: String::new(),
+        path: path.to_string(),
+        title: title.to_string(),
+        editable: false,
+        reason: Some(reason),
+        update: Vec::new(),
+    }
+}
+
+fn local_save_error() -> AppError {
+    AppError::new(ErrorCode::Io, "로컬 저장을 끝내지 못했습니다")
+}
+
 impl Inner {
     fn has_outbox(&self, doc_id: &str) -> bool {
         lock(&self.core).docs.get(doc_id).is_some_and(|e| !e.outbox.is_empty())
@@ -394,7 +492,7 @@ impl Inner {
         let inner = self.clone();
         let doc_id = doc_id.to_string();
         let delay = self.options.md_debounce;
-        tokio::spawn(async move {
+        self.spawn_bg(async move {
             tokio::time::sleep(delay).await;
             let _ = inner.write_md(&doc_id).await;
         });
@@ -413,7 +511,8 @@ impl Inner {
             let path = core.paths.get(doc_id).cloned();
             let Some(entry) = core.docs.get_mut(doc_id) else { return Ok(false) };
             entry.md_scheduled = false;
-            if !entry.has_state {
+            // Why: 다시 만드는 동안의 Y는 버릴 상태다. reset 뒤에 새 상태로 쓴다.
+            if !entry.has_state || entry.resetting {
                 return Ok(false);
             }
             let sv = entry.sv_bytes();
@@ -423,7 +522,7 @@ impl Inner {
             (entry.state(), sv, path.or_else(|| entry.path.clone()))
         };
         let Some(path) = path else { return Ok(false) };
-        let file = md::fs_path(self.ctx.docs_dir(), &path);
+        let Some(file) = md::checked_path(self.ctx.docs_dir(), &path) else { return Ok(false) };
         let current = fs::read(&file).ok();
         let Some(base) = self.store.load_base(doc_id)?.or_else(|| current.clone()) else { return Ok(false) };
         let bytes = render_from_state(&base, &state)?;
@@ -436,44 +535,84 @@ impl Inner {
         let mut core = lock(&self.core);
         if let Some(entry) = core.docs.get_mut(doc_id) {
             entry.md_sv = sv;
-            self.log.post(LogOp::Meta(doc_id.to_string(), entry.local_doc(false), entry.unconfirmed));
+            self.log.post(LogOp::Meta(doc_id.to_string(), entry.local_doc(false), entry.flags()));
         }
         Ok(true)
     }
 
     /// 백업 폴더 1개에 문서들을 `render_doc` 결과로 남긴다. 돌려주는 값 = 화면에 보일 폴더 경로.
-    pub(crate) fn backup_items(&self, items: &[BackupItem], raw: &[(String, Vec<u8>)]) -> Option<String> {
+    /// 하나라도 쓰지 못하면 폴더를 만들지 않고 실패한다(부른 쪽은 그 문서를 지우거나 다시 만들지 않는다).
+    pub(crate) fn backup_items(&self, items: &[BackupItem], raw: &[(String, Vec<u8>)]) -> Result<Option<String>, AppError> {
         if items.is_empty() && raw.is_empty() {
-            return None;
+            return Ok(None);
         }
-        let tmp = self.store.begin_backup().ok()?;
-        for (path, doc_id, state) in items {
-            let file = md::fs_path(self.ctx.docs_dir(), path);
-            let base = self.store.load_base(doc_id).ok().flatten().or_else(|| fs::read(&file).ok());
-            let content = base
-                .and_then(|b| render_from_state(&b, state).ok())
-                .or_else(|| collab::update_to_markdown(state).ok().map(String::into_bytes))
-                .unwrap_or_default();
-            let _ = write_backup(&tmp, path, &content);
+        let tmp = self.store.begin_backup()?;
+        let written = (|| -> Result<(), AppError> {
+            for (path, doc_id, state) in items {
+                write_backup(&tmp, path, &self.render_backup(path, doc_id, state)?)?;
+            }
+            for (path, bytes) in raw {
+                write_backup(&tmp, path, bytes)?;
+            }
+            Ok(())
+        })();
+        if let Err(e) = written {
+            self.store.abort_backup(&tmp);
+            return Err(e);
         }
-        for (path, bytes) in raw {
-            let _ = write_backup(&tmp, path, bytes);
-        }
-        let dir = self.store.finish_backup(&tmp).ok()?;
-        Some(self.store.display_path(&dir))
+        let dir = match self.store.finish_backup(&tmp) {
+            Ok(dir) => dir,
+            Err(e) => {
+                self.store.abort_backup(&tmp);
+                return Err(e);
+            }
+        };
+        Ok(Some(self.store.display_path(&dir)))
     }
 
-    fn backup_and_notify(&self, items: Vec<BackupItem>) {
-        let count = items.len();
-        if let Some(dir) = self.backup_items(&items, &[]) {
-            self.notice(NoticeKind::BackedUp, None, count, Some(dir));
+    /// 백업 내용: base(또는 지금 파일)의 front matter + Y 본문. 속성을 읽을 수 없으면 본문만. 그것도 못 하면 실패(빈 내용을 쓰지 않음).
+    fn render_backup(&self, path: &str, doc_id: &str, state: &[u8]) -> Result<Vec<u8>, AppError> {
+        let file = md::fs_path(self.ctx.docs_dir(), path);
+        let bases = [self.store.load_base(doc_id).ok().flatten(), fs::read(&file).ok()];
+        for base in bases.into_iter().flatten() {
+            if let Ok(bytes) = render_from_state(&base, state) {
+                return Ok(bytes);
+            }
         }
+        collab::update_to_markdown(state).map(String::into_bytes).map_err(|e| AppError::new(ErrorCode::Io, e.to_string()))
     }
 
-    fn backup_item(core: &Core, doc_id: &str) -> Option<BackupItem> {
+    pub(crate) fn backup_item(core: &Core, doc_id: &str) -> Option<BackupItem> {
         let entry = core.docs.get(doc_id)?;
         let path = core.paths.get(doc_id).cloned().or_else(|| entry.path.clone())?;
         Some((path, doc_id.to_string(), entry.state()))
+    }
+
+    /// 로컬 Y를 서버 상태로 다시 만든다. `backup`이면 먼저 백업하고, 백업하지 못하면 다시 만들지 않는다(알림 없음).
+    pub(crate) fn rebuild(self: &Arc<Self>, doc_id: &str, backup: bool) {
+        let item = match lock(&self.core).begin_rebuild(doc_id, backup) {
+            RebuildStep::Done => return,
+            RebuildStep::Backup(item) => item,
+        };
+        match self.backup_items(&[item], &[]) {
+            Ok(dir) => {
+                lock(&self.core).start_rebuild(doc_id);
+                if let Some(dir) = dir {
+                    self.notice(NoticeKind::BackedUp, None, 1, Some(dir));
+                }
+            }
+            Err(_) => self.keep_local(doc_id),
+        }
+    }
+
+    /// 백업하지 못해 다시 만들지 않는다: 로컬 Y를 그대로 두고 `.md`를 로컬 Y에 맞춘다.
+    fn keep_local(self: &Arc<Self>, doc_id: &str) {
+        let mut guard = lock(&self.core);
+        let core = &mut *guard;
+        core.abort_rebuild(doc_id);
+        if let Some(entry) = core.docs.get_mut(doc_id) {
+            self.schedule_md(entry, doc_id);
+        }
     }
 
     // ---------- 시작·재연결 ----------
@@ -486,6 +625,7 @@ impl Inner {
     }
 
     /// 디스크의 로컬 Y를 불러온다. `.md`가 Y와 다르면 다시 쓰고, 보내지 않은 변경이 없으면 Y를 지운다.
+    /// 불러오지 못한 Y와 `.md`를 쓰지 못한 Y는 지우지 않는다.
     pub(crate) async fn load_local_docs(self: &Arc<Self>) {
         let ids = self.store.local_doc_ids();
         if ids.is_empty() {
@@ -493,14 +633,14 @@ impl Inner {
         }
         let mut scanned: Option<HashMap<String, String>> = None;
         for id in ids {
-            let Ok(Some((local, unconfirmed))) = self.store.load_doc_full(&id) else { continue };
+            let Ok(Some((local, flags))) = self.store.load_doc_full(&id) else { continue };
             let known = lock(&self.core).paths.get(&id).cloned();
             let path = known.or_else(|| scanned.get_or_insert_with(|| self.scan_doc_ids()).get(&id).cloned());
-            let entry = DocEntry::from_local(&local, unconfirmed, path);
+            let Some(entry) = DocEntry::from_local(&local, &flags, path) else { continue };
             let unsaved = entry.unsaved();
             lock(&self.core).docs.insert(id.clone(), entry);
-            let _ = self.write_md(&id).await;
-            if !unsaved {
+            let written = self.write_md(&id).await;
+            if !unsaved && written.is_ok() {
                 lock(&self.core).docs.remove(&id);
                 let _ = self.log.send(LogOp::Delete(id)).await;
             }
@@ -528,9 +668,11 @@ impl Inner {
             if core.docs.contains_key(&id) {
                 continue;
             }
-            if let Ok(Some((local, unconfirmed))) = self.store.load_doc_full(&id) {
+            if let Ok(Some((local, flags))) = self.store.load_doc_full(&id) {
                 let path = core.paths.get(&id).cloned();
-                core.docs.insert(id, DocEntry::from_local(&local, unconfirmed, path));
+                if let Some(entry) = DocEntry::from_local(&local, &flags, path) {
+                    core.docs.insert(id, entry);
+                }
             }
         }
         let open: Vec<String> =
@@ -558,8 +700,8 @@ impl Inner {
                 if !entry.has_state {
                     continue;
                 }
-                let op = if entry.unsaved() || !entry.sessions.is_empty() {
-                    LogOp::Save(id.clone(), entry.local_doc(true), entry.unconfirmed)
+                let op = if entry.unsaved() || !entry.sessions.is_empty() || entry.resetting {
+                    LogOp::Save(id.clone(), entry.local_doc(true), entry.flags())
                 } else {
                     LogOp::Delete(id.clone())
                 };
@@ -576,30 +718,20 @@ impl Inner {
         let file = md::fs_path(self.ctx.docs_dir(), rel.as_str());
         let bytes = fs::read(&file).ok();
         let parsed = bytes.as_deref().map(frontmatter::parse);
-        let session = random_id();
+        let mut session = random_id();
         let mut title = match &parsed {
             Some(Ok(p)) => p.meta.title.clone(),
             _ => file_stem(rel.as_str()),
-        };
-        let read_only = |reason: CollabReason, doc_id: &str, title: &str| CollabOpened {
-            session: session.clone(),
-            doc_id: doc_id.to_string(),
-            generation: String::new(),
-            path: rel.as_str().to_string(),
-            title: title.to_string(),
-            editable: false,
-            reason: Some(reason),
-            update: Vec::new(),
         };
         let by_param = doc_id.is_some();
         let doc_id = match (doc_id, &parsed) {
             (Some(id), _) => id.to_string(),
             (None, Some(Ok(p))) => p.meta.id.clone(),
-            (None, Some(Err(_))) => return Ok(read_only(CollabReason::MetaError, "", &title)),
+            (None, Some(Err(_))) => return Ok(read_only_result(&session, rel.as_str(), CollabReason::MetaError, "", &title)),
             (None, None) => return Err(AppError::not_found()),
         };
         if !codes::is_valid_doc_id(&doc_id) {
-            return Ok(read_only(CollabReason::Unsupported, &doc_id, &title));
+            return Ok(read_only_result(&session, rel.as_str(), CollabReason::Unsupported, &doc_id, &title));
         }
         let mut result_path = rel.as_str().to_string();
         if let Some(manifest) = self.store.read_manifest()? {
@@ -609,17 +741,16 @@ impl Inner {
                 .iter()
                 .filter(|e| e.kind == store::ManifestKind::Doc && e.doc_id.as_deref() == Some(doc_id.as_str()))
                 .collect();
-            let Some(entry) = found.first() else { return Ok(read_only(CollabReason::NotInManifest, &doc_id, &title)) };
-            let Some(server_path) = super::to_docs_rel(&prefix, &entry.path) else {
-                return Ok(read_only(CollabReason::NotInManifest, &doc_id, &title));
-            };
+            let not_in_manifest = |title: &str| read_only_result(&session, rel.as_str(), CollabReason::NotInManifest, &doc_id, title);
+            let Some(entry) = found.first() else { return Ok(not_in_manifest(&title)) };
+            let Some(server_path) = super::to_docs_rel(&prefix, &entry.path) else { return Ok(not_in_manifest(&title)) };
             if found.len() > 1 || entry.syncable == Some(false) {
-                return Ok(read_only(CollabReason::Unsupported, &doc_id, &title));
+                return Ok(read_only_result(&session, rel.as_str(), CollabReason::Unsupported, &doc_id, &title));
             }
             if server_path != result_path {
                 // Why: docId 없이 연 경로가 서버의 그 문서 경로와 다르면 서버에 없는 파일이다(같은 id를 가진 사본 등).
                 if !by_param {
-                    return Ok(read_only(CollabReason::NotInManifest, &doc_id, &title));
+                    return Ok(not_in_manifest(&title));
                 }
                 result_path = server_path;
                 if let Ok(b) = fs::read(md::fs_path(self.ctx.docs_dir(), &result_path))
@@ -630,13 +761,27 @@ impl Inner {
             }
         }
         let file = md::fs_path(self.ctx.docs_dir(), &result_path);
+        if !lock(&self.core).docs.contains_key(&doc_id) {
+            // Why: 방금 닫힌 문서의 로컬 Y 삭제가 쓰기 대기열에 남아 있을 수 있다. 끝난 뒤에 디스크를 읽는다.
+            let _ = self.log.send(LogOp::Barrier).await;
+        }
+        let mut quarantined = None;
         let waiter = {
             let mut guard = lock(&self.core);
             let core = &mut *guard;
             if !core.docs.contains_key(&doc_id) {
-                let entry = match self.store.load_doc_full(&doc_id).ok().flatten() {
-                    Some((local, unconfirmed)) => DocEntry::from_local(&local, unconfirmed, Some(result_path.clone())),
-                    None => DocEntry::empty(Some(result_path.clone())),
+                let entry = match self.store.load_doc_full(&doc_id) {
+                    Ok(Some((local, flags))) => DocEntry::from_local(&local, &flags, Some(result_path.clone())),
+                    Ok(None) => None,
+                    Err(_) => None,
+                };
+                let entry = match entry {
+                    Some(entry) => entry,
+                    None => {
+                        // Why: 읽을 수 없는 로컬 Y를 서버 상태로 덮어 지우지 않는다. 백업 폴더로 옮긴 뒤 새로 받는다.
+                        quarantined = self.store.quarantine_doc(&doc_id)?;
+                        DocEntry::empty(Some(result_path.clone()))
+                    }
                 };
                 core.docs.insert(doc_id.clone(), entry);
             }
@@ -663,7 +808,7 @@ impl Inner {
                     entry.waiters.push(tx);
                     waiter = Some(rx);
                 }
-                Join::None if connected => {
+                Join::None if connected && !entry.hold => {
                     let frame = join_frame(&doc_id, entry, false);
                     entry.join = Join::Joining { background: false };
                     let (tx, rx) = oneshot::channel();
@@ -676,13 +821,22 @@ impl Inner {
             core.sessions.insert(session.clone(), SessionInfo { doc_id: doc_id.clone(), sink: channel, waiting_ready: false });
             waiter
         };
+        if let Some(dir) = quarantined {
+            self.notice(NoticeKind::BackedUp, None, 1, Some(self.store.display_path(&dir)));
+        }
         if let Some(rx) = waiter {
             let _ = tokio::time::timeout(JOIN_WAIT, rx).await;
         }
         let mut guard = lock(&self.core);
         let core = &mut *guard;
+        // Why: 기다리는 동안 reset이 세션을 바꾸었으면 화면은 옛 세션을 모른다. 새 세션을 돌려준다.
+        while let Some(next) = core.retired.remove(&session) {
+            session = next;
+        }
         let state = core.state;
-        let Some(entry) = core.docs.get(&doc_id) else { return Ok(read_only(CollabReason::NotInManifest, &doc_id, &title)) };
+        let Some(entry) = core.docs.get(&doc_id) else {
+            return Ok(read_only_result(&session, &result_path, CollabReason::NotInManifest, &doc_id, &title));
+        };
         if entry.has_state && !entry.resetting {
             return Ok(CollabOpened {
                 session,
@@ -716,10 +870,14 @@ impl Inner {
         let done = {
             let mut guard = lock(&self.core);
             let core = &mut *guard;
+            if core.retired.contains_key(session) {
+                // Why: reset 뒤 옛 세션의 편집은 새 Y에 맞지 않는다. 화면이 알고 문서를 다시 열게 한다.
+                return Err(AppError::new(ErrorCode::Conflict, SESSION_CHANGED_MESSAGE));
+            }
             let Some(info) = core.sessions.get(session) else { return Ok(()) };
             let doc_id = info.doc_id.clone();
             let Some(entry) = core.docs.get_mut(&doc_id) else { return Ok(()) };
-            if !entry.has_state || entry.resetting || !entry.editable_now() {
+            if !entry.has_state || !entry.editable_now() {
                 return Ok(());
             }
             let before = entry.sv();
@@ -731,25 +889,12 @@ impl Inner {
                     let id = client.get();
                     if !entry.mine.contains(&id) {
                         entry.mine.push(id);
+                        new_client = true;
                     }
                     new_client |= entry.client_id != id;
                     entry.client_id = id;
                 }
             }
-            entry.unconfirmed = true;
-            entry.pending_since.get_or_insert_with(Instant::now);
-            entry.log_bytes += update.len() as u64 + 8;
-            let compact = entry.log_bytes > self.options.log_compact_bytes;
-            let done = if compact {
-                entry.log_bytes = 0;
-                self.log.send(LogOp::Save(doc_id.clone(), entry.local_doc(true), true))
-            } else {
-                if new_client {
-                    self.log.post(LogOp::Meta(doc_id.clone(), entry.local_doc(false), true));
-                }
-                self.log.send(LogOp::Append(doc_id.clone(), update.clone()))
-            };
-            self.schedule_md(entry, &doc_id);
             let frame = Frame::new(FrameKind::Update, &doc_id).with_bin(update.clone());
             if let Ok(bytes) = frame.encode() {
                 for other in entry.sessions.iter().filter(|s| s.as_str() != session) {
@@ -758,24 +903,48 @@ impl Inner {
                     }
                 }
             }
-            Self::queue_outbox(core, &doc_id, update, Some((session.to_string(), seq)));
-            done
+            if entry.resetting {
+                // Why: 다시 만드는 동안의 편집은 옛 Y에만 넣고(reset 때 백업) 서버로 보내지 않는다.
+                if new_client {
+                    self.log.post(LogOp::Meta(doc_id.clone(), entry.local_doc(false), entry.flags()));
+                }
+                self.log.send(LogOp::Append(doc_id.clone(), update))
+            } else {
+                // Why: 지우기만 한 편집은 clock이 늘지 않는다. saved 뒤 첫 편집에서 "확인 안 됨"을 먼저 디스크에 남긴다.
+                let first_unconfirmed = !entry.unconfirmed;
+                entry.unconfirmed = true;
+                entry.pending_since.get_or_insert_with(Instant::now);
+                entry.log_bytes += update.len() as u64 + 8;
+                let compact = entry.log_bytes > self.options.log_compact_bytes;
+                let done = if compact {
+                    entry.log_bytes = 0;
+                    self.log.send(LogOp::Save(doc_id.clone(), entry.local_doc(true), entry.flags()))
+                } else {
+                    if new_client || first_unconfirmed {
+                        self.log.post(LogOp::Meta(doc_id.clone(), entry.local_doc(false), entry.flags()));
+                    }
+                    self.log.send(LogOp::Append(doc_id.clone(), update.clone()))
+                };
+                self.schedule_md(entry, &doc_id);
+                Self::queue_outbox(core, &doc_id, update, Some((session.to_string(), seq)));
+                done
+            }
         };
-        done.await.map_err(|_| AppError::new(ErrorCode::Io, "로컬 저장을 끝내지 못했습니다"))?
+        done.await.map_err(|_| local_save_error())?
     }
 
     pub(crate) async fn flush(&self, session: &str) -> Result<(), AppError> {
         if !lock(&self.core).sessions.contains_key(session) {
             return Ok(());
         }
-        self.log.send(LogOp::Barrier).await.map_err(|_| AppError::new(ErrorCode::Io, "로컬 저장을 끝내지 못했습니다"))?
+        self.log.send(LogOp::Barrier).await.map_err(|_| local_save_error())?
     }
 
     pub(crate) async fn close(self: &Arc<Self>, session: &str) -> Result<(), AppError> {
         let doc_id = {
             let mut guard = lock(&self.core);
             let core = &mut *guard;
-            if core.retired.remove(session) {
+            if core.retired.remove(session).is_some() {
                 return Ok(());
             }
             let Some(info) = core.sessions.remove(session) else { return Ok(()) };
@@ -795,7 +964,7 @@ impl Inner {
             if !entry.sessions.is_empty() {
                 return Ok(());
             }
-            if entry.unsaved() {
+            if entry.unsaved() || entry.resetting || entry.hold {
                 // Why: saved 전에 닫은 문서는 로컬 Y를 남기고 background로 남아 saved를 기다린다.
                 entry.join = match entry.join {
                     Join::Joined { .. } => Join::Joined { background: true },
@@ -803,7 +972,7 @@ impl Inner {
                     Join::None => Join::None,
                 };
                 entry.log_bytes = 0;
-                self.log.send(LogOp::Save(doc_id.clone(), entry.local_doc(true), entry.unconfirmed))
+                self.log.send(LogOp::Save(doc_id.clone(), entry.local_doc(true), entry.flags()))
             } else {
                 if entry.join != Join::None {
                     core.send_server(Frame::new(FrameKind::Leave, &doc_id));
@@ -814,7 +983,7 @@ impl Inner {
             }
         };
         drop(fs_guard);
-        done.await.map_err(|_| AppError::new(ErrorCode::Io, "로컬 저장을 끝내지 못했습니다"))?
+        done.await.map_err(|_| local_save_error())?
     }
 
     /// saved로 보내지 않은 변경이 없어진 닫힌 문서: `.md`를 맞추고 leave, 로컬 Y 삭제.
@@ -825,7 +994,7 @@ impl Inner {
             let mut guard = lock(&self.core);
             let core = &mut *guard;
             let Some(entry) = core.docs.get(&doc_id) else { return };
-            if !entry.sessions.is_empty() || entry.unsaved() {
+            if !entry.sessions.is_empty() || entry.unsaved() || entry.resetting {
                 return;
             }
             if entry.join != Join::None {
@@ -855,31 +1024,77 @@ impl Inner {
         }
     }
 
+    /// reset 직전: 다시 만드는 동안 옛 Y에 넣어 둔 편집이 있으면 먼저 백업한다. 백업하지 못하면 false(reset하지 않음).
+    fn backup_held_edits(self: &Arc<Self>, doc_id: &str) -> bool {
+        for _ in 0..HELD_BACKUP_TRIES {
+            let captured = {
+                let core = lock(&self.core);
+                let Some(entry) = core.docs.get(doc_id) else { return true };
+                if !entry.resetting || entry.sv_bytes() == entry.reset_from {
+                    return true;
+                }
+                Inner::backup_item(&core, doc_id).map(|item| (item, entry.sv_bytes()))
+            };
+            let Some((item, sv)) = captured else {
+                self.keep_local(doc_id);
+                return false;
+            };
+            match self.backup_items(&[item], &[]) {
+                Ok(dir) => {
+                    if let Some(entry) = lock(&self.core).docs.get_mut(doc_id) {
+                        entry.reset_from = sv;
+                    }
+                    if let Some(dir) = dir {
+                        self.notice(NoticeKind::BackedUp, None, 1, Some(dir));
+                    }
+                }
+                Err(_) => {
+                    self.keep_local(doc_id);
+                    return false;
+                }
+            }
+        }
+        true
+    }
+
     fn on_joined(self: &Arc<Self>, frame: Frame) {
         let Ok(Some(info)) = frame.json::<JoinedJson>() else { return };
         let doc_id = frame.doc_id.clone();
-        let mut backup = None;
+        if !self.backup_held_edits(&doc_id) {
+            return;
+        }
         let mut merged = false;
+        let mut rebuild = None;
         {
             let mut guard = lock(&self.core);
             let core = &mut *guard;
+            let notify_merged = core.notify_merged;
             let Some(entry) = core.docs.get_mut(&doc_id) else {
                 core.send_server(Frame::new(FrameKind::Leave, &doc_id));
                 return;
             };
             let background = entry.background();
+            if entry.hold {
+                // Why: 백업하지 못해 맞추지 않기로 한 문서다. 늦게 온 joined로 덮지 않는다.
+                core.send_server(Frame::new(FrameKind::Leave, &doc_id));
+                if let Some(entry) = core.docs.get_mut(&doc_id) {
+                    entry.join = Join::None;
+                }
+                return;
+            }
             if entry.has_state && !entry.resetting && entry.generation != info.generation {
                 // Why: 계보(gen)가 다르면 로컬 Y의 update를 서버 상태에 합칠 수 없다. 보내지 않은 변경은 백업한다.
-                if entry.unsaved() {
-                    backup = Self::backup_item(core, &doc_id);
-                }
-                core.start_rebuild(&doc_id);
+                rebuild = Some(entry.unsaved());
             } else if entry.resetting || !entry.has_state {
                 let doc = ydoc::new_doc(None);
                 if ydoc::apply_update(&doc, &frame.bin).is_err() {
                     return;
                 }
                 let was_resetting = entry.resetting;
+                if entry.generation != info.generation {
+                    // Why: 다른 계보의 saved sv로는 새 상태의 pending을 판정할 수 없다. 다음 saved까지 비운다.
+                    entry.acked_sv = Vec::new();
+                }
                 entry.doc = doc;
                 entry.has_state = true;
                 entry.resetting = false;
@@ -892,7 +1107,7 @@ impl Inner {
                 entry.log_bytes = 0;
                 let state = entry.state();
                 let editable = entry.editable_now();
-                self.log.post(LogOp::Save(doc_id.clone(), entry.local_doc(true), false));
+                self.log.post(LogOp::Replace(doc_id.clone(), entry.local_doc(true), entry.flags()));
                 let sessions = entry.sessions.clone();
                 let mut renamed = Vec::new();
                 for old in sessions {
@@ -906,7 +1121,7 @@ impl Inner {
                                 (info.sink)(bytes);
                             }
                             core.sessions.insert(new.clone(), SessionInfo { waiting_ready: false, ..info });
-                            core.retired.insert(old.clone());
+                            core.retired.insert(old.clone(), new.clone());
                             renamed.push((old, new));
                         }
                     } else if let Some(info) = core.sessions.get_mut(&old).filter(|i| i.waiting_ready) {
@@ -923,9 +1138,7 @@ impl Inner {
                             *s = new;
                         }
                     }
-                    for waiter in entry.waiters.drain(..) {
-                        let _ = waiter.send(());
-                    }
+                    entry.release_waiters();
                     self.schedule_md(entry, &doc_id);
                 }
             } else {
@@ -939,12 +1152,11 @@ impl Inner {
                 let now_editable = entry.editable_now();
                 let server_sv = store::decode_sv(&frame.sv);
                 let diff = entry.doc.transact().encode_diff_v1(&server_sv);
+                let send_diff = entry.too_large < 2 && adds_to_server(&entry.sv(), &server_sv, &diff, &frame.bin);
                 entry.join = Join::Joined { background };
-                for waiter in entry.waiters.drain(..) {
-                    let _ = waiter.send(());
-                }
+                entry.release_waiters();
                 if changed {
-                    merged = true;
+                    merged = notify_merged;
                     self.log.post(LogOp::Append(doc_id.clone(), frame.bin.clone()));
                     self.schedule_md(entry, &doc_id);
                     core.send_sessions(&doc_id, &Frame::new(FrameKind::Update, &doc_id).with_bin(frame.bin.clone()));
@@ -952,7 +1164,7 @@ impl Inner {
                 if was_editable != now_editable {
                     core.send_sessions(&doc_id, &access_frame(&doc_id, now_editable, false));
                 }
-                if !update_is_empty(&diff) {
+                if send_diff {
                     Self::queue_outbox(core, &doc_id, diff, None);
                 }
             }
@@ -960,8 +1172,8 @@ impl Inner {
         if merged {
             self.notice(NoticeKind::Merged, None, 1, None);
         }
-        if let Some(item) = backup {
-            self.backup_and_notify(vec![item]);
+        if let Some(backup) = rebuild {
+            self.rebuild(&doc_id, backup);
         }
     }
 
@@ -980,12 +1192,12 @@ impl Inner {
             if !entry.unsaved() {
                 entry.pending_since = None;
             }
-            self.log.post(LogOp::Meta(doc_id.clone(), entry.local_doc(false), entry.unconfirmed));
+            self.log.post(LogOp::Meta(doc_id.clone(), entry.local_doc(false), entry.flags()));
             entry.sessions.is_empty() && !entry.unsaved()
         };
         if finish {
             let inner = self.clone();
-            tokio::spawn(async move { inner.finish_background(doc_id).await });
+            self.spawn_bg(async move { inner.finish_background(doc_id).await });
         }
     }
 
@@ -1034,7 +1246,7 @@ impl Inner {
     fn on_access(self: &Arc<Self>, frame: Frame) {
         let Ok(Some(EditableJson { editable })) = frame.json::<EditableJson>() else { return };
         let doc_id = frame.doc_id.clone();
-        let backup = {
+        let rebuild = {
             let mut guard = lock(&self.core);
             let core = &mut *guard;
             let Some(entry) = core.docs.get_mut(&doc_id) else { return };
@@ -1042,16 +1254,10 @@ impl Inner {
             let now = entry.editable_now();
             let rebuild = !editable && entry.has_state && !entry.resetting && entry.unsaved();
             core.send_sessions(&doc_id, &access_frame(&doc_id, now, false));
-            if rebuild {
-                let item = Self::backup_item(core, &doc_id);
-                core.start_rebuild(&doc_id);
-                item
-            } else {
-                None
-            }
+            rebuild
         };
-        if let Some(item) = backup {
-            self.backup_and_notify(vec![item]);
+        if rebuild {
+            self.rebuild(&doc_id, true);
         }
         self.spawn_link_refresh();
     }
@@ -1061,7 +1267,10 @@ impl Inner {
         {
             let mut guard = lock(&self.core);
             let core = &mut *guard;
-            core.send_sessions(&frame.doc_id, &frame);
+            // Why: 내가 지운 문서의 gone은 알리지 않는다. 세션은 reconcile이 조용히 닫는다.
+            if !core.own_deletes.contains(&frame.doc_id) {
+                core.send_sessions(&frame.doc_id, &frame);
+            }
             if let Some(entry) = core.docs.get_mut(&frame.doc_id) {
                 entry.join = Join::None;
                 entry.clear_outbox();
@@ -1087,15 +1296,17 @@ impl Inner {
     fn on_error(self: &Arc<Self>, frame: Frame) {
         let Ok(Some(error)) = frame.json::<ErrorJson>() else { return };
         let Some(seq) = error.seq else { return };
-        let backup = {
+        if error.code != codes::FORBIDDEN && error.code != codes::TOO_LARGE {
+            // Why: 거부(rejected)는 서버가 버린 변경만이다. 그 밖(제한 초과 등)은 연결이 닫히고 다시 보낸다.
+            lock(&self.core).sent.remove(&seq);
+            return;
+        }
+        {
             let mut guard = lock(&self.core);
             let core = &mut *guard;
             let Some((doc_id, editors)) = core.sent.remove(&seq) else { return };
             for (session, editor_seq) in editors {
                 core.send_session(&session, &Frame::new(FrameKind::Rejected, &doc_id).with_json(&json!({ "seq": editor_seq })));
-            }
-            if error.code != codes::FORBIDDEN && error.code != codes::TOO_LARGE {
-                return;
             }
             let Some(entry) = core.docs.get_mut(&doc_id) else { return };
             if entry.resetting {
@@ -1103,7 +1314,7 @@ impl Inner {
             }
             if error.code == codes::TOO_LARGE {
                 if entry.too_large >= 1 {
-                    // Why: 두 번째부터는 백업·reset을 되풀이하지 않고 읽기 전용으로 둔다.
+                    // Why: 두 번째부터는 백업·reset을 되풀이하지 않고 읽기 전용으로 둔다. 같은 변경을 다시 보내지 않는다.
                     entry.too_large = 2;
                     entry.clear_outbox();
                     core.send_sessions(&doc_id, &access_frame(&doc_id, false, true));
@@ -1111,29 +1322,26 @@ impl Inner {
                 }
                 entry.too_large = 1;
             }
-            let item = Self::backup_item(core, &doc_id);
-            core.start_rebuild(&doc_id);
-            item
-        };
-        if let Some(item) = backup {
-            self.backup_and_notify(vec![item]);
+            drop(guard);
+            self.rebuild(&doc_id, true);
         }
     }
 
     fn spawn_reconcile(self: &Arc<Self>) {
         let inner = self.clone();
-        tokio::spawn(async move {
+        self.spawn_bg(async move {
             let _ = inner.reconcile_now().await;
         });
     }
 
-    /// 권한이 바뀌었을 수 있다: 링크를 다시 읽고 화면에 알린다.
+    /// 권한이 바뀌었을 수 있다: 링크를 다시 읽고 화면에 알린다. 회수면 정리한다.
     pub(crate) fn spawn_link_refresh(self: &Arc<Self>) {
         let inner = self.clone();
-        tokio::spawn(async move {
+        self.spawn_bg(async move {
             if let Ok(Some(_)) = inner.client.refresh_link(inner.ctx.root()).await {
                 inner.emit(SyncEvent::ServerLinkChanged);
             }
+            inner.sync_revocation().await;
         });
     }
 }

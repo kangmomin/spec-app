@@ -29,10 +29,10 @@ pub async fn refresh_server_link(
 ) -> Result<Option<ServerLink>, AppError> {
     let root = project_root(&state).await?;
     let link = client.refresh_link(&root).await?;
-    // Why: 권한(볼 수 있는 폴더)이 바뀌었으면 새로 보이게 된 파일도 받는다. 응답은 기다리지 않는다.
+    // Why: 권한(볼 수 있는 폴더)이 바뀌었으면 새로 보이게 된 파일도 받는다. 회수면 정리를 이어서 한다. 응답은 기다리지 않는다.
     if let Ok(Some(manager)) = linked_manager(&app, &state).await {
         tauri::async_runtime::spawn(async move {
-            let _ = manager.reconcile().await;
+            manager.after_link_refresh().await;
         });
     }
     Ok(link)

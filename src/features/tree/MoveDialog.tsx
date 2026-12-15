@@ -9,6 +9,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
+import { useServerActionGate } from "@/features/collab/useSync";
 import { toAppError, type TreeNode } from "@/lib/ipc";
 import { displayName, folderPaths, parentOf, useEntryActions, useTree, type EntryResult } from "./useTree";
 
@@ -61,8 +62,10 @@ function MoveForm({ node, busy, setBusy, onMoved, onDone }: MoveFormProps) {
   const [target, setTarget] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
 
+  const gate = useServerActionGate();
   const here = parentOf(node.path);
-  const choices = ["", ...folderPaths(tree.data ?? [])];
+  // Why: 연결된 프로젝트에서는 편집 권한이 있는 폴더로만 옮길 수 있다. 지금 위치는 보여 주기만 한다.
+  const choices = ["", ...folderPaths(tree.data ?? [])].filter((folder) => folder === here || gate(folder) === null);
   const hereId = `${id}-here`;
   const reasonId = `${id}-reason`;
 

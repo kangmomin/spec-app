@@ -5,6 +5,7 @@ use std::path::{Path, PathBuf};
 
 use spec_core::collab::{self, ydoc};
 use spec_core::docs::{EditableMeta, frontmatter};
+use spec_core::relpath;
 use spec_core::{AppError, ErrorCode};
 
 /// `render_doc(base, Y meta, to_markdown(Y body))`.
@@ -23,6 +24,35 @@ pub(crate) fn render_from_doc(base: &[u8], doc: &yrs::Doc) -> Result<Vec<u8>, Ap
 /// 문서 폴더 기준 경로(`/` 구분) → 파일 경로.
 pub(crate) fn fs_path(docs_dir: &Path, rel: &str) -> PathBuf {
     rel.split('/').filter(|s| !s.is_empty()).fold(docs_dir.to_path_buf(), |p, seg| p.join(seg))
+}
+
+/// 서버가 준 경로를 그대로 쓸 수 있는지: core `is_valid_segment`(`\`·`:`·`.` 시작·제어 문자 금지)에 마지막 `.gitkeep`만 더 허용한다.
+pub(crate) fn is_safe_rel(rel: &str) -> bool {
+    if rel.is_empty() {
+        return false;
+    }
+    let segments: Vec<&str> = rel.split('/').collect();
+    let last = segments.len() - 1;
+    segments.iter().enumerate().all(|(i, s)| relpath::is_valid_segment(s) || (i == last && *s == ".gitkeep"))
+}
+
+/// 쓰기·삭제할 파일 경로. 형식이 틀렸거나, 있는 상위 폴더의 실제 위치(정션·링크를 따라간 곳)가 문서 폴더 밖이면 None.
+pub(crate) fn checked_path(docs_dir: &Path, rel: &str) -> Option<PathBuf> {
+    if !is_safe_rel(rel) {
+        return None;
+    }
+    let path = fs_path(docs_dir, rel);
+    // Why: 문서 폴더가 아직 없으면 그 안에 정션도 없다.
+    let Ok(base) = fs::canonicalize(docs_dir) else { return Some(path) };
+    let mut probe = path.parent()?.to_path_buf();
+    loop {
+        if let Ok(real) = fs::canonicalize(&probe) {
+            return real.starts_with(&base).then_some(path);
+        }
+        if probe == docs_dir || !probe.pop() {
+            return None;
+        }
+    }
 }
 
 /// 파일 바이트의 front matter id. 읽을 수 없으면 None.

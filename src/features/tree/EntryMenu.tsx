@@ -21,14 +21,28 @@ type EntryMenuProps = {
   getReturnElement: () => HTMLElement | null;
   /** 연결된 프로젝트에서 이 항목을 지금 바꿀 수 없는 이유. 있으면 모든 항목이 비활성이다 */
   disabledReason?: string | null;
+  /** 이름 변경만 막는 이유(상위 폴더를 바꿀 수 없음). 없으면 `disabledReason`을 따른다 */
+  renameDisabledReason?: string | null;
 };
 
-export function EntryMenu({ node, label, open, onOpenChange, onSelect, getReturnElement, disabledReason = null }: EntryMenuProps) {
+export function EntryMenu({
+  node,
+  label,
+  open,
+  onOpenChange,
+  onSelect,
+  getReturnElement,
+  disabledReason = null,
+  renameDisabledReason = null,
+}: EntryMenuProps) {
   // Why: 항목을 고르면 대화 상자가 포커스를 받는다. 이때 메뉴가 트리 항목으로 포커스를 되돌리면 대화 상자의 포커스를 빼앗는다.
   const picked = useRef(false);
   const reasonId = useId();
+  const renameReasonId = useId();
   const disabled = disabledReason !== null;
   const itemProps = disabled ? { disabled: true, "aria-describedby": reasonId } : {};
+  const renameOnly = !disabled && renameDisabledReason !== null;
+  const renameProps = renameOnly ? { disabled: true, "aria-describedby": renameReasonId } : itemProps;
 
   function pick(action: EntryAction) {
     picked.current = true;
@@ -60,6 +74,11 @@ export function EntryMenu({ node, label, open, onOpenChange, onSelect, getReturn
             {disabledReason}
           </p>
         )}
+        {renameOnly && (
+          <p id={renameReasonId} className="max-w-56 px-1.5 py-1 text-xs text-muted-foreground">
+            {renameDisabledReason}
+          </p>
+        )}
         {node.kind === "folder" && (
           <>
             <DropdownMenuItem {...itemProps} onClick={() => pick("newDoc")}>
@@ -71,7 +90,7 @@ export function EntryMenu({ node, label, open, onOpenChange, onSelect, getReturn
             <DropdownMenuSeparator />
           </>
         )}
-        <DropdownMenuItem {...itemProps} onClick={() => pick("rename")}>
+        <DropdownMenuItem {...renameProps} onClick={() => pick("rename")}>
           이름 변경
         </DropdownMenuItem>
         {node.kind === "doc" && (

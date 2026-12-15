@@ -3,11 +3,13 @@ import { listen } from "@tauri-apps/api/event";
 import { useEffect, useEffectEvent } from "react";
 import { canEdit, canRecord } from "@/features/server/canEdit";
 import { useEditPermission, useServerLinkValue } from "@/features/server/useServerLink";
-import { getSyncStatus, RECORDS_CHANGED_EVENT, SYNC_STATUS_EVENT, type SyncStatus } from "@/lib/ipc";
+import { getSyncStatus, RECORDS_CHANGED_EVENT, SYNC_STATUS_EVENT, type ServerLink, type SyncStatus } from "@/lib/ipc";
 import { queryKeys } from "@/lib/queryKeys";
 
 export const SYNC_OFF_REASON = "sync를 켜야 합니다";
 export const SYNC_OFFLINE_REASON = "서버에 연결되면 할 수 있습니다";
+export const SYNC_SIGNED_OUT_REASON = "서버에 로그인하십시오";
+export const SYNC_LOADING_REASON = "sync 상태를 읽는 중입니다";
 
 /** Tauri 이벤트를 듣는다. 처리기는 마지막으로 그린 값을 쓴다 */
 export function useTauriEvent<T>(event: string, onEvent: (payload: T) => void) {
@@ -41,7 +43,7 @@ export function useSyncStatus() {
 
 /**
  * 연결된 프로젝트의 sync 상태. 연결되지 않았거나 상태를 읽지 못했으면 null이다.
- * Why: 상태를 읽지 못하면 지금과 같은 로컬 동작으로 둔다(연결된 프로젝트는 Rust가 로컬 쓰기를 거부한다).
+ * 상태를 읽는 중·읽지 못함을 구분해야 하는 곳(편집기·트리 메뉴·기록)은 `useSyncStatus`·`useServerActionGate`를 쓴다.
  */
 export function useLinkedSync(): SyncStatus | null {
   const sync = useSyncStatus();
@@ -52,16 +54,28 @@ export function useLinkedSync(): SyncStatus | null {
 export function syncBlockReason(status: SyncStatus | null): string | null {
   if (status === null) return null;
   if (!status.enabled || status.state === "off") return SYNC_OFF_REASON;
-  // [Assumption] 로그인 안 함·연결 중·서버가 끈 상태도 연결되지 않은 것으로 보고 같은 문구를 쓴다.
+  if (status.state === "signedOut") return SYNC_SIGNED_OUT_REASON;
+  // [Assumption] 연결 중·서버가 끈 상태·회수도 연결되지 않은 것으로 보고 같은 문구를 쓴다.
   return status.state === "on" ? null : SYNC_OFFLINE_REASON;
+}
+
+type SyncQuery = ReturnType<typeof useSyncStatus>;
+
+/** 연결된 프로젝트인데 sync 상태를 아직 읽는 중이면 그 이유. 연결되지 않았거나 링크를 모르면 null */
+function syncUnknownReason(sync: SyncQuery, link: ServerLink | null | undefined): string | null {
+  // Why: 링크가 있는 프로젝트만 막는다. 읽지 못한 경우는 지금과 같게 둔다(권한 규칙만 적용).
+  return link && sync.isPending ? SYNC_LOADING_REASON : null;
 }
 
 /** 트리 조작 1개를 지금 할 수 없는 이유. 연결되지 않은 프로젝트는 항상 null(지금과 같음) */
 export function useServerActionGate(): (path: string) => string | null {
-  const status = useLinkedSync();
+  const sync = useSyncStatus();
   const link = useServerLinkValue();
   const { reason } = useEditPermission("");
   return (path) => {
+    const unknown = syncUnknownReason(sync, link);
+    if (unknown !== null) return unknown;
+    const status = sync.isSuccess ? sync.data : null;
     if (status === null) return null;
     if (!canEdit(link, path)) return reason;
     return syncBlockReason(status);
@@ -70,9 +84,12 @@ export function useServerActionGate(): (path: string) => string | null {
 
 /** `변경 기록`을 지금 할 수 없는 이유 */
 export function useRecordGate(): string | null {
-  const status = useLinkedSync();
+  const sync = useSyncStatus();
   const link = useServerLinkValue();
   const { reason } = useEditPermission("");
+  const unknown = syncUnknownReason(sync, link);
+  if (unknown !== null) return unknown;
+  const status = sync.isSuccess ? sync.data : null;
   if (status === null) return null;
   if (!canRecord(link)) return reason;
   return syncBlockReason(status);

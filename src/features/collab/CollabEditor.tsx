@@ -6,6 +6,8 @@ import { EDITOR_PROPS, readOnlyProps } from "@/features/editor/editorProps";
 import { RawDocView } from "@/features/editor/RawDocView";
 import { PropertiesPanel } from "@/features/properties/PropertiesPanel";
 import { useEditPermission } from "@/features/server/useServerLink";
+import { useCurrentDoc } from "@/features/shell/CurrentDocContext";
+import { requestMainFocus } from "@/features/shell/mainFocus";
 import { collabExtensions } from "@/lib/editorExtensions";
 import { DOC_STATUSES, toAppError, type CollabReason, type DocFile, type DocMeta, type DocStatus, type SyncState } from "@/lib/ipc";
 import { serializeMarkdown, toFileBody } from "@/lib/markdown";
@@ -13,6 +15,7 @@ import { registerSaveGuard } from "@/lib/saveGuard";
 import "@/features/editor/editor.css";
 import { announce } from "./notices";
 import { Presence } from "./Presence";
+import { setOpenDocPresence } from "./presenceStore";
 import { useCollabDoc, type GoneReason } from "./useCollabDoc";
 import { useLinkedSync } from "./useSync";
 
@@ -21,6 +24,8 @@ export type CollabEditorProps = {
   docId: string | null;
   /** 로컬 파일. 편집기로 열 수 없는 문서의 원문을 보일 때 쓴다 */
   file?: DocFile | null;
+  /** 로컬 파일을 아직 읽는 중이다 */
+  fileLoading?: boolean;
 };
 
 const UNSUPPORTED_TEXT = "이 문서에는 편집기가 지원하지 않는 내용이 있어 읽기 전용입니다";
@@ -35,6 +40,8 @@ const VIEWER_TEXT = "읽기 전용입니다. 이 문서를 바꿀 권한이 없�
 const TOO_LARGE_TEXT = "문서가 너무 커서 더 편집할 수 없습니다. 기록한 뒤 다시 여십시오";
 const ACCESS_LOST_TEXT = "편집 권한이 없어져 읽기 전용이 되었습니다";
 const SIGNED_OUT_TEXT = "서버에 로그인하면 함께 편집할 수 있습니다";
+const REVOKED_TEXT = "이 프로젝트의 권한이 없습니다";
+const LOADING_TEXT = "문서를 읽는 중입니다";
 
 const GONE_TEXT: Record<GoneReason, string> = {
   deleted: "이 문서가 삭제되었습니다",
@@ -45,6 +52,8 @@ const GONE_TEXT: Record<GoneReason, string> = {
 function reasonText(reason: CollabReason | null, state: SyncState | null): string {
   switch (reason) {
     case "noLocalState":
+      if (state === "signedOut") return SIGNED_OUT_TEXT;
+      if (state === "revoked") return REVOKED_TEXT;
       return "sync를 켜면 편집할 수 있습니다";
     case "connecting":
       return state === "offline" || state === "disabled"
@@ -58,12 +67,13 @@ function reasonText(reason: CollabReason | null, state: SyncState | null): strin
 }
 
 /** 연결된 프로젝트의 문서 편집기 */
-export function CollabEditor({ path, docId, file = null }: CollabEditorProps) {
-  const collab = useCollabDoc(path, docId);
-  const sync = useLinkedSync();
+export function CollabEditor({ path, docId, file = null, fileLoading = false }: CollabEditorProps) {
   const { writable, reason: permissionReason } = useEditPermission(path);
+  const collab = useCollabDoc(path, docId, writable);
+  const sync = useLinkedSync();
+  const { closeDoc } = useCurrentDoc();
   const open = collab.status === "open" && collab.doc !== null;
-  const raw = collab.reason ? RAW_NOTICES[collab.reason] : undefined;
+  const raw = collab.gone === "unsupported" ? UNSUPPORTED_TEXT : collab.reason ? RAW_NOTICES[collab.reason] : undefined;
   const readOnly = !writable || !collab.editable;
   const shownReadOnly = useRef<boolean | null>(null);
 
@@ -78,8 +88,17 @@ export function CollabEditor({ path, docId, file = null }: CollabEditorProps) {
   }, [open, raw, readOnly, collab.gone, collab.reason]);
 
   useEffect(() => {
-    if (collab.gone) announce(GONE_TEXT[collab.gone]);
-  }, [collab.gone]);
+    if (!collab.gone) return;
+    announce(GONE_TEXT[collab.gone]);
+    // Why: 지워졌거나 볼 수 없게 된 문서는 편집기를 닫는다. 누른 곳이 사라지므로 포커스는 셸의 주 영역으로 간다.
+    if (collab.gone !== "unsupported") {
+      requestMainFocus();
+      closeDoc();
+    }
+  }, [collab.gone, closeDoc]);
+
+  useEffect(() => setOpenDocPresence(collab.presence), [collab.presence]);
+  useEffect(() => () => setOpenDocPresence([]), []);
 
   if (collab.status === "error") {
     return (
@@ -89,9 +108,12 @@ export function CollabEditor({ path, docId, file = null }: CollabEditorProps) {
     );
   }
   if (!open || !collab.doc) {
-    return <p className="px-6 py-4 text-sm text-muted-foreground">문서를 읽는 중입니다</p>;
+    return <p className="px-6 py-4 text-sm text-muted-foreground">{LOADING_TEXT}</p>;
   }
   if (raw) {
+    if (!file && fileLoading) {
+      return <p className="px-6 py-4 text-sm text-muted-foreground">{LOADING_TEXT}</p>;
+    }
     if (!file) {
       return (
         <p role="alert" className="px-6 py-4 text-sm text-destructive">

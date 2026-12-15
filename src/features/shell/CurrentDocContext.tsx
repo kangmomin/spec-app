@@ -1,4 +1,5 @@
 import { createContext, useCallback, useContext, useMemo, useRef, useState, type ReactNode } from "react";
+import { movedPath, type PathMove } from "./movedPath";
 import { useFlushBeforeAction } from "./SaveFailedDialog";
 
 export type CurrentDocValue = {
@@ -10,6 +11,9 @@ export type CurrentDocValue = {
   replacePath: (oldPath: string, newPath: string) => void;
   closeDoc: () => void;
 };
+
+/** 다른 곳에서 한 번에 옮긴 문서들을 열린 문서 경로에 반영한다. 모두 옮기기 전 경로 기준이다 */
+export type ApplyMoves = (moves: readonly PathMove[]) => void;
 
 export type DocRenameValue = {
   // Why: 이름 변경 중의 본문 입력은 이전 경로에 저장되므로 편집기는 renaming이면 읽기 전용이다.
@@ -29,6 +33,7 @@ const noopRename: DocRenameValue = { renaming: false, beginRename: () => () => {
 
 const CurrentDocContext = createContext<CurrentDocValue>(noopCurrentDoc);
 const DocRenameContext = createContext<DocRenameValue>(noopRename);
+const ApplyMovesContext = createContext<ApplyMoves>(() => {});
 
 type CurrentDocProviderProps = {
   children: ReactNode;
@@ -77,6 +82,16 @@ export function CurrentDocProvider({ children, onOpen }: CurrentDocProviderProps
     [setPath],
   );
 
+  const applyMoves = useCallback(
+    (moves: readonly PathMove[]) => {
+      const current = pathRef.current;
+      if (current === null) return;
+      const next = movedPath(current, moves);
+      if (next !== current) setPath(next);
+    },
+    [setPath],
+  );
+
   // Why: replacePath는 docId를 그대로 둔다. 같은 문서의 경로만 바뀐 것이다.
   const closeDoc = useCallback(() => {
     setDocId(null);
@@ -107,7 +122,9 @@ export function CurrentDocProvider({ children, onOpen }: CurrentDocProviderProps
 
   return (
     <CurrentDocContext.Provider value={value}>
-      <DocRenameContext.Provider value={rename}>{children}</DocRenameContext.Provider>
+      <DocRenameContext.Provider value={rename}>
+        <ApplyMovesContext.Provider value={applyMoves}>{children}</ApplyMovesContext.Provider>
+      </DocRenameContext.Provider>
     </CurrentDocContext.Provider>
   );
 }
@@ -118,4 +135,8 @@ export function useCurrentDoc(): CurrentDocValue {
 
 export function useDocRename(): DocRenameValue {
   return useContext(DocRenameContext);
+}
+
+export function useApplyMoves(): ApplyMoves {
+  return useContext(ApplyMovesContext);
 }

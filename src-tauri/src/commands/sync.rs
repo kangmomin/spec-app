@@ -43,15 +43,19 @@ impl SyncHub {
         };
         let root = ctx.root().to_path_buf();
         let check = root.clone();
-        let linked = blocking(move || Ok(read_link(&check).is_ok_and(|l| l.is_some()))).await?;
-        if let Some(active) = guard.as_ref().filter(|a| a.root == root && linked) {
+        let linked = blocking(move || Ok(read_link(&check).map(|l| l.is_some()))).await?;
+        let same_root = guard.as_ref().is_some_and(|a| a.root == root);
+        let step = next_step(same_root, linked);
+        if let (ManagerStep::Reuse, Some(active)) = (&step, guard.as_ref()) {
             return Ok(Some(active.manager.clone()));
         }
         if let Some(old) = guard.take() {
             stop(old).await;
         }
-        if !linked {
-            return Ok(None);
+        match step {
+            ManagerStep::Reuse | ManagerStep::Start => {}
+            ManagerStep::Unlinked => return Ok(None),
+            ManagerStep::Fail(e) => return Err(e),
         }
         let client = app.state::<ServerClient>().inner().clone();
         let manager = Arc::new(SyncManager::new(ctx, client, SyncOptions::production(), event_sink(app.clone())));
@@ -67,6 +71,27 @@ impl SyncHub {
         if let Some(manager) = manager {
             let _ = tokio::time::timeout(EXIT_FLUSH_TIMEOUT, manager.flush_all()).await;
         }
+    }
+}
+
+/// 링크를 읽은 뒤 관리자를 어떻게 할지.
+#[derive(Debug)]
+enum ManagerStep {
+    Reuse,
+    Start,
+    Unlinked,
+    Fail(AppError),
+}
+
+fn next_step(same_root: bool, linked: Result<bool, AppError>) -> ManagerStep {
+    match linked {
+        Ok(true) if same_root => ManagerStep::Reuse,
+        Ok(true) => ManagerStep::Start,
+        Ok(false) => ManagerStep::Unlinked,
+        // Why: 링크 파일을 잠깐 읽지 못한 것으로 관리자를 다시 만들면 연결·편집 세션이 끊긴다. 지금 것을 그대로 쓴다.
+        Err(_) if same_root => ManagerStep::Reuse,
+        // Why: 연결 여부를 모르면 로컬 동작으로 넘어가지 않는다(화면은 오류와 다시 읽기를 보인다).
+        Err(e) => ManagerStep::Fail(e),
     }
 }
 
@@ -177,5 +202,19 @@ pub async fn collab_close(app: AppHandle, state: State<'_, ProjectState>, sessio
     match linked_manager(&app, &state).await? {
         Some(manager) => manager.close(&session).await,
         None => Ok(()),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn link_read_error_keeps_the_running_manager() {
+        assert!(matches!(next_step(true, Err(AppError::new(ErrorCode::Io, "busy"))), ManagerStep::Reuse));
+        assert!(matches!(next_step(false, Err(AppError::new(ErrorCode::Io, "busy"))), ManagerStep::Fail(_)));
+        assert!(matches!(next_step(true, Ok(true)), ManagerStep::Reuse));
+        assert!(matches!(next_step(false, Ok(true)), ManagerStep::Start));
+        assert!(matches!(next_step(true, Ok(false)), ManagerStep::Unlinked));
     }
 }

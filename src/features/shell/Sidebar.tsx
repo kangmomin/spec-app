@@ -10,6 +10,8 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
+import { Presence } from "@/features/collab/Presence";
+import { useOpenDocPresence } from "@/features/collab/presenceStore";
 import { SyncSwitch } from "@/features/collab/SyncSwitch";
 import { CreateProjectDialog } from "@/features/project/CreateProjectDialog";
 import { OpenProjectDialog } from "@/features/project/OpenProjectDialog";
@@ -35,6 +37,7 @@ type SidebarProps = {
 
 export function Sidebar({ project, settingsOpen, onOpenSettings }: SidebarProps) {
   const docsHeadingId = useId();
+  const presence = useOpenDocPresence();
   const [dialog, setDialog] = useState<"create" | "open" | "upload" | "download" | null>(null);
   const closeOn = (open: boolean) => {
     if (!open) setDialog(null);
@@ -90,6 +93,7 @@ export function Sidebar({ project, settingsOpen, onOpenSettings }: SidebarProps)
         )}
       </div>
       <SyncSwitch />
+      <Presence users={presence} className="border-b px-4 py-2 text-xs text-muted-foreground" />
       <section aria-labelledby={docsHeadingId} className="min-h-0 flex-1 overflow-auto p-2">
         <h2 id={docsHeadingId} className="px-2 py-1 text-xs font-medium text-muted-foreground">
           문서

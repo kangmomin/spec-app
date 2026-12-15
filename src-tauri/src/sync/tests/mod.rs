@@ -3,6 +3,7 @@
 
 mod live;
 mod reconcile;
+mod review;
 mod routing;
 mod store;
 
@@ -248,6 +249,17 @@ pub(super) struct Live {
     pub record_bodies: Vec<Value>,
     /// 기록 요청이 왔을 때 모든 문서가 저장된 상태였는지.
     pub records_all_saved: Vec<bool>,
+    /// 프레임을 기록만 하고 답하지 않는다(pong 없음).
+    pub silent: bool,
+    /// `files/batch` 한 번에 이보다 많은 경로를 물으면 413.
+    pub batch_limit: Option<usize>,
+    pub batch_requests: usize,
+    /// join에 바로 답하지 않고 모아 둔다(`release_joins`).
+    pub defer_joins: bool,
+    deferred: Vec<(usize, Frame)>,
+    pub manifest_requests: usize,
+    /// 트리 조작에 답한 직후 다른 사람의 commit을 하나 더 만든다.
+    pub commit_after_op: bool,
     conns: Vec<Conn>,
     next_conn: usize,
     next_gen: u64,
@@ -277,6 +289,13 @@ impl Live {
             tree_ops: Vec::new(),
             record_bodies: Vec::new(),
             records_all_saved: Vec::new(),
+            silent: false,
+            batch_limit: None,
+            batch_requests: 0,
+            defer_joins: false,
+            deferred: Vec::new(),
+            manifest_requests: 0,
+            commit_after_op: false,
             conns: Vec::new(),
             next_conn: 0,
             next_gen: 0,
@@ -436,13 +455,22 @@ impl Live {
         false
     }
 
+    /// 모아 둔 join에 답한다.
+    pub(super) fn release_joins(&mut self) {
+        self.defer_joins = false;
+        for (conn_id, frame) in std::mem::take(&mut self.deferred) {
+            self.on_frame(conn_id, frame);
+        }
+    }
+
     fn on_frame(&mut self, conn_id: usize, frame: Frame) {
         self.received.push(frame.clone());
-        if self.over_limit(conn_id, frame.kind == FrameKind::Join) {
+        if self.silent || self.over_limit(conn_id, frame.kind == FrameKind::Join) {
             return;
         }
         let doc_id = frame.doc_id.clone();
         match frame.kind {
+            FrameKind::Join if self.defer_joins => self.deferred.push((conn_id, frame)),
             FrameKind::Join => {
                 let visible = self.path_of(&doc_id).filter(|p| !self.hidden.contains(p));
                 let Some(path) = visible else {
@@ -552,12 +580,19 @@ impl Live {
         if let Some(id) = id {
             out["id"] = json!(id);
         }
+        if self.commit_after_op {
+            self.commit_tree();
+        }
         Reply::json(200, &out.to_string())
     }
 
     fn on_batch(&mut self, body: &Value) -> Reply {
         let paths: Vec<String> =
             body["paths"].as_array().into_iter().flatten().filter_map(|p| p.as_str().map(str::to_string)).collect();
+        self.batch_requests += 1;
+        if self.batch_limit.is_some_and(|limit| paths.len() > limit) {
+            return Reply::json(413, r#"{"code":"TOO_LARGE","message":"너무 큽니다"}"#);
+        }
         self.batch_paths.extend(paths.iter().cloned());
         let files: Vec<Value> = paths
             .iter()
@@ -653,6 +688,7 @@ async fn http_route(State(live): State<Arc<Mutex<Live>>>, request: Request) -> R
             l.access.clone()
         }
         ("GET", "manifest") => {
+            l.manifest_requests += 1;
             l.ensure_docs();
             Reply::json(200, &l.manifest().to_string())
         }

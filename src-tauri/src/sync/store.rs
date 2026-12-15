@@ -1,7 +1,7 @@
 //! 로컬 sync 저장: `.spec/sync.json`, `.spec/sync/{serverProjectId}/state·base·manifest.json`, `.spec/sync/backup/`.
 
 use std::fs::{self, OpenOptions};
-use std::io::{self, Write};
+use std::io::{self, Seek, SeekFrom, Write};
 use std::path::{Path, PathBuf};
 use std::sync::{Mutex, PoisonError};
 
@@ -70,10 +70,31 @@ pub struct LocalDoc {
 
 impl LocalDoc {
     /// 내 client id의 clock이 `acked_sv`의 같은 clock보다 크면 서버에 저장되지 않은 변경이 있다.
+    // Why: 앱은 `.meta.json`의 client id 목록 전부로 판정한다(`DocEntry::unsaved`). 테스트가 저장 형식을 확인할 때 쓴다.
+    #[cfg_attr(not(test), allow(dead_code))]
     pub fn is_pending(&self) -> bool {
         let Ok(update) = Update::decode_v1(&self.state) else { return false };
         is_ahead(&update.state_vector(), &decode_sv(&self.acked_sv), &[self.client_id])
     }
+}
+
+/// `.meta.json`에 Y 상태와 함께 두는 표시.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct DocFlags {
+    /// 보냈지만 `saved`로 확인하지 못한 편집이 있다.
+    pub unconfirmed: bool,
+    /// 이 PC 편집기가 이 문서에 쓴 client id 전부(pending 판정).
+    pub mine: Vec<u64>,
+}
+
+/// 회수 정리의 근거: 마지막으로 알던 역할과 정리 완료 표시.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AccessRecord {
+    #[serde(default)]
+    pub role: Option<spec_core::access::Role>,
+    #[serde(default)]
+    pub revoke_cleaned: bool,
 }
 
 pub(crate) fn decode_sv(bytes: &[u8]) -> StateVector {
@@ -104,6 +125,9 @@ struct MetaFile {
     /// 보냈지만 `saved`로 확인하지 못한 편집이 있다(지우기만 한 편집은 clock이 늘지 않는다).
     #[serde(default)]
     unconfirmed: bool,
+    // Why: 편집기를 다시 열면 client id가 바뀐다. 마지막 id만 두면 재시작 뒤 앞선 id의 보내지 않은 편집을 놓친다.
+    #[serde(default)]
+    mine: Vec<u64>,
 }
 
 fn b64(bytes: &[u8]) -> String {
@@ -178,6 +202,26 @@ impl SyncStore {
         self.project_dir().join("manifest.json")
     }
 
+    // Why: 회수 정리는 로컬 Y·manifest(`project_dir`)를 지운다. 정리 완료 표시는 그 밖에 두어야 남는다.
+    fn access_path(&self) -> PathBuf {
+        self.root.join(SPEC_DIR).join("sync").join(format!("access-{}.json", self.server_project_id))
+    }
+
+    pub fn read_access(&self) -> Result<Option<AccessRecord>, AppError> {
+        match fs::read(self.access_path()) {
+            Ok(bytes) => Ok(serde_json::from_slice(&bytes).ok()),
+            Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(None),
+            Err(e) => Err(io_error(e)),
+        }
+    }
+
+    pub fn write_access(&self, record: &AccessRecord) -> Result<(), AppError> {
+        let path = self.access_path();
+        fs::create_dir_all(path.parent().expect("access parent")).map_err(io_error)?;
+        let json = serde_json::to_vec(record).map_err(json_error)?;
+        fsio::write_atomic(&path, &json).map_err(io_error)
+    }
+
     fn lock(&self) -> std::sync::MutexGuard<'_, ()> {
         self.log_lock.lock().unwrap_or_else(PoisonError::into_inner)
     }
@@ -204,8 +248,8 @@ impl SyncStore {
         Ok(self.load_doc_full(doc_id)?.map(|(doc, _)| doc))
     }
 
-    /// 로컬 Y와 "확인 안 된 편집" 표시.
-    pub fn load_doc_full(&self, doc_id: &str) -> Result<Option<(LocalDoc, bool)>, AppError> {
+    /// 로컬 Y와 표시(확인 안 된 편집, 내 client id 목록).
+    pub fn load_doc_full(&self, doc_id: &str) -> Result<Option<(LocalDoc, DocFlags)>, AppError> {
         let _guard = self.lock();
         let meta: MetaFile = match fs::read(self.meta_path(doc_id)) {
             Ok(bytes) => match serde_json::from_slice(&bytes) {
@@ -226,6 +270,10 @@ impl SyncStore {
             Err(e) => return Err(io_error(e)),
         }
         self.replay_log(doc_id, &doc)?;
+        let mut mine = meta.mine.clone();
+        if meta.client_id != 0 && !mine.contains(&meta.client_id) {
+            mine.push(meta.client_id);
+        }
         let local = LocalDoc {
             generation: meta.generation,
             client_id: meta.client_id,
@@ -233,7 +281,37 @@ impl SyncStore {
             acked_sv: unb64(&meta.acked_sv),
             md_sv: unb64(&meta.md_sv),
         };
-        Ok(Some((local, meta.unconfirmed)))
+        Ok(Some((local, DocFlags { unconfirmed: meta.unconfirmed, mine })))
+    }
+
+    /// 읽을 수 없는 로컬 Y 파일을 지우지 않고 백업 폴더(`sync-state/`)로 옮긴다. 돌려주는 값 = 옮긴 백업 폴더.
+    pub fn quarantine_doc(&self, doc_id: &str) -> Result<Option<PathBuf>, AppError> {
+        let _guard = self.lock();
+        let files: Vec<PathBuf> = [self.meta_path(doc_id), self.doc_path(doc_id), self.log_path(doc_id)]
+            .into_iter()
+            .filter(|p| p.exists())
+            .collect();
+        if files.is_empty() {
+            return Ok(None);
+        }
+        let tmp = self.begin_backup()?;
+        let dest = tmp.join("sync-state");
+        let moved = fs::create_dir_all(&dest).map_err(io_error).and_then(|()| {
+            for file in &files {
+                let name = file.file_name().expect("state file name");
+                fs::copy(file, dest.join(name)).map_err(io_error)?;
+            }
+            Ok(())
+        });
+        if let Err(e) = moved {
+            self.abort_backup(&tmp);
+            return Err(e);
+        }
+        let dir = self.finish_backup(&tmp)?;
+        for file in &files {
+            let _ = fs::remove_file(file);
+        }
+        Ok(Some(dir))
     }
 
     /// 온전한 레코드를 모두 적용하고 끝의 불완전·손상 레코드는 잘라 낸다.
@@ -270,36 +348,43 @@ impl SyncStore {
     // Why: 문서 1개 단위 API. 앱은 대기열(LogWriter)로 쓰고, 테스트가 저장 형식을 직접 확인할 때 쓴다.
     #[cfg_attr(not(test), allow(dead_code))]
     pub fn save_doc(&self, doc_id: &str, doc: &LocalDoc) -> Result<(), AppError> {
-        self.save_doc_full(doc_id, doc, false)
+        self.save_doc_full(doc_id, doc, &DocFlags::default())
     }
 
-    pub fn save_doc_full(&self, doc_id: &str, doc: &LocalDoc, unconfirmed: bool) -> Result<(), AppError> {
+    /// 같은 계보의 합치기: `.ydoc`·`.meta.json`을 쓴 뒤 `.ylog`를 비운다(`.ylog` 내용은 `state`에 들어 있다).
+    pub fn save_doc_full(&self, doc_id: &str, doc: &LocalDoc, flags: &DocFlags) -> Result<(), AppError> {
         let _guard = self.lock();
         fs::create_dir_all(self.state_dir()).map_err(io_error)?;
         fsio::write_atomic(&self.doc_path(doc_id), &doc.state).map_err(io_error)?;
-        self.write_meta_locked(doc_id, doc, unconfirmed)?;
-        match fs::remove_file(self.log_path(doc_id)) {
-            Ok(()) => Ok(()),
-            Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(()),
-            Err(e) => Err(io_error(e)),
-        }
+        self.write_meta_locked(doc_id, doc, flags)?;
+        remove_if_exists(&self.log_path(doc_id))
+    }
+
+    /// 새 계보(서버 상태로 다시 만듦): `.ylog`를 먼저 지운다. 중간에 꺼져도 옛 계보의 update가 새 상태에 섞이지 않는다.
+    pub fn replace_doc(&self, doc_id: &str, doc: &LocalDoc, flags: &DocFlags) -> Result<(), AppError> {
+        let _guard = self.lock();
+        fs::create_dir_all(self.state_dir()).map_err(io_error)?;
+        remove_if_exists(&self.log_path(doc_id))?;
+        fsio::write_atomic(&self.doc_path(doc_id), &doc.state).map_err(io_error)?;
+        self.write_meta_locked(doc_id, doc, flags)
     }
 
     /// `.meta.json`만 고친다(`state`는 쓰지 않음).
-    pub fn save_meta(&self, doc_id: &str, doc: &LocalDoc, unconfirmed: bool) -> Result<(), AppError> {
+    pub fn save_meta(&self, doc_id: &str, doc: &LocalDoc, flags: &DocFlags) -> Result<(), AppError> {
         let _guard = self.lock();
         fs::create_dir_all(self.state_dir()).map_err(io_error)?;
-        self.write_meta_locked(doc_id, doc, unconfirmed)
+        self.write_meta_locked(doc_id, doc, flags)
     }
 
-    fn write_meta_locked(&self, doc_id: &str, doc: &LocalDoc, unconfirmed: bool) -> Result<(), AppError> {
+    fn write_meta_locked(&self, doc_id: &str, doc: &LocalDoc, flags: &DocFlags) -> Result<(), AppError> {
         let meta = MetaFile {
             doc_id: doc_id.to_string(),
             generation: doc.generation.clone(),
             client_id: doc.client_id,
             acked_sv: b64(&doc.acked_sv),
             md_sv: b64(&doc.md_sv),
-            unconfirmed,
+            unconfirmed: flags.unconfirmed,
+            mine: flags.mine.clone(),
         };
         let json = serde_json::to_vec(&meta).map_err(json_error)?;
         fsio::write_atomic(&self.meta_path(doc_id), &json).map_err(io_error)
@@ -316,7 +401,6 @@ impl SyncStore {
     pub fn append_updates(&self, doc_id: &str, updates: &[&[u8]]) -> Result<u64, AppError> {
         let _guard = self.lock();
         fs::create_dir_all(self.state_dir()).map_err(io_error)?;
-        let mut file = OpenOptions::new().create(true).append(true).open(self.log_path(doc_id)).map_err(io_error)?;
         let mut buf = Vec::new();
         for update in updates {
             let len = u32::try_from(update.len()).map_err(|_| AppError::new(ErrorCode::TooLarge, "변경이 너무 큽니다"))?;
@@ -324,9 +408,10 @@ impl SyncStore {
             buf.extend_from_slice(&crc32fast::hash(update).to_be_bytes());
             buf.extend_from_slice(update);
         }
-        file.write_all(&buf).map_err(io_error)?;
-        file.sync_data().map_err(io_error)?;
-        Ok(file.metadata().map(|m| m.len()).unwrap_or(0))
+        // Why: Windows에서 append 전용 핸들은 길이를 되돌릴(set_len) 권한이 없다. 쓰기로 열고 끝으로 옮긴다.
+        let mut file = OpenOptions::new().create(true).write(true).truncate(false).open(self.log_path(doc_id)).map_err(io_error)?;
+        let before = file.seek(SeekFrom::End(0)).map_err(io_error)?;
+        write_records(&mut file, before, &buf).map_err(io_error)
     }
 
     pub fn delete_doc(&self, doc_id: &str) -> Result<(), AppError> {
@@ -410,6 +495,11 @@ impl SyncStore {
         Ok(dir)
     }
 
+    /// 끝내지 못한 백업 임시 폴더를 지운다.
+    pub fn abort_backup(&self, tmp: &Path) {
+        let _ = fs::remove_dir_all(tmp);
+    }
+
     /// 임시 폴더를 `backup/{시각}`으로 옮긴다. 같은 초에 이미 있으면 뒤에 번호를 붙인다.
     pub fn finish_backup(&self, tmp: &Path) -> Result<PathBuf, AppError> {
         let format = time::macros::format_description!("[year][month][day]T[hour][minute][second]");
@@ -435,8 +525,46 @@ impl SyncStore {
     }
 }
 
+fn remove_if_exists(path: &Path) -> Result<(), AppError> {
+    match fs::remove_file(path) {
+        Ok(()) => Ok(()),
+        Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(()),
+        Err(e) => Err(io_error(e)),
+    }
+}
+
+/// `.ylog` 파일 동작(덧붙이기·fsync·길이 되돌리기). 테스트가 쓰기 실패를 흉내 낼 수 있게 나눈다.
+pub(crate) trait LogFile: Write {
+    fn sync(&mut self) -> io::Result<()>;
+    fn truncate(&mut self, len: u64) -> io::Result<()>;
+}
+
+impl LogFile for fs::File {
+    fn sync(&mut self) -> io::Result<()> {
+        self.sync_data()
+    }
+
+    fn truncate(&mut self, len: u64) -> io::Result<()> {
+        self.set_len(len)
+    }
+}
+
+/// 레코드를 덧붙이고 fsync한다. 돌려주는 값 = 덧붙인 뒤 길이.
+pub(crate) fn write_records(file: &mut impl LogFile, before: u64, buf: &[u8]) -> io::Result<u64> {
+    if let Err(e) = file.write_all(buf).and_then(|()| file.sync()) {
+        // Why: 반쯤 쓴 레코드 뒤에 다음 레코드가 붙으면 불러올 때 그 뒤가 모두 잘린다. 원래 길이로 되돌린다.
+        let _ = file.truncate(before);
+        let _ = file.sync();
+        return Err(e);
+    }
+    Ok(before + buf.len() as u64)
+}
+
 /// 백업 폴더 아래 `rel`(문서 폴더 기준 경로) 위치에 쓴다.
 pub fn write_backup(dir: &Path, rel: &str, bytes: &[u8]) -> Result<(), AppError> {
+    if !crate::sync::docs::is_safe_rel(rel) {
+        return Err(AppError::new(ErrorCode::InvalidInput, "백업할 경로가 올바르지 않습니다"));
+    }
     let path = rel.split('/').fold(dir.to_path_buf(), |p, seg| p.join(seg));
     if let Some(parent) = path.parent() {
         fs::create_dir_all(parent).map_err(io_error)?;
@@ -447,8 +575,10 @@ pub fn write_backup(dir: &Path, rel: &str, bytes: &[u8]) -> Result<(), AppError>
 /// 로컬 Y 파일 쓰기 1줄 대기열. 덧붙이기는 `interval` 동안 모아 문서마다 fsync 1번으로 끝낸다(group commit).
 pub(crate) enum LogOp {
     Append(String, Vec<u8>),
-    Save(String, LocalDoc, bool),
-    Meta(String, LocalDoc, bool),
+    Save(String, LocalDoc, DocFlags),
+    /// 새 계보로 바꿈(`.ylog` 먼저 삭제).
+    Replace(String, LocalDoc, DocFlags),
+    Meta(String, LocalDoc, DocFlags),
     Delete(String),
     Barrier,
 }
@@ -521,11 +651,14 @@ fn process_batch(store: &SyncStore, batch: Vec<(LogOp, LogDone)>) {
                     let _ = done.send(result.clone());
                 }
             }
-            LogOp::Save(doc_id, doc, unconfirmed) => {
-                let _ = done.send(store.save_doc_full(&doc_id, &doc, unconfirmed));
+            LogOp::Save(doc_id, doc, flags) => {
+                let _ = done.send(store.save_doc_full(&doc_id, &doc, &flags));
             }
-            LogOp::Meta(doc_id, doc, unconfirmed) => {
-                let _ = done.send(store.save_meta(&doc_id, &doc, unconfirmed));
+            LogOp::Replace(doc_id, doc, flags) => {
+                let _ = done.send(store.replace_doc(&doc_id, &doc, &flags));
+            }
+            LogOp::Meta(doc_id, doc, flags) => {
+                let _ = done.send(store.save_meta(&doc_id, &doc, &flags));
             }
             LogOp::Delete(doc_id) => {
                 let _ = done.send(store.delete_doc(&doc_id).and_then(|()| store.delete_base(&doc_id)));

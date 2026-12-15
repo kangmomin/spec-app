@@ -5,6 +5,7 @@ import { Input } from "@/components/ui/input";
 import { useRecordGate, useServerActionGate } from "@/features/collab/useSync";
 import { RecordDialog } from "@/features/record/RecordDialog";
 import { useEditPermission, useServerLink } from "@/features/server/useServerLink";
+import { parentOf } from "@/features/tree/useTree";
 import { getTree, renameEntry, toAppError, type TreeNode } from "@/lib/ipc";
 import { queryKeys } from "@/lib/queryKeys";
 import { useSaveGuard } from "@/lib/saveGuard";
@@ -105,7 +106,9 @@ function DocTitle({ path }: { path: string }) {
   const { renaming, beginRename } = useDocRename();
   const permission = useEditPermission(path);
   // Why: 연결된 프로젝트의 이름 변경은 서버가 한다. sync가 꺼졌거나 끊겼으면 바꿀 수 없다.
-  const blocked = useServerActionGate()(path);
+  const gate = useServerActionGate();
+  // Why: 이름 변경은 상위 폴더를 바꾸는 일이다. 서버는 상위 폴더 편집 권한도 본다.
+  const blocked = gate(path) ?? gate(parentOf(path));
   const writable = permission.writable && blocked === null;
   const reason = blocked ?? permission.reason;
   const tree = useQuery({ queryKey: queryKeys.tree, queryFn: getTree });

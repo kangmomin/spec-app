@@ -5,7 +5,7 @@ import { Button } from "@/components/ui/button";
 import { CollabEditor } from "@/features/collab/CollabEditor";
 import { useSyncStatus } from "@/features/collab/useSync";
 import { PropertiesPanel } from "@/features/properties/PropertiesPanel";
-import { useEditPermission } from "@/features/server/useServerLink";
+import { useEditPermission, useServerLink } from "@/features/server/useServerLink";
 import { useDocRename } from "@/features/shell/CurrentDocContext";
 import { useOpenDocChanged } from "@/features/shell/useDocsChanged";
 import { getProject, toAppError, type AppError, type DocFile, type DocMeta } from "@/lib/ipc";
@@ -39,15 +39,20 @@ function bodyOf(editor: Editor): string {
 export function DocEditor({ path, docId = null }: DocEditorProps) {
   const project = useQuery({ queryKey: queryKeys.project, queryFn: getProject });
   const sync = useSyncStatus();
+  const link = useServerLink();
   const doc = useDoc(path);
 
-  // Why: sync 상태를 읽지 못하면 연결되지 않은 프로젝트처럼 로컬 편집기를 쓴다. 연결된 프로젝트면 Rust가 쓰기를 거부한다.
   if (sync.isPending) {
     return <p className="px-6 py-4 text-sm text-muted-foreground">문서를 읽는 중입니다</p>;
   }
   if (sync.isSuccess && sync.data !== null) {
     return <LinkedDoc path={path} docId={docId} doc={doc} />;
   }
+  // Why: 연결된 프로젝트인데 sync 상태를 읽지 못했다. 로컬 저장은 Rust가 거부하므로 오류와 다시 읽기를 함께 보인다.
+  const syncFailed =
+    sync.isError && link.isSuccess && link.data !== null ? (
+      <SyncReadFailed error={toAppError(sync.error)} onRetry={() => void sync.refetch()} />
+    ) : null;
   if (doc.isError) {
     return (
       <p role="alert" className="px-6 py-4 text-sm text-destructive">
@@ -58,7 +63,12 @@ export function DocEditor({ path, docId = null }: DocEditorProps) {
   if (doc.isPending || project.isPending) {
     return <p className="px-6 py-4 text-sm text-muted-foreground">문서를 읽는 중입니다</p>;
   }
-  return <DocView path={path} file={doc.data} />;
+  return (
+    <>
+      {syncFailed}
+      <DocView path={path} file={doc.data} />
+    </>
+  );
 }
 
 type LinkedDocProps = { path: string; docId: string | null; doc: UseQueryResult<DocFile> };
@@ -72,7 +82,20 @@ function LinkedDoc({ path, docId, doc }: LinkedDocProps) {
   if (resolved === null) {
     return <p className="px-6 py-4 text-sm text-muted-foreground">문서를 읽는 중입니다</p>;
   }
-  return <CollabEditor path={path} docId={resolved.docId} file={doc.data ?? null} />;
+  return <CollabEditor path={path} docId={resolved.docId} file={doc.data ?? null} fileLoading={doc.isPending} />;
+}
+
+function SyncReadFailed({ error, onRetry }: { error: AppError; onRetry: () => void }) {
+  return (
+    <div className="flex flex-wrap items-center gap-3 px-6 pt-4">
+      <p role="alert" className="text-sm text-destructive">
+        sync 상태를 읽지 못했습니다. {error.message}
+      </p>
+      <Button type="button" variant="outline" size="sm" onClick={onRetry}>
+        다시 읽기
+      </Button>
+    </div>
+  );
 }
 
 function DocView({ path, file }: { path: string; file: DocFile }) {
