@@ -1,3 +1,4 @@
+pub mod account;
 pub mod docs;
 pub mod mcp;
 pub mod project;

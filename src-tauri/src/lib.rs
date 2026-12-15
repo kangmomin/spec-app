@@ -1,3 +1,4 @@
+mod account;
 mod commands;
 mod mcp;
 mod recent;
@@ -26,6 +27,8 @@ pub fn run() {
         }))
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_updater::Builder::new().build())
+        // Why: 링크 클릭 처리 스크립트를 넣지 않는다. 편집기 안 링크의 기존 동작을 바꾸지 않고 Rust에서만 브라우저를 연다.
+        .plugin(tauri_plugin_opener::Builder::new().open_js_links_on_click(false).build())
         .manage(ProjectState::default())
         .setup(|app| {
             let config_dir = choose_config_dir(std::env::var_os(CONFIG_DIR_ENV), app.path().app_config_dir().ok())
@@ -52,6 +55,9 @@ pub fn run() {
             let identity = remote::identity::default_store(isolated);
             app.manage(RemoteState::init(deps.clone(), paths.config_dir.clone(), identity, RemoteOptions::n0()));
             app.manage(McpState::init(deps, paths.config_dir.clone()));
+            let opener = std::sync::Arc::new(account::login::TauriOpener(app.handle().clone()));
+            let tokens = account::default_store(isolated);
+            app.manage(account::AccountState::new(paths.config_dir.clone(), tokens, opener, account::AccountOptions::production()));
             app.manage(paths);
             Ok(())
         })
@@ -80,6 +86,11 @@ pub fn run() {
             commands::remote::set_remote_enabled,
             commands::remote::create_access_key,
             commands::remote::delete_access_key,
+            commands::account::get_account_status,
+            commands::account::set_server_url,
+            commands::account::login,
+            commands::account::cancel_login,
+            commands::account::logout,
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");

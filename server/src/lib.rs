@@ -1,0 +1,200 @@
+pub mod auth;
+pub mod cleanup;
+pub mod config;
+pub mod error;
+pub mod google;
+pub mod limit;
+pub mod session;
+pub mod web;
+
+use std::net::{Ipv4Addr, SocketAddr};
+use std::process::ExitCode;
+use std::sync::Arc;
+use std::time::Duration;
+
+use axum::extract::State;
+use axum::http::StatusCode;
+use axum::response::{IntoResponse, Response};
+use axum::routing::get;
+use axum::{Json, Router, middleware};
+use sqlx::PgPool;
+use sqlx::postgres::PgPoolOptions;
+
+pub use config::Config;
+pub use error::{ApiError, ErrorCode};
+pub use google::{
+    Audience, BoxFuture, ClaimsError, ExchangeError, GoogleProvider, IdTokenClaims,
+    IdentityProvider, VerifiedIdentity, verify_claims,
+};
+pub use limit::RateLimiter;
+
+pub static MIGRATOR: sqlx::migrate::Migrator = sqlx::migrate!();
+
+#[derive(Clone)]
+pub struct AppState {
+    pub config: Arc<Config>,
+    pub pool: PgPool,
+    pub google: Arc<dyn IdentityProvider>,
+    pub auth_limiter: Arc<RateLimiter>,
+    pub api_limiter: Arc<RateLimiter>,
+}
+
+impl AppState {
+    pub fn new(config: Config, pool: PgPool, google: Arc<dyn IdentityProvider>) -> Self {
+        let auth_limiter = Arc::new(RateLimiter::new(
+            config.auth_rate_limit,
+            limit::WINDOW,
+            limit::MAX_ENTRIES,
+        ));
+        let api_limiter = Arc::new(RateLimiter::new(
+            config.api_rate_limit,
+            limit::WINDOW,
+            limit::MAX_ENTRIES,
+        ));
+        Self {
+            config: Arc::new(config),
+            pool,
+            google,
+            auth_limiter,
+            api_limiter,
+        }
+    }
+}
+
+pub fn router(state: AppState) -> Router {
+    let api = Router::new()
+        .route("/me", get(me))
+        .fallback(error::not_found)
+        .layer(middleware::from_fn_with_state(
+            state.clone(),
+            limit::api_limit,
+        ));
+
+    Router::new()
+        .route("/healthz", get(healthz))
+        .nest("/api", api)
+        .nest("/auth", auth::routes())
+        .fallback_service(web::spa(&state.config.web_dir))
+        .layer(middleware::from_fn_with_state(
+            state.clone(),
+            session::require_same_origin,
+        ))
+        .layer(middleware::from_fn(web::security_headers))
+        .layer(middleware::from_fn(web::log_request))
+        .with_state(state)
+}
+
+async fn me(user: session::CurrentUser) -> Json<auth::UserBody> {
+    Json(auth::UserBody {
+        email: user.email,
+        name: user.name,
+    })
+}
+
+const HEALTH_TIMEOUT: Duration = Duration::from_secs(5);
+
+async fn healthz(State(state): State<AppState>) -> Response {
+    let check = sqlx::query("SELECT 1").execute(&state.pool);
+    match tokio::time::timeout(HEALTH_TIMEOUT, check).await {
+        Ok(Ok(_)) => (StatusCode::OK, "ok").into_response(),
+        _ => (StatusCode::SERVICE_UNAVAILABLE, "unavailable").into_response(),
+    }
+}
+
+const DB_CONNECT_DEADLINE: Duration = Duration::from_secs(30);
+const DB_RETRY_DELAY: Duration = Duration::from_secs(2);
+
+// Why: 배포 직후에는 DB가 아직 준비되지 않았을 수 있어 정해진 시간 동안만 다시 시도한다.
+async fn connect_db(url: &str) -> Option<PgPool> {
+    let deadline = tokio::time::Instant::now() + DB_CONNECT_DEADLINE;
+    loop {
+        let attempt = PgPoolOptions::new()
+            .max_connections(10)
+            .acquire_timeout(Duration::from_secs(5))
+            .connect(url)
+            .await;
+        match attempt {
+            Ok(pool) => return Some(pool),
+            Err(err) => {
+                eprintln!("DB 연결 실패: {err}");
+                if tokio::time::Instant::now() + DB_RETRY_DELAY >= deadline {
+                    return None;
+                }
+                tokio::time::sleep(DB_RETRY_DELAY).await;
+            }
+        }
+    }
+}
+
+async fn shutdown_signal() {
+    let ctrl_c = async {
+        let _ = tokio::signal::ctrl_c().await;
+    };
+    #[cfg(unix)]
+    let terminate = async {
+        match tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate()) {
+            Ok(mut s) => {
+                s.recv().await;
+            }
+            Err(_) => std::future::pending::<()>().await,
+        }
+    };
+    #[cfg(not(unix))]
+    let terminate = std::future::pending::<()>();
+    tokio::select! {
+        _ = ctrl_c => {},
+        _ = terminate => {},
+    }
+}
+
+pub async fn run() -> ExitCode {
+    let config = match Config::from_env() {
+        Ok(c) => c,
+        Err(names) => {
+            eprintln!(
+                "환경 변수가 없거나 값이 올바르지 않습니다: {}",
+                names.join(", ")
+            );
+            return ExitCode::FAILURE;
+        }
+    };
+
+    let Some(pool) = connect_db(&config.database_url).await else {
+        eprintln!("DB에 연결하지 못해 종료합니다");
+        return ExitCode::FAILURE;
+    };
+    if let Err(err) = MIGRATOR.run(&pool).await {
+        eprintln!("마이그레이션 실패: {err}");
+        return ExitCode::FAILURE;
+    }
+
+    let port = config.port;
+    let google = Arc::new(GoogleProvider::new(
+        config.google_client_id.clone(),
+        config.google_client_secret.clone(),
+    ));
+    cleanup::spawn(pool.clone());
+    let app = router(AppState::new(config, pool, google));
+
+    let listener = match tokio::net::TcpListener::bind((Ipv4Addr::UNSPECIFIED, port)).await {
+        Ok(l) => l,
+        Err(err) => {
+            eprintln!("포트 {port}에 연결하지 못했습니다: {err}");
+            return ExitCode::FAILURE;
+        }
+    };
+    println!("0.0.0.0:{port}에서 요청을 받습니다");
+    let served = axum::serve(
+        listener,
+        app.into_make_service_with_connect_info::<SocketAddr>(),
+    )
+    .with_graceful_shutdown(shutdown_signal())
+    .await;
+    match served {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(err) => {
+            eprintln!("서버 오류: {err}");
+            ExitCode::FAILURE
+        }
+    }
+}

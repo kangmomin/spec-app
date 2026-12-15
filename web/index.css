@@ -1,0 +1,4 @@
+/* Why: 앱과 같은 테마를 쓴다. 공유 UI 컴포넌트의 클래스는 src에 있어서 Tailwind가 그 폴더도 읽게 한다. */
+@import "../src/index.css";
+
+@source "../src";

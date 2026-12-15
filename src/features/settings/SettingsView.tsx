@@ -4,10 +4,10 @@ import { Button } from "@/components/ui/button";
 import { AuthorFields } from "@/features/project/AuthorFields";
 import { getAuthor, setAuthor, toAppError, type AppError, type Author } from "@/lib/ipc";
 import { queryKeys } from "@/lib/queryKeys";
+import { AccountSection } from "./AccountSection";
 import { McpSection } from "./McpSection";
 import { RemoteSection } from "./RemoteSection";
 
-// shortcut: 원격 백업 설정은 PR 3에서 추가한다.
 export function SettingsView() {
   const headingId = useId();
 
@@ -16,6 +16,7 @@ export function SettingsView() {
       <h2 id={headingId} className="font-heading text-lg font-semibold">
         설정
       </h2>
+      <AccountSection />
       <AuthorSection />
       <McpSection />
       <RemoteSection />

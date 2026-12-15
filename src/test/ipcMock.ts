@@ -1,5 +1,5 @@
 import { mockIPC } from "@tauri-apps/api/mocks";
-import type { AppError, ErrorCode } from "@/lib/ipc";
+import type { AccountStatus, AppError, ErrorCode } from "@/lib/ipc";
 
 type Args = Record<string, unknown>;
 export type IpcHandler = (args: Args) => unknown;
@@ -33,4 +33,30 @@ export function appError(code: ErrorCode, message: string = code): AppError {
 
 export function callsOf(calls: IpcCall[], cmd: string): IpcCall[] {
   return calls.filter((c) => c.cmd === cmd);
+}
+
+export const TEST_SERVER_URL = "https://spec.example.com";
+
+export function accountStatus(patch: Partial<AccountStatus> = {}): AccountStatus {
+  return {
+    serverUrl: TEST_SERVER_URL,
+    signedIn: false,
+    email: null,
+    name: null,
+    loginPending: false,
+    reachable: true,
+    ...patch,
+  };
+}
+
+// Why: 설정 화면을 그리는 테스트가 계정 명령을 빠뜨려 mockCommands 오류가 나지 않게 한다. 기본은 로그아웃 상태이다.
+export function accountHandlers(status: AccountStatus = accountStatus()): Record<string, IpcHandler> {
+  const signedOut = { ...status, signedIn: false, email: null, name: null, loginPending: false };
+  return {
+    get_account_status: () => status,
+    set_server_url: ({ url }) => ({ ...signedOut, serverUrl: url as string }),
+    login: () => status,
+    cancel_login: () => ({ ...status, loginPending: false }),
+    logout: () => signedOut,
+  };
 }

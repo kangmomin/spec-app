@@ -20,6 +20,16 @@ pub enum ErrorCode {
     AuthorMissing,
     AuthorInvalid,
     Io,
+    ServerUrlInvalid,
+    ServerUnreachable,
+    LoginInProgress,
+    LoginCancelled,
+    LoginTimeout,
+    LoginDenied,
+    LoginFailed,
+    EmailNotVerified,
+    RateLimited,
+    OpenBrowserFailed,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, thiserror::Error)]
@@ -98,6 +108,16 @@ mod tests {
             (ErrorCode::AuthorMissing, "AUTHOR_MISSING"),
             (ErrorCode::AuthorInvalid, "AUTHOR_INVALID"),
             (ErrorCode::Io, "IO"),
+            (ErrorCode::ServerUrlInvalid, "SERVER_URL_INVALID"),
+            (ErrorCode::ServerUnreachable, "SERVER_UNREACHABLE"),
+            (ErrorCode::LoginInProgress, "LOGIN_IN_PROGRESS"),
+            (ErrorCode::LoginCancelled, "LOGIN_CANCELLED"),
+            (ErrorCode::LoginTimeout, "LOGIN_TIMEOUT"),
+            (ErrorCode::LoginDenied, "LOGIN_DENIED"),
+            (ErrorCode::LoginFailed, "LOGIN_FAILED"),
+            (ErrorCode::EmailNotVerified, "EMAIL_NOT_VERIFIED"),
+            (ErrorCode::RateLimited, "RATE_LIMITED"),
+            (ErrorCode::OpenBrowserFailed, "OPEN_BROWSER_FAILED"),
         ];
         for (code, text) in codes {
             assert_eq!(serde_json::to_value(code).unwrap(), serde_json::json!(text));

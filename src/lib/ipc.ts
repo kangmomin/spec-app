@@ -62,6 +62,16 @@ export type RemoteStatus = {
 // Why: connectionString에는 access key 원문이 있다. Query 캐시와 저장소에 넣지 않고 화면 상태에만 둔다.
 export type CreatedAccessKey = { key: AccessKeyInfo; connectionString: string };
 
+// Why: 서버 세션 토큰은 Rust에만 둔다. 화면은 로그인 여부와 이메일·이름만 받는다.
+export type AccountStatus = {
+  serverUrl: string;
+  signedIn: boolean;
+  email: string | null;
+  name: string | null;
+  loginPending: boolean;
+  reachable: boolean;
+};
+
 export type ErrorCode =
   | "NOT_A_PROJECT"
   | "CONFIG_INVALID"
@@ -78,7 +88,17 @@ export type ErrorCode =
   | "REASON_EMPTY"
   | "AUTHOR_MISSING"
   | "AUTHOR_INVALID"
-  | "IO";
+  | "IO"
+  | "SERVER_URL_INVALID"
+  | "SERVER_UNREACHABLE"
+  | "LOGIN_IN_PROGRESS"
+  | "LOGIN_CANCELLED"
+  | "LOGIN_TIMEOUT"
+  | "LOGIN_DENIED"
+  | "LOGIN_FAILED"
+  | "EMAIL_NOT_VERIFIED"
+  | "RATE_LIMITED"
+  | "OPEN_BROWSER_FAILED";
 
 export type AppError = { code: ErrorCode; message: string };
 
@@ -127,3 +147,12 @@ export const setRemoteEnabled = (enabled: boolean) => invoke<RemoteStatus>("set_
 export const createAccessKey = (name: string, scope: RemoteScope) =>
   invoke<CreatedAccessKey>("create_access_key", { name, scope });
 export const deleteAccessKey = (id: string) => invoke<RemoteStatus>("delete_access_key", { id });
+
+// Why: login·cancel_login·logout·set_server_url이 끝나면 Rust가 보낸다. get_account_status는 보내지 않는다.
+export const ACCOUNT_CHANGED_EVENT = "account-changed";
+export const getAccountStatus = () => invoke<AccountStatus>("get_account_status");
+export const setServerUrl = (url: string) => invoke<AccountStatus>("set_server_url", { url });
+/** Why: 브라우저 로그인이 끝날 때(최대 10분)까지 기다린다. 실패는 ErrorCode로 거부한다 */
+export const login = () => invoke<AccountStatus>("login");
+export const cancelLogin = () => invoke<AccountStatus>("cancel_login");
+export const logout = () => invoke<AccountStatus>("logout");
