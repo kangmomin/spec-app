@@ -1,7 +1,7 @@
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 
 // Why: 화면 `src/lib/ipc.ts`의 ErrorCode와 글자가 같아야 화면이 원인 문구를 고른다.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "SCREAMING_SNAKE_CASE")]
 pub enum ErrorCode {
     NotAProject,
@@ -38,6 +38,8 @@ pub enum ErrorCode {
     UnrecordedChanges,
     OwnerRequired,
     InvalidInput,
+    SyncRequired,
+    Unsupported,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, thiserror::Error)]
@@ -48,6 +50,13 @@ pub struct AppError {
 }
 
 pub type Result<T> = std::result::Result<T, AppError>;
+
+impl ErrorCode {
+    /// 서버·화면이 쓰는 코드 글자에서 찾는다. 모르는 글자면 None.
+    pub fn from_code(code: &str) -> Option<ErrorCode> {
+        serde_json::from_value(serde_json::Value::String(code.to_string())).ok()
+    }
+}
 
 impl AppError {
     pub fn new(code: ErrorCode, message: impl Into<String>) -> Self {
@@ -68,6 +77,10 @@ impl AppError {
 
     pub fn path_exists() -> Self {
         Self::new(ErrorCode::PathExists, "같은 이름이 이미 있습니다")
+    }
+
+    pub fn sync_required() -> Self {
+        Self::new(ErrorCode::SyncRequired, "sync를 켜야 합니다")
     }
 
     pub fn config_invalid(detail: impl std::fmt::Display) -> Self {
@@ -134,9 +147,13 @@ mod tests {
             (ErrorCode::UnrecordedChanges, "UNRECORDED_CHANGES"),
             (ErrorCode::OwnerRequired, "OWNER_REQUIRED"),
             (ErrorCode::InvalidInput, "INVALID_INPUT"),
+            (ErrorCode::SyncRequired, "SYNC_REQUIRED"),
+            (ErrorCode::Unsupported, "UNSUPPORTED"),
         ];
         for (code, text) in codes {
             assert_eq!(serde_json::to_value(code).unwrap(), serde_json::json!(text));
+            assert_eq!(ErrorCode::from_code(text), Some(code));
         }
+        assert_eq!(ErrorCode::from_code("NOPE"), None);
     }
 }

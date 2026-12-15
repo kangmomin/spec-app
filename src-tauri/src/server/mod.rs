@@ -329,14 +329,27 @@ fn map_error(status: reqwest::StatusCode, body: &[u8]) -> AppError {
     let body: Option<ErrorBody> = serde_json::from_slice(body).ok();
     let (server_code, server_message) = body.map_or((None, None), |b| (b.code, b.message));
     let message = |default: &str| server_message.clone().unwrap_or_else(|| default.to_string());
-    match status.as_u16() {
+    let status = status.as_u16();
+    // Why: 서버 형식이 아닌 404(프록시·다른 주소)를 "없음"으로 읽으면 권한 회수로 오판해 로컬 파일을 지울 수 있다.
+    if status == 404 && server_code.as_deref() != Some("NOT_FOUND") {
+        return AppError::new(ErrorCode::ServerUnreachable, "서버에 연결할 수 없습니다");
+    }
+    // Why: 서버 code가 앱 ErrorCode에도 있으면 화면이 원인별 문구를 고르도록 그대로 쓴다.
+    if let Some(code) = server_code.as_deref().and_then(ErrorCode::from_code) {
+        let default = match code {
+            ErrorCode::NotFound => "찾을 수 없습니다",
+            ErrorCode::Forbidden => "권한이 없습니다",
+            ErrorCode::Quota => "서버 사용량 상한을 넘었습니다",
+            ErrorCode::OwnerRequired => "소유자는 1명 이상이어야 합니다",
+            ErrorCode::TooLarge => "너무 큽니다",
+            ErrorCode::RateLimited => "잠시 뒤 다시 시도하십시오",
+            _ => "서버가 요청을 거절했습니다",
+        };
+        return AppError::new(code, message(default));
+    }
+    match status {
         400 => AppError::new(ErrorCode::InvalidInput, message("요청 형식이 틀렸습니다")),
         403 => AppError::new(ErrorCode::Forbidden, message("권한이 없습니다")),
-        404 => AppError::new(ErrorCode::NotFound, message("찾을 수 없습니다")),
-        409 if server_code.as_deref() == Some("QUOTA") => AppError::new(ErrorCode::Quota, message("서버 사용량 상한을 넘었습니다")),
-        409 if server_code.as_deref() == Some("OWNER_REQUIRED") => {
-            AppError::new(ErrorCode::OwnerRequired, message("소유자는 1명 이상이어야 합니다"))
-        }
         413 => AppError::new(ErrorCode::TooLarge, message("너무 큽니다")),
         429 => AppError::new(ErrorCode::RateLimited, message("잠시 뒤 다시 시도하십시오")),
         code => AppError::new(ErrorCode::Io, message(&format!("서버 오류입니다 ({code})"))),

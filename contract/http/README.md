@@ -31,3 +31,16 @@
 
 - `files.json`의 `path`는 저장소 기준 경로다(`docs/…`, `.gitignore` 등). `contentBase64`는 표준 base64다.
 - 권한 판정 사례 표: `contract/access-cases.json` (서버·앱 Rust `spec_core::access`, 화면 `canEdit` 테스트가 같이 읽는다).
+
+## 오류 코드
+
+- 트리 조작·기록 오류: `NAME_INVALID`(400), `PREFIX_INVALID`(400), `REASON_EMPTY`(400), `PATH_EXISTS`(409), `PATH_NOT_EMPTY`(409), `PREFIX_DUPLICATE`(409), `NO_CHANGES`(409), `UNSUPPORTED`(409), `INTERNAL`(500). 글자 표: `spec_core::collab::codes`.
+- 앱은 서버 `code`가 앱 `ErrorCode`에도 있으면 그 값을 쓴다. 404는 본문이 `{"code":"NOT_FOUND"}`일 때만 `NOT_FOUND`이고, 그 밖의 404는 `SERVER_UNREACHABLE`이다(권한 회수로 쓰지 않는다).
+
+## 실시간 편집 사례
+
+| 파일 | 내용 | 만드는 법 |
+|------|------|-----------|
+| `contract/collab/cases.json` | Markdown → 편집기 문서 → 정규 Markdown, 지원 여부(기준: 편집기 TS 변환기) | `node scripts/gen-collab-cases.mjs` |
+| `contract/collab/y-updates.json` | Rust가 만든 Y 상태(v1 update, hex) — 편집기가 고치지 않고 여는지 확인 | `cargo test --manifest-path src-tauri/core/Cargo.toml --lib collab::tests::write_y_updates -- --ignored` |
+| `contract/ws/frames.json` | WebSocket·앱 channel 프레임(길이 big-endian), 종류 번호, 크기 상한 | `cargo test --manifest-path src-tauri/core/Cargo.toml --lib collab::frame::tests::write_frame_cases -- --ignored` |

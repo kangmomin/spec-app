@@ -1,6 +1,6 @@
 use serde_yaml_ng::{Mapping, Value};
 
-use super::{DocMeta, DocStatus};
+use super::{DocMeta, DocStatus, EditableMeta};
 use crate::error::{AppError, ErrorCode, Result};
 
 const BOM: &str = "\u{feff}";
@@ -147,6 +147,26 @@ pub fn set_title(mapping: &mut Mapping, title: &str) {
 
 pub fn editable_equal(a: &DocMeta, b: &DocMeta) -> bool {
     a.status == b.status && a.version == b.version && a.features == b.features && a.related == b.related && a.qa == b.qa
+}
+
+/// 편집기 저장과 같은 본문 모양: 앞뒤 빈 줄을 지우고 `\n본문\n`(빈 본문은 "").
+pub fn to_file_body(markdown: &str) -> String {
+    // Why: 앞의 빈 줄이 2개 이상이면 다시 읽을 때 빈 문단이 되어 저장할 때마다 늘어난다.
+    let trimmed = markdown.trim_start_matches('\n').trim_end_matches('\n');
+    if trimmed.is_empty() { String::new() } else { format!("\n{trimmed}\n") }
+}
+
+/// 현재 파일 바이트에 새 속성·본문을 넣은 파일 바이트. 서버 기록과 앱 기록이 같은 결과를 내도록 둘 다 이 함수를 쓴다.
+pub fn render_doc(current: &[u8], meta: &EditableMeta, body: &str) -> Result<Vec<u8>> {
+    let parsed = parse(current).map_err(|reason| AppError::new(ErrorCode::FrontmatterInvalid, reason))?;
+    let body = to_file_body(body);
+    let next = meta.apply_to(&parsed.meta);
+    if editable_equal(&parsed.meta, &next) {
+        return Ok(parsed.with_body(&body));
+    }
+    let mut mapping = parsed.mapping.clone();
+    set_editable(&mut mapping, &next);
+    parsed.with_mapping(&mapping, &body)
 }
 
 #[cfg(test)]
@@ -327,5 +347,48 @@ mod tests {
             String::from_utf8(p.with_body("본문")).unwrap(),
             "---\nid: ENR-001\ntitle: 수강권\nstatus: draft\n---\n본문"
         );
+    }
+
+    #[test]
+    fn render_doc_keeps_front_matter_bytes_when_meta_is_same() {
+        let text = "\u{feff}---\r\nid: ENR-001 # 주석\r\ntitle: 수강권\r\nstatus: review\r\nfeatures: [결제]\r\n---\r\n옛 본문\r\n";
+        let p = parse(text.as_bytes()).unwrap();
+        let same = EditableMeta::from(&p.meta);
+        let out = render_doc(text.as_bytes(), &same, "\n\n새 본문\n\n").unwrap();
+        let head_len = text.find("---\r\n옛").unwrap() + "---\r\n".len();
+        assert_eq!(out, format!("{}\n새 본문\n", &text[..head_len]).into_bytes());
+    }
+
+    #[test]
+    fn render_doc_rewrites_front_matter_when_meta_changes() {
+        let text = "---\nauthor: 김기획\nid: ENR-001\ntitle: 수강권\nstatus: draft\n---\n옛 본문\n";
+        let mut changed = EditableMeta::from(&parse(text.as_bytes()).unwrap().meta);
+        changed.status = DocStatus::Approved;
+        changed.qa = vec!["TC-1".into()];
+        let out = render_doc(text.as_bytes(), &changed, "본문").unwrap();
+        let again = parse(&out).unwrap();
+        assert_eq!(again.meta.id, "ENR-001");
+        assert_eq!(again.meta.title, "수강권");
+        assert_eq!(EditableMeta::from(&again.meta), changed);
+        assert_eq!(again.mapping.get("author"), Some(&Value::from("김기획")));
+        assert_eq!(again.body, "\n본문\n");
+    }
+
+    #[test]
+    fn render_doc_empty_body_and_invalid_front_matter() {
+        let text = "---\nid: ENR-001\ntitle: 수강권\nstatus: draft\n---\n옛 본문\n";
+        let meta = EditableMeta::from(&parse(text.as_bytes()).unwrap().meta);
+        assert_eq!(render_doc(text.as_bytes(), &meta, "\n\n").unwrap(), "---\nid: ENR-001\ntitle: 수강권\nstatus: draft\n---\n".as_bytes());
+        let err = render_doc("# 제목만\n".as_bytes(), &meta, "본문").unwrap_err();
+        assert_eq!(err.code, ErrorCode::FrontmatterInvalid);
+    }
+
+    #[test]
+    fn to_file_body_matches_editor_save_shape() {
+        assert_eq!(to_file_body(""), "");
+        assert_eq!(to_file_body("\n\n"), "");
+        assert_eq!(to_file_body("a"), "\na\n");
+        assert_eq!(to_file_body("\n\na\n\nb\n\n"), "\na\n\nb\n");
+        assert_eq!(to_file_body(&to_file_body("  a  ")), "\n  a  \n");
     }
 }

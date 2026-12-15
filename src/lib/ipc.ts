@@ -41,7 +41,9 @@ export type TreeNode = {
 };
 
 export type StatusInfo = { changedDocs: string[]; hasChanges: boolean };
-export type RecordInfo = { commitId: string; fileCount: number };
+/** Why: 서버 기록에서 너무 커서 빠진 문서. 로컬 기록에는 없다 */
+export type RecordSkipped = { path: string; code: ErrorCode };
+export type RecordInfo = { commitId: string; fileCount: number; skipped?: RecordSkipped[] };
 export type Author = { name: string; email: string };
 export type CreatedDoc = { path: string; meta: DocMeta };
 export type WriteResult = { hash: string; written: boolean };
@@ -122,9 +124,41 @@ export type ErrorCode =
   | "ALREADY_UPLOADED"
   | "UNRECORDED_CHANGES"
   | "OWNER_REQUIRED"
-  | "INVALID_INPUT";
+  | "INVALID_INPUT"
+  | "SYNC_REQUIRED"
+  | "UNSUPPORTED";
 
 export type AppError = { code: ErrorCode; message: string };
+
+export type SyncState = "off" | "connecting" | "on" | "offline" | "signedOut" | "revoked" | "disabled";
+/** Why: `disabled`는 서버가 실시간 편집을 끈 상태다. 화면은 offline과 같게 보인다 */
+export type SyncStatus = { enabled: boolean; state: SyncState; pendingPaths: string[] };
+
+/** 공동 편집기로 편집할 수 없는 이유 */
+export type CollabReason = "unsupported" | "metaError" | "noLocalState" | "connecting" | "viewer" | "notInManifest" | "tooLarge";
+/** Why: update는 Y 문서 전체 상태(yrs v1 update)다. Rust가 raw 바이너리로 보내므로 ipc 쪽에서 풀어 넣는다 */
+export type CollabOpenResult = {
+  session: string;
+  docId: string;
+  gen: number;
+  path: string;
+  title: string;
+  editable: boolean;
+  reason?: CollabReason;
+  update: Uint8Array;
+};
+
+export type SyncNotice = {
+  kind: "merged" | "removed" | "backedUp";
+  reason?: "revoked" | "hidden" | "deleted";
+  count: number;
+  /** 백업을 둔 폴더 */
+  dir?: string;
+};
+
+export type DocMove = { from: string; to: string };
+/** Why: Rust는 무엇이 바뀌었는지 모르면 paths를 빈 배열로 보낸다. 이름 변경·이동은 moves에도 넣는다 */
+export type DocsChangedPayload = { paths: string[]; moves?: DocMove[] };
 
 export function toAppError(e: unknown): AppError {
   if (typeof e === "object" && e !== null && "code" in e && "message" in e) {

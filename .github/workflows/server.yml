@@ -8,6 +8,7 @@ on:
       - "src/**"
       - "contract/**"
       - "src-tauri/core/**"
+      - "scripts/**"
       - "package.json"
       - "package-lock.json"
       - "vite.web.config.ts"
@@ -58,13 +59,31 @@ jobs:
 
       - uses: Swatinem/rust-cache@v2
         with:
-          workspaces: server
+          workspaces: |
+            server
+            src-tauri
 
       - name: Test
         run: cargo test --locked --manifest-path server/Cargo.toml -- --include-ignored
 
       - name: Clippy
         run: cargo clippy --locked --manifest-path server/Cargo.toml --all-targets -- -D warnings
+
+      # Why: 서버·앱이 같이 쓰는 변환기·프레임 codec(spec_core::collab)과 그 사례 표를 서버 변경마다 확인한다.
+      - name: Core test
+        run: cargo test --locked --manifest-path src-tauri/core/Cargo.toml
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: lts/*
+          cache: npm
+
+      - name: Install
+        run: npm ci
+
+      # Why: 사례 표(contract/collab)가 편집기(TS) 변환 결과와 같은지, Rust가 만든 Y 상태를 편집기가 그대로 여는지 본다.
+      - name: Vitest
+        run: npx vitest run src/lib src/features/collab --passWithNoTests
 
   docker:
     runs-on: ubuntu-latest

@@ -182,7 +182,9 @@ fn fails_before_change(code: ErrorCode) -> bool {
         | ErrorCode::AlreadyUploaded
         | ErrorCode::UnrecordedChanges
         | ErrorCode::OwnerRequired
-        | ErrorCode::InvalidInput => false,
+        | ErrorCode::InvalidInput
+        | ErrorCode::SyncRequired
+        | ErrorCode::Unsupported => false,
     }
 }
 

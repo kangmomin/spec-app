@@ -19,6 +19,15 @@ pub enum ErrorCode {
     TooLarge,
     OwnerRequired,
     InvalidProject,
+    NameInvalid,
+    PathExists,
+    PathNotEmpty,
+    PrefixInvalid,
+    PrefixDuplicate,
+    NoChanges,
+    ReasonEmpty,
+    Unsupported,
+    Internal,
 }
 
 impl ErrorCode {
@@ -35,19 +44,40 @@ impl ErrorCode {
             Self::TooLarge => "TOO_LARGE",
             Self::OwnerRequired => "OWNER_REQUIRED",
             Self::InvalidProject => "INVALID_PROJECT",
+            Self::NameInvalid => "NAME_INVALID",
+            Self::PathExists => "PATH_EXISTS",
+            Self::PathNotEmpty => "PATH_NOT_EMPTY",
+            Self::PrefixInvalid => "PREFIX_INVALID",
+            Self::PrefixDuplicate => "PREFIX_DUPLICATE",
+            Self::NoChanges => "NO_CHANGES",
+            Self::ReasonEmpty => "REASON_EMPTY",
+            Self::Unsupported => "UNSUPPORTED",
+            Self::Internal => "INTERNAL",
         }
     }
 
     pub fn status(self) -> StatusCode {
         match self {
-            Self::BadRequest | Self::InvalidCode | Self::InvalidProject => StatusCode::BAD_REQUEST,
+            Self::BadRequest
+            | Self::InvalidCode
+            | Self::InvalidProject
+            | Self::NameInvalid
+            | Self::PrefixInvalid
+            | Self::ReasonEmpty => StatusCode::BAD_REQUEST,
             Self::Unauthenticated => StatusCode::UNAUTHORIZED,
             Self::Forbidden => StatusCode::FORBIDDEN,
             Self::RateLimited => StatusCode::TOO_MANY_REQUESTS,
             Self::NotFound => StatusCode::NOT_FOUND,
             Self::Unavailable => StatusCode::SERVICE_UNAVAILABLE,
-            Self::Quota | Self::OwnerRequired => StatusCode::CONFLICT,
+            Self::Quota
+            | Self::OwnerRequired
+            | Self::PathExists
+            | Self::PathNotEmpty
+            | Self::PrefixDuplicate
+            | Self::NoChanges
+            | Self::Unsupported => StatusCode::CONFLICT,
             Self::TooLarge => StatusCode::PAYLOAD_TOO_LARGE,
+            Self::Internal => StatusCode::INTERNAL_SERVER_ERROR,
         }
     }
 
@@ -64,6 +94,15 @@ impl ErrorCode {
             Self::TooLarge => "요청 본문이 너무 큽니다",
             Self::OwnerRequired => "소유자는 1명 이상이어야 합니다",
             Self::InvalidProject => "올바른 프로젝트가 아닙니다",
+            Self::NameInvalid => "사용할 수 없는 이름입니다",
+            Self::PathExists => "같은 이름이 이미 있습니다",
+            Self::PathNotEmpty => "폴더가 비어 있지 않습니다",
+            Self::PrefixInvalid => "사용할 수 없는 문서 번호 앞글자입니다",
+            Self::PrefixDuplicate => "이미 쓰는 문서 번호 앞글자입니다",
+            Self::NoChanges => "기록할 변경이 없습니다",
+            Self::ReasonEmpty => "변경 사유를 입력하십시오",
+            Self::Unsupported => "이 문서는 편집기가 표시할 수 없는 형식이 있습니다",
+            Self::Internal => "서버에서 오류가 생겼습니다",
         }
     }
 }
@@ -212,6 +251,19 @@ mod tests {
             (ErrorCode::RateLimited, "RATE_LIMITED"),
             (ErrorCode::NotFound, "NOT_FOUND"),
             (ErrorCode::Unavailable, "UNAVAILABLE"),
+            (ErrorCode::Quota, "QUOTA"),
+            (ErrorCode::TooLarge, "TOO_LARGE"),
+            (ErrorCode::OwnerRequired, "OWNER_REQUIRED"),
+            (ErrorCode::InvalidProject, "INVALID_PROJECT"),
+            (ErrorCode::NameInvalid, "NAME_INVALID"),
+            (ErrorCode::PathExists, "PATH_EXISTS"),
+            (ErrorCode::PathNotEmpty, "PATH_NOT_EMPTY"),
+            (ErrorCode::PrefixInvalid, "PREFIX_INVALID"),
+            (ErrorCode::PrefixDuplicate, "PREFIX_DUPLICATE"),
+            (ErrorCode::NoChanges, "NO_CHANGES"),
+            (ErrorCode::ReasonEmpty, "REASON_EMPTY"),
+            (ErrorCode::Unsupported, "UNSUPPORTED"),
+            (ErrorCode::Internal, "INTERNAL"),
         ];
         for (code, name) in expected {
             assert_eq!(code.as_str(), name);
@@ -231,5 +283,52 @@ mod tests {
             StatusCode::TOO_MANY_REQUESTS
         );
         assert_eq!(ErrorCode::NotFound.status(), StatusCode::NOT_FOUND);
+        for code in [
+            ErrorCode::NameInvalid,
+            ErrorCode::PrefixInvalid,
+            ErrorCode::ReasonEmpty,
+        ] {
+            assert_eq!(code.status(), StatusCode::BAD_REQUEST, "{}", code.as_str());
+        }
+        for code in [
+            ErrorCode::PathExists,
+            ErrorCode::PathNotEmpty,
+            ErrorCode::PrefixDuplicate,
+            ErrorCode::NoChanges,
+            ErrorCode::Unsupported,
+        ] {
+            assert_eq!(code.status(), StatusCode::CONFLICT, "{}", code.as_str());
+        }
+        assert_eq!(
+            ErrorCode::Internal.status(),
+            StatusCode::INTERNAL_SERVER_ERROR
+        );
+    }
+
+    // Why: 앱은 서버 code 글자가 자기 ErrorCode에 있으면 그대로 쓴다. 공용 코드 표와 글자가 같아야 한다.
+    #[test]
+    fn error_codes_match_shared_collab_codes() {
+        use spec_core::collab::codes;
+        let pairs = [
+            (ErrorCode::NameInvalid, codes::NAME_INVALID),
+            (ErrorCode::PathExists, codes::PATH_EXISTS),
+            (ErrorCode::PathNotEmpty, codes::PATH_NOT_EMPTY),
+            (ErrorCode::PrefixInvalid, codes::PREFIX_INVALID),
+            (ErrorCode::PrefixDuplicate, codes::PREFIX_DUPLICATE),
+            (ErrorCode::NoChanges, codes::NO_CHANGES),
+            (ErrorCode::ReasonEmpty, codes::REASON_EMPTY),
+            (ErrorCode::Unsupported, codes::UNSUPPORTED),
+            (ErrorCode::TooLarge, codes::TOO_LARGE),
+            (ErrorCode::RateLimited, codes::RATE_LIMITED),
+            (ErrorCode::Unavailable, codes::UNAVAILABLE),
+            (ErrorCode::Quota, codes::QUOTA),
+            (ErrorCode::Forbidden, codes::FORBIDDEN),
+            (ErrorCode::NotFound, codes::NOT_FOUND),
+            (ErrorCode::BadRequest, codes::BAD_REQUEST),
+            (ErrorCode::Internal, codes::INTERNAL),
+        ];
+        for (code, text) in pairs {
+            assert_eq!(code.as_str(), text);
+        }
     }
 }

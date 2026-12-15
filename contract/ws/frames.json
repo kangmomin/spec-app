@@ -1,0 +1,306 @@
+{
+  "byteOrder": "big-endian",
+  "layout": "[kind u8][docId len u8][docId utf8][u32 json_len][json utf8][u32 bin_len][bin = yrs v1 update][u32 sv_len][sv = yrs v1 state vector]",
+  "kinds": [
+    {
+      "name": "join",
+      "code": 1,
+      "appChannelOnly": false
+    },
+    {
+      "name": "joined",
+      "code": 2,
+      "appChannelOnly": false
+    },
+    {
+      "name": "update",
+      "code": 3,
+      "appChannelOnly": false
+    },
+    {
+      "name": "ack",
+      "code": 4,
+      "appChannelOnly": false
+    },
+    {
+      "name": "saved",
+      "code": 5,
+      "appChannelOnly": false
+    },
+    {
+      "name": "leave",
+      "code": 6,
+      "appChannelOnly": false
+    },
+    {
+      "name": "presence",
+      "code": 7,
+      "appChannelOnly": false
+    },
+    {
+      "name": "access",
+      "code": 8,
+      "appChannelOnly": false
+    },
+    {
+      "name": "gone",
+      "code": 9,
+      "appChannelOnly": false
+    },
+    {
+      "name": "tree",
+      "code": 10,
+      "appChannelOnly": false
+    },
+    {
+      "name": "error",
+      "code": 11,
+      "appChannelOnly": false
+    },
+    {
+      "name": "ping",
+      "code": 12,
+      "appChannelOnly": false
+    },
+    {
+      "name": "pong",
+      "code": 13,
+      "appChannelOnly": false
+    },
+    {
+      "name": "ready",
+      "code": 14,
+      "appChannelOnly": true
+    },
+    {
+      "name": "reset",
+      "code": 15,
+      "appChannelOnly": true
+    },
+    {
+      "name": "rejected",
+      "code": 16,
+      "appChannelOnly": true
+    }
+  ],
+  "limits": {
+    "smallFrameMax": 65536,
+    "docFrameKinds": [
+      "joined",
+      "update",
+      "ready",
+      "reset"
+    ],
+    "docFrameMax": "DOC_MAX_BYTES * 2 + smallFrameMax"
+  },
+  "cases": [
+    {
+      "name": "join",
+      "kind": "join",
+      "docId": "ENR-001",
+      "json": null,
+      "bin": "",
+      "sv": "00",
+      "hex": "0107454e522d30303100000000000000000000000100"
+    },
+    {
+      "name": "join background",
+      "kind": "join",
+      "docId": "ENR-001",
+      "json": "{\"background\":true}",
+      "bin": "",
+      "sv": "010705",
+      "hex": "0107454e522d303031000000137b226261636b67726f756e64223a747275657d0000000000000003010705"
+    },
+    {
+      "name": "joined",
+      "kind": "joined",
+      "docId": "ENR-001",
+      "json": "{\"gen\":3,\"editable\":true,\"path\":\"정책/수강권.md\",\"title\":\"수강권\"}",
+      "bin": "0000",
+      "sv": "010705",
+      "hex": "0207454e522d3030310000004a7b2267656e223a332c226564697461626c65223a747275652c2270617468223a22eca095ecb1852fec8898eab095eab68c2e6d64222c227469746c65223a22ec8898eab095eab68c227d00000002000000000003010705"
+    },
+    {
+      "name": "update from client",
+      "kind": "update",
+      "docId": "ENR-001",
+      "json": "{\"seq\":12}",
+      "bin": "0000",
+      "sv": "",
+      "hex": "0307454e522d3030310000000a7b22736571223a31327d00000002000000000000"
+    },
+    {
+      "name": "update from server",
+      "kind": "update",
+      "docId": "ENR-001",
+      "json": null,
+      "bin": "0000",
+      "sv": "",
+      "hex": "0307454e522d3030310000000000000002000000000000"
+    },
+    {
+      "name": "ack",
+      "kind": "ack",
+      "docId": "ENR-001",
+      "json": "{\"seq\":12}",
+      "bin": "",
+      "sv": "",
+      "hex": "0407454e522d3030310000000a7b22736571223a31327d0000000000000000"
+    },
+    {
+      "name": "saved",
+      "kind": "saved",
+      "docId": "ENR-001",
+      "json": null,
+      "bin": "",
+      "sv": "010705",
+      "hex": "0507454e522d303031000000000000000000000003010705"
+    },
+    {
+      "name": "leave",
+      "kind": "leave",
+      "docId": "ENR-001",
+      "json": null,
+      "bin": "",
+      "sv": "",
+      "hex": "0607454e522d303031000000000000000000000000"
+    },
+    {
+      "name": "presence",
+      "kind": "presence",
+      "docId": "ENR-001",
+      "json": "{\"users\":[{\"id\":\"u_1\",\"name\":\"김기획\"}]}",
+      "bin": "",
+      "sv": "",
+      "hex": "0707454e522d3030310000002b7b227573657273223a5b7b226964223a22755f31222c226e616d65223a22eab980eab8b0ed9a8d227d5d7d0000000000000000"
+    },
+    {
+      "name": "access",
+      "kind": "access",
+      "docId": "ENR-001",
+      "json": "{\"editable\":false}",
+      "bin": "",
+      "sv": "",
+      "hex": "0807454e522d303031000000127b226564697461626c65223a66616c73657d0000000000000000"
+    },
+    {
+      "name": "gone",
+      "kind": "gone",
+      "docId": "ENR-001",
+      "json": "{\"reason\":\"hidden\"}",
+      "bin": "",
+      "sv": "",
+      "hex": "0907454e522d303031000000137b22726561736f6e223a2268696464656e227d0000000000000000"
+    },
+    {
+      "name": "tree",
+      "kind": "tree",
+      "docId": "",
+      "json": "{\"head\":\"0123abcd\"}",
+      "bin": "",
+      "sv": "",
+      "hex": "0a00000000137b2268656164223a223031323361626364227d0000000000000000"
+    },
+    {
+      "name": "error with seq",
+      "kind": "error",
+      "docId": "ENR-001",
+      "json": "{\"code\":\"TOO_LARGE\",\"message\":\"문서가 너무 큽니다\",\"seq\":13}",
+      "bin": "",
+      "sv": "",
+      "hex": "0b07454e522d303031000000447b22636f6465223a22544f4f5f4c41524745222c226d657373616765223a22ebacb8ec849ceab08020eb8488ebacb420ed81bdeb8b88eb8ba4222c22736571223a31337d0000000000000000"
+    },
+    {
+      "name": "error without doc",
+      "kind": "error",
+      "docId": "",
+      "json": "{\"code\":\"RATE_LIMITED\",\"message\":\"잠시 뒤 다시 시도하십시오\"}",
+      "bin": "",
+      "sv": "",
+      "hex": "0b00000000487b22636f6465223a22524154455f4c494d49544544222c226d657373616765223a22ec9ea0ec8b9c20eb92a420eb8ba4ec8b9c20ec8b9ceb8f84ed9598ec8badec8b9cec98a4227d0000000000000000"
+    },
+    {
+      "name": "ping",
+      "kind": "ping",
+      "docId": "",
+      "json": null,
+      "bin": "",
+      "sv": "",
+      "hex": "0c00000000000000000000000000"
+    },
+    {
+      "name": "pong",
+      "kind": "pong",
+      "docId": "",
+      "json": null,
+      "bin": "",
+      "sv": "",
+      "hex": "0d00000000000000000000000000"
+    },
+    {
+      "name": "ready",
+      "kind": "ready",
+      "docId": "ENR-001",
+      "json": "{\"editable\":true}",
+      "bin": "0000",
+      "sv": "",
+      "hex": "0e07454e522d303031000000117b226564697461626c65223a747275657d00000002000000000000"
+    },
+    {
+      "name": "reset",
+      "kind": "reset",
+      "docId": "ENR-001",
+      "json": "{\"session\":\"s2\",\"editable\":false}",
+      "bin": "0000",
+      "sv": "",
+      "hex": "0f07454e522d303031000000217b2273657373696f6e223a227332222c226564697461626c65223a66616c73657d00000002000000000000"
+    },
+    {
+      "name": "rejected",
+      "kind": "rejected",
+      "docId": "ENR-001",
+      "json": "{\"seq\":13}",
+      "bin": "",
+      "sv": "",
+      "hex": "1007454e522d3030310000000a7b22736571223a31337d0000000000000000"
+    }
+  ],
+  "invalid": [
+    {
+      "name": "empty",
+      "hex": "",
+      "error": "Empty"
+    },
+    {
+      "name": "unknown kind",
+      "hex": "1100000000000000000000000000",
+      "error": "UnknownKind"
+    },
+    {
+      "name": "truncated length",
+      "hex": "0c00000000",
+      "error": "Truncated"
+    },
+    {
+      "name": "truncated docId",
+      "hex": "0103454e52",
+      "error": "Truncated"
+    },
+    {
+      "name": "length past end",
+      "hex": "0c0000000005007b7d",
+      "error": "Truncated"
+    },
+    {
+      "name": "trailing bytes",
+      "hex": "0c0000000000000000000000000000ff",
+      "error": "TrailingBytes"
+    },
+    {
+      "name": "invalid docId",
+      "hex": "0103612f62000000000000000000000000",
+      "error": "InvalidDocId"
+    }
+  ]
+}

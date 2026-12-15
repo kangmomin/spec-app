@@ -2,6 +2,7 @@
 
 pub mod access;
 pub mod author;
+pub mod collab;
 pub mod docs;
 pub mod error;
 pub mod fsio;
