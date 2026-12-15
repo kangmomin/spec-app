@@ -1,0 +1,70 @@
+name: connect-linux
+
+on:
+  workflow_call:
+  pull_request:
+    paths:
+      - "src-tauri/connect/**"
+      - "src-tauri/remote-proto/**"
+      - "src-tauri/Cargo.toml"
+      - "src-tauri/Cargo.lock"
+      - ".github/workflows/connect-linux.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          # Why: 각 CPU의 runner에서 직접 빌드한다. 교차 컴파일 도구가 필요 없고, 테스트도 그 CPU에서 실행된다.
+          - arch: x86_64
+            runner: ubuntu-latest
+          - arch: aarch64
+            runner: ubuntu-24.04-arm
+    runs-on: ${{ matrix.runner }}
+    env:
+      TARGET: ${{ matrix.arch }}-unknown-linux-musl
+      ASSET: spec-app-connect-linux-${{ matrix.arch }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Install musl tools
+        run: sudo apt-get update && sudo apt-get install -y musl-tools
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ env.TARGET }}
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri
+          key: connect-${{ matrix.arch }}
+
+      # Why: -p로 고른다. 앱 crate(tauri)는 Linux에서 webkit 패키지가 필요하므로 빌드하지 않는다.
+      - name: Tests
+        run: cargo test -p spec-app-connect -p spec_remote_proto --target "$TARGET" --manifest-path src-tauri/Cargo.toml
+
+      - name: Build
+        run: cargo build -p spec-app-connect --release --target "$TARGET" --manifest-path src-tauri/Cargo.toml
+
+      # Why: 정적 파일이어야 배포판·glibc 버전과 관계없이 파일 1개로 동작한다. 동적 링크가 섞이면 여기서 멈춘다.
+      - name: Package
+        run: |
+          mkdir dist
+          cp "src-tauri/target/$TARGET/release/spec-app-connect" "dist/$ASSET"
+          cd dist
+          file "$ASSET"
+          file "$ASSET" | grep -Eq 'static(ally|-pie) linked'
+          sha256sum "$ASSET" > "$ASSET.sha256"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ env.ASSET }}
+          path: dist/
+          if-no-files-found: error
+          retention-days: 7
