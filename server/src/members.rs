@@ -328,6 +328,7 @@ async fn upsert(
         Some(false) => StatusCode::OK,
         None => return Err(ApiError::new(ErrorCode::OwnerRequired)),
     };
+    state.hub.recheck_project(&id);
     let list = members_of(pool, &id, user.user_id).await?;
     Ok((status, Json(list)).into_response())
 }
@@ -375,6 +376,7 @@ async fn remove(
         .bind(&id)
         .execute(pool)
         .await?;
+    state.hub.recheck_project(&id);
     Ok(Json(members_of(pool, &id, user.user_id).await?))
 }
 

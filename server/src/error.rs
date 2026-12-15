@@ -27,6 +27,7 @@ pub enum ErrorCode {
     NoChanges,
     ReasonEmpty,
     Unsupported,
+    InvalidInput,
     Internal,
 }
 
@@ -52,6 +53,7 @@ impl ErrorCode {
             Self::NoChanges => "NO_CHANGES",
             Self::ReasonEmpty => "REASON_EMPTY",
             Self::Unsupported => "UNSUPPORTED",
+            Self::InvalidInput => "INVALID_INPUT",
             Self::Internal => "INTERNAL",
         }
     }
@@ -63,7 +65,8 @@ impl ErrorCode {
             | Self::InvalidProject
             | Self::NameInvalid
             | Self::PrefixInvalid
-            | Self::ReasonEmpty => StatusCode::BAD_REQUEST,
+            | Self::ReasonEmpty
+            | Self::InvalidInput => StatusCode::BAD_REQUEST,
             Self::Unauthenticated => StatusCode::UNAUTHORIZED,
             Self::Forbidden => StatusCode::FORBIDDEN,
             Self::RateLimited => StatusCode::TOO_MANY_REQUESTS,
@@ -102,6 +105,7 @@ impl ErrorCode {
             Self::NoChanges => "기록할 변경이 없습니다",
             Self::ReasonEmpty => "변경 사유를 입력하십시오",
             Self::Unsupported => "이 문서는 편집기가 표시할 수 없는 형식이 있습니다",
+            Self::InvalidInput => "입력 값이 올바르지 않습니다",
             Self::Internal => "서버에서 오류가 생겼습니다",
         }
     }
@@ -192,6 +196,35 @@ impl From<sqlx::Error> for ApiError {
         eprintln!("DB 오류: {err}");
         Self::new(ErrorCode::Unavailable)
     }
+}
+
+/// 내부 오류: 자세한 내용은 로그에만 남기고 응답은 고정 문구 500 `INTERNAL`.
+pub fn internal(context: &str, err: impl std::fmt::Display) -> ApiError {
+    eprintln!("{context}: {err}");
+    ApiError::new(ErrorCode::Internal)
+}
+
+/// `spec_core` 오류 → 응답. 계약 목록의 code는 같은 code로, 그 밖은 500 `INTERNAL`.
+pub fn core_error(err: spec_core::AppError) -> ApiError {
+    use spec_core::ErrorCode as Core;
+    let code = match err.code {
+        Core::NameInvalid => ErrorCode::NameInvalid,
+        Core::PathExists => ErrorCode::PathExists,
+        Core::PathNotEmpty => ErrorCode::PathNotEmpty,
+        Core::PrefixInvalid => ErrorCode::PrefixInvalid,
+        Core::PrefixDuplicate => ErrorCode::PrefixDuplicate,
+        Core::NoChanges => ErrorCode::NoChanges,
+        Core::ReasonEmpty => ErrorCode::ReasonEmpty,
+        Core::Unsupported => ErrorCode::Unsupported,
+        Core::NotFound => ErrorCode::NotFound,
+        _ => {
+            return internal(
+                "spec_core 처리 실패",
+                format!("{:?} {}", err.code, err.message),
+            );
+        }
+    };
+    ApiError::with_message(code, err.message)
 }
 
 impl From<ErrorCode> for ApiError {

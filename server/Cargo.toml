@@ -13,7 +13,7 @@ name = "spec-app-server"
 path = "src/main.rs"
 
 [dependencies]
-axum = "0.8"
+axum = { version = "0.8", features = ["ws"] }
 tokio = { version = "1", features = ["rt-multi-thread", "macros", "net", "time", "sync", "signal", "fs", "io-util"] }
 # Why: 쿼리는 런타임 함수만 쓴다(빌드에 DB가 필요 없게). TLS는 ring 계열만 켜서 aws-lc가 들어오지 않게 한다.
 sqlx = { version = "0.9", default-features = false, features = ["postgres", "runtime-tokio", "tls-rustls-ring-webpki", "migrate", "macros"] }
@@ -35,7 +35,13 @@ tempfile = "3"
 # Why: 올린 pack의 끝 SHA-1을 Indexer에 넣기 전에 확인한다.
 sha1 = "0.11"
 http-body-util = "0.1"
-tokio-util = { version = "0.7", features = ["io"] }
+tokio-util = { version = "0.7", features = ["io", "rt"] }
+futures-util = { version = "0.3", default-features = false, features = ["sink", "std"] }
+# Why: core와 같은 버전이어야 앱·편집기가 만든 update를 같은 형식으로 읽는다.
+yrs = "=0.28.2"
+uuid = { version = "1", features = ["v4"] }
+# Why: git2에 없는 ref fsync 옵션(GIT_OPT_ENABLE_FSYNC_GITDIR)을 켜려고 직접 부른다. 기능은 git2가 켠 것만 쓴다.
+libgit2-sys = { version = "0.18", default-features = false }
 
 [dev-dependencies]
 tower = { version = "0.5", features = ["util"] }

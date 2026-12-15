@@ -534,10 +534,19 @@ async fn logout(
     if !state.auth_limiter.check(key, Instant::now()) {
         return Err(ErrorCode::RateLimited.into());
     }
-    match credential(&headers, &state.config) {
-        Credential::Bearer(token) => delete_session(&state.pool, &token, SessionKind::App).await?,
-        Credential::Cookie(token) => delete_session(&state.pool, &token, SessionKind::Web).await?,
-        Credential::Invalid | Credential::None => {}
+    let token = match credential(&headers, &state.config) {
+        Credential::Bearer(token) => {
+            delete_session(&state.pool, &token, SessionKind::App).await?;
+            Some(token)
+        }
+        Credential::Cookie(token) => {
+            delete_session(&state.pool, &token, SessionKind::Web).await?;
+            Some(token)
+        }
+        Credential::Invalid | Credential::None => None,
+    };
+    if let Some(token) = token {
+        state.hub.close_session(&crate::session::hash_token(&token));
     }
     Ok((
         StatusCode::NO_CONTENT,

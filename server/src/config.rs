@@ -169,6 +169,48 @@ impl Config {
     }
 }
 
+/// 실시간 편집 메모리 상한. `Config`와 따로 두어 기존 설정 생성 코드를 바꾸지 않는다.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct LiveLimits {
+    /// 메모리에 둘 문서 방 수 상한(`LIVE_MAX_ROOMS`).
+    pub max_rooms: usize,
+    /// 모든 방 상태 바이트 합 상한(`LIVE_MAX_BYTES`).
+    pub max_bytes: usize,
+}
+
+impl Default for LiveLimits {
+    fn default() -> Self {
+        Self {
+            max_rooms: 500,
+            max_bytes: 512 * MIB as usize,
+        }
+    }
+}
+
+impl LiveLimits {
+    pub fn from_env() -> Result<Self, Vec<&'static str>> {
+        Self::from_lookup(|name| std::env::var(name).ok())
+    }
+
+    pub fn from_lookup<F>(lookup: F) -> Result<Self, Vec<&'static str>>
+    where
+        F: Fn(&str) -> Option<String>,
+    {
+        let get = |name: &str| {
+            lookup(name)
+                .map(|v| v.trim().to_string())
+                .filter(|v| !v.is_empty())
+        };
+        let mut bad = Vec::new();
+        let d = Self::default();
+        let limits = Self {
+            max_rooms: parse_or(&get, "LIVE_MAX_ROOMS", d.max_rooms, &mut bad, |n| *n > 0),
+            max_bytes: parse_or(&get, "LIVE_MAX_BYTES", d.max_bytes, &mut bad, |n| *n > 0),
+        };
+        if bad.is_empty() { Ok(limits) } else { Err(bad) }
+    }
+}
+
 fn parse_or<T, G, V>(
     get: &G,
     name: &'static str,

@@ -286,7 +286,7 @@ pub fn index_pack(repo_dir: &Path, pack_file: &Path) -> Result<(), StoreError> {
     Ok(())
 }
 
-fn io_error(err: git2::Error) -> StoreError {
+pub(crate) fn io_error(err: git2::Error) -> StoreError {
     StoreError::Io(err.message().to_string())
 }
 
@@ -417,7 +417,10 @@ fn config_path() -> String {
     format!("{SPEC_DIR}/{CONFIG_FILE}")
 }
 
-fn read_config_at(repo: &Repository, tree: &git2::Tree<'_>) -> Result<Config, StoreError> {
+pub(crate) fn read_config_at(
+    repo: &Repository,
+    tree: &git2::Tree<'_>,
+) -> Result<Config, StoreError> {
     let entry = tree
         .get_path(Path::new(&config_path()))
         .map_err(|_| invalid(".spec/config.json이 없습니다"))?;
@@ -633,14 +636,19 @@ pub fn write_files_json<W: Write>(
     Ok(())
 }
 
-fn docs_relative<'a>(path: &'a str, docs_root: &str) -> Option<&'a str> {
+pub(crate) fn docs_relative<'a>(path: &'a str, docs_root: &str) -> Option<&'a str> {
     if docs_root == "." {
         return Some(path);
     }
     path.strip_prefix(docs_root)?.strip_prefix('/')
 }
 
-fn file_visible(path: &str, docs_root: &str, role: Option<Role>, grants: &[Grant]) -> bool {
+pub(crate) fn file_visible(
+    path: &str,
+    docs_root: &str,
+    role: Option<Role>,
+    grants: &[Grant],
+) -> bool {
     if path == ".gitignore" || path == ".gitattributes" {
         return true;
     }
@@ -681,4 +689,65 @@ pub fn target_exists(repo_dir: &Path, path: &str, want_dir: bool) -> Result<bool
     } else {
         kind == Some(ObjectType::Blob)
     })
+}
+
+// ===== 서버 쓰기(트리 조작·기록) =====
+
+/// HEAD 트리의 blob 크기 합(프로젝트 크기). 이력은 세지 않는다.
+pub fn head_blob_size(repo_dir: &Path, head: Oid, max_entries: u64) -> Result<u64, StoreError> {
+    let repo = open_bare(repo_dir)?;
+    let tree = repo
+        .find_commit(head)
+        .and_then(|c| c.tree())
+        .map_err(io_error)?;
+    let odb = repo.odb().map_err(io_error)?;
+    let mut total = 0u64;
+    let mut seen = 0u64;
+    let mut stack = vec![tree.id()];
+    while let Some(id) = stack.pop() {
+        let tree = repo.find_tree(id).map_err(io_error)?;
+        seen += tree.len() as u64;
+        if seen > max_entries {
+            return Err(StoreError::Quota(format!(
+                "프로젝트의 파일·폴더 수가 상한({max_entries}개)을 넘었습니다"
+            )));
+        }
+        for entry in tree.iter() {
+            match entry.kind() {
+                Some(ObjectType::Tree) => stack.push(entry.id()),
+                Some(ObjectType::Blob) => {
+                    let (size, _) = odb.read_header(entry.id()).map_err(io_error)?;
+                    total += size as u64;
+                }
+                _ => {}
+            }
+        }
+    }
+    Ok(total)
+}
+
+/// `main`을 `head`로 되돌린다(중단·실패한 쓰기 복구).
+pub fn set_main(repo_dir: &Path, head: Oid) -> Result<(), StoreError> {
+    let repo = open_bare(repo_dir)?;
+    repo.reference(MAIN_REF, head, true, "spec: revert")
+        .map_err(io_error)?;
+    Ok(())
+}
+
+/// 받기 pack 캐시에서 `keep` head의 파일만 남긴다.
+pub fn prune_pack_cache(repo_dir: &Path, keep: Oid) -> std::io::Result<()> {
+    let cache = repo_dir.join("cache");
+    let entries = match std::fs::read_dir(&cache) {
+        Ok(rd) => rd,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(()),
+        Err(e) => return Err(e),
+    };
+    let keep_name = format!("{keep}.pack");
+    for entry in entries {
+        let entry = entry?;
+        if entry.file_name().to_string_lossy() != keep_name {
+            std::fs::remove_file(entry.path())?;
+        }
+    }
+    Ok(())
 }

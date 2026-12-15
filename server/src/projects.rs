@@ -263,7 +263,11 @@ pub(crate) async fn membership(
     Ok(Some(m))
 }
 
-async fn member_or_404(state: &AppState, id: &str, user_id: i64) -> Result<Membership, ApiError> {
+pub(crate) async fn member_or_404(
+    state: &AppState,
+    id: &str,
+    user_id: i64,
+) -> Result<Membership, ApiError> {
     membership(&state.pool, id, user_id)
         .await?
         .ok_or_else(|| ApiError::new(ErrorCode::NotFound))
@@ -750,6 +754,37 @@ fn repo_ids_on_disk(projects: &Path) -> std::io::Result<Vec<String>> {
 /// 고아 수가 DB 행 수보다 많으면(행 0개 포함) 옮기지 않고 로그만 남긴다.
 pub async fn sweep_data_dir(pool: &PgPool, data_dir: &Path) -> std::io::Result<()> {
     clear_dir(&data_dir.join("tmp"))?;
+    sweep_repos(pool, data_dir).await?;
+    sweep_work(data_dir)
+}
+
+/// 저장소가 없는 작업 폴더(`work/{id}`)를 지운다. 작업 폴더는 다음 쓰기 때 다시 만든다.
+fn sweep_work(data_dir: &Path) -> std::io::Result<()> {
+    let work = data_dir.join("work");
+    let entries = match std::fs::read_dir(&work) {
+        Ok(rd) => rd,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(()),
+        Err(e) => return Err(e),
+    };
+    let projects = data_dir.join("projects");
+    for entry in entries {
+        let entry = entry?;
+        let name = entry.file_name().to_string_lossy().into_owned();
+        if projects.join(format!("{name}.git")).is_dir() {
+            continue;
+        }
+        let path = entry.path();
+        if entry.file_type()?.is_dir() {
+            std::fs::remove_dir_all(&path)?;
+        } else {
+            std::fs::remove_file(&path)?;
+        }
+        println!("저장소가 없는 작업 폴더를 지웠습니다: {}", path.display());
+    }
+    Ok(())
+}
+
+async fn sweep_repos(pool: &PgPool, data_dir: &Path) -> std::io::Result<()> {
     let projects = data_dir.join("projects");
     let on_disk = repo_ids_on_disk(&projects)?;
     if on_disk.is_empty() {
