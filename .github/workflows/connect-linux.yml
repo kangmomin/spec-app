@@ -47,10 +47,10 @@ jobs:
 
       # Why: -p로 고른다. 앱 crate(tauri)는 Linux에서 webkit 패키지가 필요하므로 빌드하지 않는다.
       - name: Tests
-        run: cargo test -p spec-app-connect -p spec_remote_proto --target "$TARGET" --manifest-path src-tauri/Cargo.toml
+        run: cargo test --locked -p spec-app-connect -p spec_remote_proto --target "$TARGET" --manifest-path src-tauri/Cargo.toml
 
       - name: Build
-        run: cargo build -p spec-app-connect --release --target "$TARGET" --manifest-path src-tauri/Cargo.toml
+        run: cargo build --locked -p spec-app-connect --release --target "$TARGET" --manifest-path src-tauri/Cargo.toml
 
       # Why: 정적 파일이어야 배포판·glibc 버전과 관계없이 파일 1개로 동작한다. 동적 링크가 섞이면 여기서 멈춘다.
       - name: Package

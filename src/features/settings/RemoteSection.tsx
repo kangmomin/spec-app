@@ -439,7 +439,7 @@ function CreateKeyForm({ busy, setBusy, onCreated }: CreateKeyFormProps & { onCr
 }
 
 function CreatedKeyView({ created }: { created: Created }) {
-  const command = `claude mcp add spec-app-remote --env SPEC_APP_CONNECT=${created.connectionString} -- ${EXE_PLACEHOLDER}`;
+  const command = `claude mcp add --scope user spec-app-remote --env SPEC_APP_CONNECT=${created.connectionString} -- ${EXE_PLACEHOLDER}`;
 
   return (
     <>

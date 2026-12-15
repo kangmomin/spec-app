@@ -10,6 +10,9 @@ permissions:
 
 jobs:
   connect-linux:
+    # Why: 빌드 job은 릴리즈에 쓸 권한이 필요 없다. 호출되는 파일의 설정이 바뀌어도 여기서 읽기로 묶는다.
+    permissions:
+      contents: read
     uses: ./.github/workflows/connect-linux.yml
 
   release:
