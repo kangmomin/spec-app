@@ -283,10 +283,88 @@ pub fn build_index(
     })
 }
 
-/// 프로젝트마다 마지막 head의 색인 1개.
-#[derive(Default)]
+/// 색인을 둘 프로젝트 수 상한(오래 쓰지 않은 것부터 버린다).
+pub const HEAD_CACHE_PROJECTS: usize = 64;
+
+struct LruItem<V> {
+    value: V,
+    /// 이 값의 head를 읽은 차례.
+    read: u64,
+    used: u64,
+}
+
+/// 키마다 값 1개를 두는 작은 LRU. 더 늦게 읽은 값만 덮어쓴다.
+struct Lru<V> {
+    cap: usize,
+    tick: u64,
+    items: HashMap<String, LruItem<V>>,
+}
+
+impl<V: Clone> Lru<V> {
+    fn new(cap: usize) -> Self {
+        Self {
+            cap: cap.max(1),
+            tick: 0,
+            items: HashMap::new(),
+        }
+    }
+
+    fn get(&mut self, key: &str) -> Option<V> {
+        self.tick += 1;
+        let tick = self.tick;
+        self.items.get_mut(key).map(|item| {
+            item.used = tick;
+            item.value.clone()
+        })
+    }
+
+    fn put(&mut self, key: &str, value: V, read: u64) {
+        self.tick += 1;
+        let tick = self.tick;
+        if let Some(item) = self.items.get_mut(key) {
+            item.used = tick;
+            // Why: 먼저 읽은 head의 색인이 늦게 끝나도 더 새 색인을 덮지 않는다.
+            if item.read < read {
+                item.value = value;
+                item.read = read;
+            }
+            return;
+        }
+        if self.items.len() >= self.cap
+            && let Some(oldest) = self
+                .items
+                .iter()
+                .min_by_key(|(_, item)| item.used)
+                .map(|(k, _)| k.clone())
+        {
+            self.items.remove(&oldest);
+        }
+        self.items.insert(
+            key.to_string(),
+            LruItem {
+                value,
+                read,
+                used: tick,
+            },
+        );
+    }
+
+    fn len(&self) -> usize {
+        self.items.len()
+    }
+}
+
+/// 프로젝트마다 마지막 head의 색인 1개(프로젝트 수 상한 LRU).
 pub struct HeadCache {
-    map: Mutex<HashMap<String, Arc<HeadIndex>>>,
+    map: Mutex<Lru<Arc<HeadIndex>>>,
+    /// head를 읽은 차례. 이 잠금 아래에서 읽어 차례와 읽은 순서가 같다.
+    reads: Arc<Mutex<u64>>,
+}
+
+impl Default for HeadCache {
+    fn default() -> Self {
+        Self::with_capacity(HEAD_CACHE_PROJECTS)
+    }
 }
 
 impl HeadCache {
@@ -294,28 +372,52 @@ impl HeadCache {
         Self::default()
     }
 
+    pub fn with_capacity(projects: usize) -> Self {
+        Self {
+            map: Mutex::new(Lru::new(projects)),
+            reads: Arc::new(Mutex::new(0)),
+        }
+    }
+
+    /// 캐시에 있는 프로젝트 수.
+    pub fn len(&self) -> usize {
+        self.map.lock().unwrap_or_else(|e| e.into_inner()).len()
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.len() == 0
+    }
+
     /// 지금 `main`의 색인. head가 바뀌었으면 새로 만든다.
     pub async fn get(&self, config: &Config, project_id: &str) -> Result<Arc<HeadIndex>, ApiError> {
         let dir = repo_dir(config, project_id);
         let prev = self.cached(project_id);
         let max = config.tree_max_entries;
-        let index = tokio::task::spawn_blocking(move || -> Result<Arc<HeadIndex>, StoreError> {
-            let repo = store::open_bare(&dir)?;
-            let head = store::head_of(&repo)?;
-            if let Some(p) = &prev
-                && p.head == head
-            {
-                return Ok(p.clone());
-            }
-            build_index(&repo, head, max, prev.as_deref()).map(Arc::new)
-        })
-        .await
-        .map_err(|e| internal("색인 작업 실패", e))?
-        .map_err(|e| internal("HEAD 색인을 만들지 못했습니다", format!("{e:?}")))?;
+        let reads = self.reads.clone();
+        let built =
+            tokio::task::spawn_blocking(move || -> Result<(Arc<HeadIndex>, u64), StoreError> {
+                let repo = store::open_bare(&dir)?;
+                let (head, read) = {
+                    let mut n = reads.lock().unwrap_or_else(|e| e.into_inner());
+                    let head = store::head_of(&repo)?;
+                    *n += 1;
+                    (head, *n)
+                };
+                if let Some(p) = &prev
+                    && p.head == head
+                {
+                    return Ok((p.clone(), read));
+                }
+                build_index(&repo, head, max, prev.as_deref()).map(|i| (Arc::new(i), read))
+            })
+            .await
+            .map_err(|e| internal("색인 작업 실패", e))?
+            .map_err(|e| internal("HEAD 색인을 만들지 못했습니다", format!("{e:?}")))?;
+        let (index, read) = built;
         self.map
             .lock()
             .unwrap_or_else(|e| e.into_inner())
-            .insert(project_id.to_string(), index.clone());
+            .put(project_id, index.clone(), read);
         Ok(index)
     }
 
@@ -324,7 +426,34 @@ impl HeadCache {
             .lock()
             .unwrap_or_else(|e| e.into_inner())
             .get(project_id)
-            .cloned()
+    }
+}
+
+#[cfg(test)]
+mod lru_tests {
+    use super::Lru;
+
+    #[test]
+    fn evicts_least_recently_used_project() {
+        let mut lru = Lru::new(2);
+        lru.put("a", 1, 1);
+        lru.put("b", 2, 2);
+        assert_eq!(lru.get("a"), Some(1));
+        lru.put("c", 3, 3);
+        assert_eq!(lru.len(), 2, "상한 2개");
+        assert_eq!(lru.get("b"), None, "가장 오래 안 쓴 것을 버림");
+        assert_eq!(lru.get("a"), Some(1));
+        assert_eq!(lru.get("c"), Some(3));
+    }
+
+    #[test]
+    fn earlier_read_does_not_overwrite_newer_value() {
+        let mut lru = Lru::new(4);
+        lru.put("p", "새 head", 5);
+        lru.put("p", "옛 head", 4);
+        assert_eq!(lru.get("p"), Some("새 head"));
+        lru.put("p", "더 새 head", 6);
+        assert_eq!(lru.get("p"), Some("더 새 head"));
     }
 }
 

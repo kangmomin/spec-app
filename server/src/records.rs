@@ -19,12 +19,11 @@ use sqlx::{Postgres, Transaction};
 
 use crate::AppState;
 use crate::error::{ApiError, ErrorCode, JsonBody, core_error, internal};
-use crate::live::room;
 use crate::manifest::DocEntry;
-use crate::projects::member_or_404;
+use crate::projects::{Membership, member_or_404};
 use crate::session::CurrentUser;
 use crate::store;
-use crate::worktree::{WriteSession, after_commit};
+use crate::worktree::{WriteSession, after_commit, detached};
 
 /// 기록 사유 글자 수 상한.
 pub const REASON_MAX_CHARS: usize = 1000;
@@ -106,18 +105,18 @@ pub(crate) async fn snapshot(
 ) -> Result<Option<Snap>, ApiError> {
     if let Some(r) = state.hub.loaded_room(project_id, doc_id) {
         // Why: 기록 결과보다 DB 상태가 뒤처지지 않게 기록 전에 저장을 먼저 한다.
-        room::save(&state.pool, &r).await;
-        if let Some(s) = r.snapshot() {
-            return Ok(Some(Snap {
-                state: s.state,
-                edit_seq: s.edit_seq,
-                recorded_seq: s.recorded_seq,
-                editors: s.editors,
-                last_editor_id: s.last_editor_id,
-                last_edit_at: s.last_edit_at,
-            }));
-        }
-        return Ok(None);
+        state.hub.save_room(&r).await;
+        let snap = tokio::task::spawn_blocking(move || r.snapshot())
+            .await
+            .map_err(|e| internal("기록용 상태 사본 실패", e))?;
+        return Ok(snap.map(|s| Snap {
+            state: s.state,
+            edit_seq: s.edit_seq,
+            recorded_seq: s.recorded_seq,
+            editors: s.editors,
+            last_editor_id: s.last_editor_id,
+            last_edit_at: s.last_edit_at,
+        }));
     }
     let row: Option<SnapRow> = sqlx::query_as(
         "SELECT state, edit_seq, recorded_seq, editors::text, last_editor_id, \
@@ -434,6 +433,18 @@ async fn record(
     }
     let author = author_of(&user.name, &user.email)?;
 
+    detached(record_write(state, id, m, targets, reason, author)).await
+}
+
+/// 쓰기 잠금 아래의 수동 기록(요청과 떼어 실행된다).
+async fn record_write(
+    state: AppState,
+    id: String,
+    m: Membership,
+    targets: BTreeSet<String>,
+    reason: String,
+    author: Author,
+) -> Result<Response, ApiError> {
     let mut session = WriteSession::begin(&state, &id).await?;
     let result = record_locked(&state, &mut session, &id, &m, targets, reason, author).await;
     match result {
@@ -487,7 +498,7 @@ async fn record_locked(
     state: &AppState,
     session: &mut WriteSession,
     id: &str,
-    m: &crate::projects::Membership,
+    m: &Membership,
     targets: BTreeSet<String>,
     reason: String,
     author: Author,

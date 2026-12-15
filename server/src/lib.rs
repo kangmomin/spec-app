@@ -73,7 +73,14 @@ impl AppState {
         limits: LiveLimits,
     ) -> Self {
         let config = Arc::new(config);
-        let hub = Arc::new(live::Hub::new(pool.clone(), config.clone(), limits));
+        let heads = Arc::new(manifest::HeadCache::new());
+        let hub = Arc::new(live::Hub::new(
+            pool.clone(),
+            config.clone(),
+            heads.clone(),
+            limits,
+        ));
+        let writes = Arc::new(worktree::Writes::for_pool(&pool));
         let auth_limiter = Arc::new(RateLimiter::new(
             config.auth_rate_limit,
             limit::WINDOW,
@@ -92,8 +99,8 @@ impl AppState {
             api_limiter,
             transfers: Arc::new(projects::Transfers::new()),
             hub,
-            writes: Arc::new(worktree::Writes::new()),
-            heads: Arc::new(manifest::HeadCache::new()),
+            writes,
+            heads,
         }
     }
 }

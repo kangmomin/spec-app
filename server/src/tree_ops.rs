@@ -20,7 +20,7 @@ use crate::manifest::{EntryKind, HeadIndex};
 use crate::projects::{Membership, member_or_404};
 use crate::records::author_of;
 use crate::session::CurrentUser;
-use crate::worktree::{WriteSession, after_commit};
+use crate::worktree::{WriteSession, after_commit, detached};
 
 pub fn routes() -> Router<AppState> {
     Router::new().route("/projects/{id}/tree/ops", post(tree_op))
@@ -153,12 +153,24 @@ fn check(m: &Membership, op: &Op) -> Result<(), ApiError> {
     }
 }
 
+/// commit 메시지 1줄에 넣을 값. 줄바꿈·제어 문자는 공백으로 바꾼다.
+fn one_line(s: &str) -> String {
+    s.chars()
+        .map(|c| if c.is_control() { ' ' } else { c })
+        .collect()
+}
+
+// Why: 이름에 줄바꿈이 있으면 `Co-authored-by:` 같은 trailer 줄을 commit 메시지에 끼워 넣을 수 있다.
 fn message(op: &Op) -> String {
     match op {
-        Op::CreateFolder { name, .. } => format!("만들기: {name}"),
-        Op::CreateDoc { title, .. } => format!("만들기: {title}"),
+        Op::CreateFolder { name, .. } => format!("만들기: {}", one_line(name)),
+        Op::CreateDoc { title, .. } => format!("만들기: {}", one_line(title)),
         Op::Rename { path, new_name } => {
-            format!("이름 변경: {} → {new_name}", display_name(path))
+            format!(
+                "이름 변경: {} → {}",
+                one_line(display_name(path)),
+                one_line(new_name)
+            )
         }
         Op::Move {
             path,
@@ -169,9 +181,9 @@ fn message(op: &Op) -> String {
             } else {
                 target_folder_path.as_str()
             };
-            format!("이동: {path} → {to}")
+            format!("이동: {} → {}", one_line(path), one_line(to))
         }
-        Op::Delete { path } => format!("삭제: {path}"),
+        Op::Delete { path } => format!("삭제: {}", one_line(path)),
     }
 }
 
@@ -290,7 +302,18 @@ async fn tree_op(
     let JsonBody(op) = body?;
     check(&m, &op)?;
     let author = author_of(&user.name, &user.email)?;
+    detached(tree_op_write(state, id, op, author))
+        .await
+        .map(Json)
+}
 
+/// 쓰기 잠금 아래의 트리 조작(요청과 떼어 실행된다).
+async fn tree_op_write(
+    state: AppState,
+    id: String,
+    op: Op,
+    author: Author,
+) -> Result<OpResponse, ApiError> {
     let mut session = WriteSession::begin(&state, &id).await?;
     let index = match state.heads.get(&state.config, &id).await {
         Ok(i) => i,
@@ -319,11 +342,11 @@ async fn tree_op(
     if !done.committed {
         let head = session.old_head();
         session.finish_without_commit().await?;
-        return Ok(Json(OpResponse {
+        return Ok(OpResponse {
             head: head.to_string(),
             path: done.path,
             id: done.id,
-        }));
+        });
     }
 
     let tx = session.tx();
@@ -359,9 +382,48 @@ async fn tree_op(
     let is_delete = matches!(op.as_ref(), Op::Delete { .. });
     let head = session.finish(!is_delete).await?;
     after_commit(&state, &id, head).await;
-    Ok(Json(OpResponse {
+    Ok(OpResponse {
         head: head.to_string(),
         path: done.path,
         id: done.id,
-    }))
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{Op, message};
+
+    #[test]
+    fn commit_message_is_one_line_without_injected_trailers() {
+        let ops = [
+            Op::CreateDoc {
+                folder_path: "결제".into(),
+                title: "제목\nCo-authored-by: 남 <x@example.com>".into(),
+            },
+            Op::CreateFolder {
+                parent_path: String::new(),
+                name: "폴더\r\n\n끝".into(),
+                prefix: "ETC".into(),
+            },
+            Op::Rename {
+                path: "결제/환불.md".into(),
+                new_name: "새\n이름".into(),
+            },
+            Op::Move {
+                path: "결제/환\n불.md".into(),
+                target_folder_path: "수\t업".into(),
+            },
+            Op::Delete {
+                path: "결제/\n환불.md".into(),
+            },
+        ];
+        for op in &ops {
+            let msg = message(op);
+            assert!(!msg.contains(['\n', '\r', '\t']), "{msg:?}");
+        }
+        assert_eq!(
+            message(&ops[0]),
+            "만들기: 제목 Co-authored-by: 남 <x@example.com>"
+        );
+    }
 }

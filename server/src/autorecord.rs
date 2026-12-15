@@ -2,6 +2,7 @@
 //! 변환·크기·용량 실패는 `record_error_at`을 남기고 한동안 다시 시도하지 않는다.
 
 use std::collections::HashMap;
+use std::sync::Arc;
 use std::time::Duration;
 
 use spec_core::author::Author;
@@ -10,7 +11,7 @@ use tokio::task::JoinHandle;
 use crate::AppState;
 use crate::error::ApiError;
 use crate::live::room::now_epoch;
-use crate::manifest::DocLookup;
+use crate::manifest::{DocLookup, HeadIndex};
 use crate::records::{
     Outcome, author_of, commit_files, mark_recorded_db, mark_recorded_mem, render_all, snapshot,
     users_by_id,
@@ -111,7 +112,19 @@ async fn scan(state: &AppState) -> Result<(), ApiError> {
         .map(|(k, _)| k)
         .collect();
     due.sort();
+    let mut indexes: HashMap<String, Option<Arc<HeadIndex>>> = HashMap::new();
     for (project_id, doc_id) in due {
+        if !indexes.contains_key(&project_id) {
+            let index = state.heads.get(&state.config, &project_id).await.ok();
+            indexes.insert(project_id.clone(), index);
+        }
+        // Why: id가 겹친 문서는 기록할 수 없다. 주기마다 쓰기 잠금을 잡지 않도록 잠금 전에 거른다.
+        let duplicate = indexes[&project_id]
+            .as_deref()
+            .is_some_and(|i| matches!(i.doc(&doc_id), DocLookup::Duplicate(_)));
+        if duplicate {
+            continue;
+        }
         if let Err(e) = record_one(state, &project_id, &doc_id).await {
             eprintln!("자동 기록 실패({project_id}/{doc_id}): {}", e.message);
         }
@@ -138,6 +151,11 @@ async fn record_one(state: &AppState, project_id: &str, doc_id: &str) -> Result<
     let result = record_locked(state, &mut session, project_id, doc_id).await;
     match result {
         Ok(Step::Nothing) => session.finish_without_commit().await,
+        Ok(Step::Deleted) => {
+            session.finish_without_commit().await?;
+            state.hub.doc_deleted(project_id, doc_id);
+            Ok(())
+        }
         Ok(Step::Failed) => {
             session.finish_without_commit().await?;
             set_record_error(state, project_id, doc_id).await;
@@ -168,6 +186,8 @@ async fn record_one(state: &AppState, project_id: &str, doc_id: &str) -> Result<
 
 enum Step {
     Nothing,
+    /// HEAD에 없는 문서의 상태 행을 지웠다.
+    Deleted,
     Failed,
     NoChanges(i64),
     Committed(i64),
@@ -190,7 +210,7 @@ async fn record_locked(
                 .bind(doc_id)
                 .execute(&mut **session.tx())
                 .await?;
-            return Ok(Step::Nothing);
+            return Ok(Step::Deleted);
         }
     };
     let Some(snap) = snapshot(state, project_id, doc_id).await? else {

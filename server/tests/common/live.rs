@@ -166,6 +166,37 @@ impl LiveProj {
         serve(&self.app).await
     }
 
+    /// 같은 DB·DATA_DIR로, 실시간 메모리 상한을 바꿔 서버를 다시 시작한다.
+    pub fn restart_with_limits(
+        &self,
+        limits: spec_app_server::LiveLimits,
+        adjust: impl FnOnce(&mut Config),
+    ) -> LiveProj {
+        let mut cfg = (*self.app.state.config).clone();
+        cfg.fault_point = None;
+        adjust(&mut cfg);
+        let google = std::sync::Arc::new(FakeGoogle::default());
+        let state = spec_app_server::AppState::with_live_limits(
+            cfg,
+            self.app.pool.clone(),
+            google.clone(),
+            limits,
+        );
+        let app = TestApp {
+            router: spec_app_server::router(state.clone()),
+            state,
+            google,
+            pool: self.app.pool.clone(),
+            data_dir: self.app.data_dir.clone(),
+            web_dir: self.app.web_dir.clone(),
+        };
+        LiveProj {
+            app,
+            owner: self.owner.clone(),
+            id: self.id.clone(),
+        }
+    }
+
     /// 로그인하고 tuple `(object_type, path, relation)`들을 준다.
     pub async fn member(&self, name: &str, display: &str, grants: &[(&str, &str, &str)]) -> String {
         let token = login_as(&self.app, name, display).await;
@@ -505,6 +536,11 @@ impl Peer {
         self.ws.send(Message::Binary(bytes.into())).await.is_ok()
     }
 
+    /// WebSocket 메시지를 그대로 보낸다(글자·ping·상한을 넘는 바이트 등).
+    pub async fn send_message(&mut self, msg: Message) -> bool {
+        self.ws.send(msg).await.is_ok()
+    }
+
     async fn handle(&mut self, msg: Message) {
         match msg {
             Message::Binary(bytes) => {
@@ -614,10 +650,22 @@ impl Peer {
         }
         let from = self.mark();
         self.send(frame).await;
-        self.wait_for(from, WAIT, |f| {
-            f.doc_id == doc_id && matches!(f.kind, FrameKind::Joined | FrameKind::Gone)
-        })
-        .await
+        let got = self
+            .wait_for(from, WAIT, |f| {
+                f.doc_id == doc_id && matches!(f.kind, FrameKind::Joined | FrameKind::Gone)
+            })
+            .await;
+        if got.as_ref().is_some_and(|f| f.kind == FrameKind::Joined) {
+            // Why: 서버는 joined 바로 뒤에 `saved{savedSv}`를 보낸다. 여기서 먼저 받아 두어야
+            // 뒤의 `edit_saved`가 이 saved를 자기 편집의 saved로 잘못 잡지 않는다.
+            let at = self
+                .frames
+                .iter()
+                .rposition(|f| is_kind(f, FrameKind::Joined, doc_id))
+                .unwrap_or(from);
+            self.wait_saved(at, doc_id, WAIT).await;
+        }
+        got
     }
 
     /// join하고 `joined`를 확인한다. 반환: joined 프레임.

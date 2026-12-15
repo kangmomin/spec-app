@@ -9,6 +9,7 @@
 use std::collections::HashMap;
 use std::ffi::c_int;
 use std::fs::{File, OpenOptions};
+use std::future::Future;
 use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, Once};
@@ -17,7 +18,7 @@ use git2::{Oid, Repository, ResetType, Status, StatusOptions, WorktreeAddOptions
 use serde::{Deserialize, Serialize};
 use spec_core::project::{ProjectCtx, open_project};
 use sqlx::{PgPool, Postgres, Transaction};
-use tokio::sync::OwnedMutexGuard;
+use tokio::sync::{OwnedMutexGuard, OwnedSemaphorePermit, Semaphore};
 
 use crate::AppState;
 use crate::error::{ApiError, ErrorCode, internal};
@@ -73,10 +74,22 @@ fn enable_git_fsync() {
     });
 }
 
+/// 동시 쓰기 상한 기본값(pool 크기를 모를 때).
+const DEFAULT_WRITE_PERMITS: usize = 4;
+
+/// pool 크기에 맞춘 동시 쓰기 상한. 쓰기 1개는 트랜잭션 연결 1개와 잠깐 쓰는 연결 1개(방 저장·사용자 조회)까지 쓰므로
+/// `(pool - 2) / 2`(최소 1)로 두어 다른 요청이 쓸 연결 2개를 남긴다.
+pub fn write_permits(pool_max: u32) -> usize {
+    usize::try_from(pool_max.saturating_sub(2) / 2)
+        .unwrap_or(1)
+        .max(1)
+}
+
 /// 프로젝트별 쓰기 잠금(메모리). 파일 잠금은 같은 `DATA_DIR`을 쓰는 다른 서버 상태와 나눈다.
-#[derive(Default)]
 pub struct Writes {
     slots: Mutex<HashMap<String, Arc<tokio::sync::Mutex<Slot>>>>,
+    /// DB 트랜잭션을 잡고 있는 쓰기 수 상한(DB pool 고갈 방지).
+    permits: Arc<Semaphore>,
 }
 
 #[derive(Default)]
@@ -85,9 +98,26 @@ struct Slot {
     ready: bool,
 }
 
+impl Default for Writes {
+    fn default() -> Self {
+        Self::with_permits(DEFAULT_WRITE_PERMITS)
+    }
+}
+
 impl Writes {
     pub fn new() -> Self {
         Self::default()
+    }
+
+    pub fn with_permits(permits: usize) -> Self {
+        Self {
+            slots: Mutex::new(HashMap::new()),
+            permits: Arc::new(Semaphore::new(permits.max(1))),
+        }
+    }
+
+    pub fn for_pool(pool: &PgPool) -> Self {
+        Self::with_permits(write_permits(pool.options().get_max_connections()))
     }
 
     fn slot(&self, project_id: &str) -> Arc<tokio::sync::Mutex<Slot>> {
@@ -240,6 +270,7 @@ async fn recover(pool: &PgPool, repo_dir: &Path) -> Result<bool, String> {
 }
 
 /// 서버 시작 때 `projects/*.git/spec-op.json` 표시 파일을 모두 복구 검사한다.
+/// 한 프로젝트가 실패해도 나머지를 계속 보고, 끝에 첫 오류를 돌려준다.
 pub async fn recover_markers(pool: &PgPool, data_dir: &Path) -> std::io::Result<()> {
     enable_git_fsync();
     let projects = data_dir.join("projects");
@@ -257,19 +288,29 @@ pub async fn recover_markers(pool: &PgPool, data_dir: &Path) -> std::io::Result<
             dirs.push(entry.path());
         }
     }
+    dirs.sort();
+    let mut first_error = None;
     for dir in dirs {
         let d = dir.clone();
-        let lock = tokio::task::spawn_blocking(move || lock_file(&d))
-            .await
-            .map_err(std::io::Error::other)?
-            .map_err(std::io::Error::other)?;
-        let result = recover(pool, &dir).await;
-        drop(lock);
+        let result = async {
+            let lock = tokio::task::spawn_blocking(move || lock_file(&d))
+                .await
+                .map_err(|e| e.to_string())??;
+            let result = recover(pool, &dir).await;
+            drop(lock);
+            result
+        }
+        .await;
         if let Err(e) = result {
-            return Err(std::io::Error::other(e));
+            let name = dir.file_name().unwrap_or_default().to_string_lossy();
+            eprintln!("중단된 쓰기 복구 실패({name}): {e}");
+            first_error.get_or_insert(e);
         }
     }
-    Ok(())
+    match first_error {
+        Some(e) => Err(std::io::Error::other(e)),
+        None => Ok(()),
+    }
 }
 
 // ===== 작업 폴더 =====
@@ -362,6 +403,7 @@ fn prepare_worktree(repo_dir: &Path, work: &Path, ready: bool) -> Result<(), Str
 pub struct WriteSession {
     slot: OwnedMutexGuard<Slot>,
     _file: File,
+    _permit: OwnedSemaphorePermit,
     tx: Option<Transaction<'static, Postgres>>,
     pool: PgPool,
     project_id: String,
@@ -386,6 +428,14 @@ impl WriteSession {
         let mut slot = state.writes.slot(project_id).lock_owned().await;
         let lock_dir = repo_dir.clone();
         let file = blocking("프로젝트 잠금", move || lock_file(&lock_dir)).await?;
+        // Why: 프로젝트 잠금 뒤에 받는다. 같은 프로젝트를 기다리는 쓰기가 다른 프로젝트의 차례를 막지 않게 한다.
+        let permit = state
+            .writes
+            .permits
+            .clone()
+            .acquire_owned()
+            .await
+            .map_err(|e| internal("쓰기 차례 대기 실패", e))?;
         let reverted = recover(&state.pool, &repo_dir)
             .await
             .map_err(|e| internal("표시 파일 복구 실패", e))?;
@@ -420,6 +470,7 @@ impl WriteSession {
         Ok(WriteSession {
             slot,
             _file: file,
+            _permit: permit,
             tx: Some(tx),
             pool: state.pool.clone(),
             project_id: project_id.to_string(),
@@ -609,6 +660,18 @@ impl Drop for WriteSession {
     }
 }
 
+/// 쓰기 전체(잠금 → git·DB → COMMIT → `after_commit`)를 요청 task와 떼어 실행하고 끝을 기다린다.
+pub async fn detached<T, F>(work: F) -> Result<T, ApiError>
+where
+    T: Send + 'static,
+    F: Future<Output = Result<T, ApiError>> + Send + 'static,
+{
+    // Why: 요청이 끊겨 handler future가 버려져도 잠금을 쥔 쓰기가 중간에서 멈추지 않고 COMMIT 뒤 단계까지 끝나게 한다.
+    tokio::spawn(work)
+        .await
+        .map_err(|e| internal("쓰기 작업 실패", e))?
+}
+
 /// DB COMMIT 뒤 단계(실패해도 오류를 돌려주지 않고 로그만): 방 경로 갱신·삭제 표시 → 재판정 → `tree` 알림 → pack 캐시 정리.
 pub async fn after_commit(state: &AppState, project_id: &str, head: Oid) {
     match state.heads.get(&state.config, project_id).await {
@@ -627,4 +690,46 @@ pub async fn after_commit(state: &AppState, project_id: &str, head: Oid) {
 fn stopped() -> ApiError {
     eprintln!("실패 주입: 쓰기를 중간에 멈췄습니다");
     ApiError::new(ErrorCode::Internal)
+}
+
+#[cfg(test)]
+mod tests {
+    use std::time::Duration;
+
+    use super::{detached, write_permits};
+    use crate::error::ApiError;
+
+    #[tokio::test]
+    async fn detached_write_finishes_after_caller_is_dropped() {
+        let (done_tx, done_rx) = tokio::sync::oneshot::channel();
+        let caller = tokio::spawn(async move {
+            detached(async move {
+                tokio::time::sleep(Duration::from_millis(200)).await;
+                let _ = done_tx.send(());
+                Ok::<_, ApiError>(())
+            })
+            .await
+        });
+        tokio::time::sleep(Duration::from_millis(20)).await;
+        caller.abort();
+        let finished = tokio::time::timeout(Duration::from_secs(2), done_rx).await;
+        assert!(
+            matches!(finished, Ok(Ok(()))),
+            "요청이 끊겨도 쓰기는 끝까지"
+        );
+    }
+
+    #[test]
+    fn write_permits_leave_connections_for_other_requests() {
+        assert_eq!(write_permits(10), 4);
+        assert_eq!(write_permits(3), 1);
+        assert_eq!(write_permits(0), 1, "최소 1");
+        for pool in 4..64u32 {
+            let n = write_permits(pool) as u32;
+            assert!(
+                2 * n + 2 <= pool,
+                "pool {pool}: 쓰기 {n}개가 연결을 다 쓰지 않음"
+            );
+        }
+    }
 }
