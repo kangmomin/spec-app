@@ -72,6 +72,22 @@ export type AccountStatus = {
   reachable: boolean;
 };
 
+export type Role = "owner" | "admin" | "editor" | "viewer";
+export type GrantType = "project" | "folder" | "doc";
+export type Grant = { type: GrantType; path: string; relation: "editor" | "viewer" };
+export type ServerLinkState = "fresh" | "stale" | "revoked";
+export type ServerLink = { serverUrl: string; projectId: string; role: Role | null; grants: Grant[]; state: ServerLinkState };
+export type ServerProject = { id: string; name: string; role: Role | null; access: "full" | "partial" };
+export type Member = {
+  id: string;
+  email: string;
+  name: string | null;
+  role: Role;
+  target: { type: GrantType; path: string };
+  pending: boolean;
+  isMe: boolean;
+};
+
 export type ErrorCode =
   | "NOT_A_PROJECT"
   | "CONFIG_INVALID"
@@ -98,7 +114,15 @@ export type ErrorCode =
   | "LOGIN_FAILED"
   | "EMAIL_NOT_VERIFIED"
   | "RATE_LIMITED"
-  | "OPEN_BROWSER_FAILED";
+  | "OPEN_BROWSER_FAILED"
+  | "NOT_SIGNED_IN"
+  | "FORBIDDEN"
+  | "QUOTA"
+  | "TOO_LARGE"
+  | "ALREADY_UPLOADED"
+  | "UNRECORDED_CHANGES"
+  | "OWNER_REQUIRED"
+  | "INVALID_INPUT";
 
 export type AppError = { code: ErrorCode; message: string };
 
