@@ -18,7 +18,7 @@ pub const SERVICE: &str = crate::remote::identity::SERVICE;
 pub const ACCOUNT: &str = "server-session";
 pub const ACCOUNT_FILE: &str = "account.json";
 // Why: 배포한 서버 주소가 정해지면 이 값을 바꾼다. 사용자는 설정에서 다른 주소를 쓸 수 있다.
-pub const DEFAULT_SERVER_URL: &str = "https://spec-app-server.up.railway.app";
+pub const DEFAULT_SERVER_URL: &str = "https://spec.up.railway.app";
 
 const URL_INVALID_MESSAGE: &str = "서버 주소는 https://로 시작하는 주소만 쓸 수 있습니다";
 const STORE_FAILED_MESSAGE: &str = "Windows 자격 증명 관리자에서 서버 로그인 정보를 읽거나 저장할 수 없습니다";
