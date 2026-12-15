@@ -73,10 +73,16 @@ async function expectReadOnly(body: HTMLElement) {
   expect(describedText(body)).toContain(READ_ONLY);
   // Why: 읽기 전용 본문도 키보드로 읽을 수 있어야 한다(RawDocView와 같음).
   expect(body).toHaveAttribute("tabindex", "0");
-  for (const tool of within(screen.getByRole("group", { name: "편집 도구" })).getAllByRole("button")) {
+  // Why: 충돌 대화 상자(modal)가 열리면 바깥 요소가 aria-hidden이 된다. 그 상태에서도 같은 비활성 규칙을 확인한다.
+  // aria-hidden 요소는 이름 계산에서 빠지므로 속성으로 찾는다.
+  const group = document.querySelector<HTMLElement>('[role="group"][aria-label="편집 도구"]');
+  expect(group).not.toBeNull();
+  const tools = within(group!).getAllByRole("button", { hidden: true });
+  expect(tools.length).toBeGreaterThan(0);
+  for (const tool of tools) {
     expect(tool).toBeDisabled();
   }
-  expect(screen.getByRole("textbox", { name: "적용 버전" })).toBeDisabled();
+  expect(screen.getByLabelText("적용 버전")).toBeDisabled();
 }
 
 async function expectEditable(body: HTMLElement) {
