@@ -2,6 +2,7 @@ import { useState } from "react";
 import { Button } from "@/components/ui/button";
 import { CreateProjectDialog } from "./CreateProjectDialog";
 import { OpenProjectDialog } from "./OpenProjectDialog";
+import { RecentProjects } from "./RecentProjects";
 
 export function ProjectStart() {
   const [dialog, setDialog] = useState<"create" | "open" | null>(null);
@@ -22,6 +23,7 @@ export function ProjectStart() {
             프로젝트 열기
           </Button>
         </div>
+        <RecentProjects />
       </div>
       <CreateProjectDialog open={dialog === "create"} onOpenChange={closeOn} />
       <OpenProjectDialog open={dialog === "open"} onOpenChange={closeOn} />

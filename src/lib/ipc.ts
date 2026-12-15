@@ -7,6 +7,7 @@ export type DocStatus = "draft" | "review" | "approved" | "undecided";
 export const DOC_STATUSES: readonly DocStatus[] = ["draft", "review", "approved", "undecided"];
 
 export type ProjectInfo = { path: string; name: string; prefix: string; docsRoot: string };
+export type RecentProject = { path: string; name: string; openedAt: string };
 
 export type DocMeta = {
   id: string;
@@ -92,6 +93,8 @@ export const getProject = () => invoke<ProjectInfo | null>("get_project");
 export const createProject = (path: string, name: string, prefix: string, author: Author | null) =>
   invoke<ProjectInfo>("create_project", { path, name, prefix, author });
 export const openProject = (path: string) => invoke<ProjectInfo>("open_project", { path });
+export const getRecentProjects = () => invoke<RecentProject[]>("get_recent_projects");
+export const removeRecentProject = (path: string) => invoke<RecentProject[]>("remove_recent_project", { path });
 
 export const getTree = () => invoke<TreeNode[]>("get_tree");
 export const createFolder = (parentPath: string, name: string, prefix: string) =>
