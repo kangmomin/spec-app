@@ -49,7 +49,9 @@ pub fn check_entry(dir: &str, name: &str, kind: EntryKind) -> Result<()> {
     if allowed_dot {
         return Ok(());
     }
-    if !is_valid_segment(name) || is_windows_reserved(name) || name.ends_with('.') || name.ends_with(' ') {
+    // Why: Git 트리 항목 이름은 `/`를 포함할 수 있어 segment 규칙만으로는 막히지 않는다. `<>"|?*`는 Windows에서 만들 수 없다.
+    let forbidden = name.chars().any(|c| matches!(c, '/' | '<' | '>' | '"' | '|' | '?' | '*'));
+    if forbidden || !is_valid_segment(name) || is_windows_reserved(name) || name.ends_with('.') || name.ends_with(' ') {
         return Err(invalid(&path));
     }
     Ok(())
@@ -103,6 +105,9 @@ mod tests {
         ] {
             let err = check_file_path(p).unwrap_err();
             assert_eq!(err.code, ErrorCode::NameInvalid, "{p}");
+        }
+        for name in ["a/b.md", "../x", "a<b.md", "a>b", "a\"b", "a|b", "a?b", "a*b"] {
+            assert!(check_entry("docs", name, EntryKind::File).is_err(), "{name}");
         }
         assert!(check_entry("", ".spec", EntryKind::File).is_err());
         assert!(check_entry("", ".gitignore", EntryKind::Dir).is_err());
