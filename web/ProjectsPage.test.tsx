@@ -111,7 +111,7 @@ describe("ProjectsPage", () => {
 
     expect(await screen.findByText(projectsList[0].name)).toBeInTheDocument();
     expect(screen.getByText(projectsList[1].name)).toBeInTheDocument();
-    // [Assumption] 역할 글자는 앱과 같게 소유자·관리자·편집자·열람자를 쓴다.
+    // 역할 글자는 앱과 같게 소유자·관리자·편집자·열람자를 쓴다.
     expect(screen.getByText("소유자")).toBeInTheDocument();
     expect(screen.getByText("일부 문서")).toBeInTheDocument();
     expect(screen.queryByText(EMPTY)).not.toBeInTheDocument();

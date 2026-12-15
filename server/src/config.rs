@@ -3,7 +3,7 @@ use std::path::PathBuf;
 use crate::store::{DEFAULT_PACK_MAX_OBJECTS, DEFAULT_TREE_MAX_ENTRIES};
 
 const MIB: u64 = 1024 * 1024;
-// [Assumption] "100 MB"는 10^8 바이트로 둔다(문구의 "100 MB"와 같은 값).
+// "100 MB"는 10^8 바이트로 둔다(문구의 "100 MB"와 같은 값).
 const DEFAULT_PROJECT_MAX_BYTES: u64 = 100_000_000;
 
 #[derive(Clone)]

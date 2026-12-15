@@ -54,7 +54,7 @@ pub fn test_config(web_dir: &TempDir) -> Config {
         api_rate_limit: 300,
         data_dir: web_dir.path().join("data"),
         project_limit: 5,
-        // [Assumption] "100 MB"를 10^8 바이트로 둔다. 테스트는 이 값에 기대지 않고 필요하면 작게 바꾼다.
+        // "100 MB"를 10^8 바이트로 둔다. 테스트는 이 값에 기대지 않고 필요하면 작게 바꾼다.
         project_max_bytes: 100_000_000,
         doc_max_bytes: DOC_MAX,
         object_max_bytes: 16 * 1024 * 1024,

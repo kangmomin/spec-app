@@ -50,7 +50,7 @@ const PATH = "결제/환불.md";
 const NO_PERMISSION = "이 프로젝트의 권한이 없습니다";
 const UPLOAD = "서버에 올리기";
 const DOWNLOAD = "서버에서 받기";
-// [Assumption] Plan에 문구가 없는 항목. 구현은 이 문구를 쓴다.
+// Plan에 문구가 없는 항목. 구현은 이 문구를 쓴다.
 const UPLOAD_CONFIRM = "올리기";
 const UPLOADING = "올리는 중입니다";
 const UPLOADED = "서버에 올렸습니다";

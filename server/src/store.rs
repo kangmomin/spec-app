@@ -453,7 +453,7 @@ pub fn validate_head_with(
     let files = walk_tree(repo, tree.id(), tree_max_entries)?;
     let config = read_config_at(repo, &tree)?;
     let odb = repo.odb().map_err(io_error)?;
-    // [Assumption] 문서뿐 아니라 트리의 모든 파일에 같은 크기 상한을 둔다(.gitignore 등도 작아야 정상).
+    // 문서뿐 아니라 트리의 모든 파일에 같은 크기 상한을 둔다(.gitignore 등도 작아야 정상).
     for (path, oid) in &files {
         let (size, _) = odb
             .read_header(*oid)

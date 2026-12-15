@@ -12,7 +12,7 @@ import { MembersSection } from "./MembersSection";
 const HEADING = "서버 프로젝트 멤버";
 const WHOLE_PROJECT = "프로젝트 전체";
 const REMOVE = "제거";
-// [Assumption] Plan에 문구가 없는 항목: 역할 글자, 대기 표시, 초대 입력란·버튼 이름.
+// Plan에 문구가 없는 항목: 역할 글자, 대기 표시, 초대 입력란·버튼 이름.
 const LABEL: Record<Role, string> = { owner: "소유자", admin: "관리자", editor: "편집자", viewer: "열람자" };
 const PENDING = /대기/;
 const INVITE = "초대";

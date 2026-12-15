@@ -35,7 +35,7 @@ const SIGN_IN = "서버에 로그인하십시오";
 const EMPTY = "프로젝트를 올리거나 초대를 기다리십시오";
 const DOWNLOADING = "받는 중입니다";
 const PARTIAL = "일부 문서";
-// [Assumption] Plan에 문구가 없는 항목. 목록 항목은 radio, 받기 버튼은 "받기", 역할 글자는 소유자·관리자·편집자·열람자.
+// Plan에 문구가 없는 항목. 목록 항목은 radio, 받기 버튼은 "받기", 역할 글자는 소유자·관리자·편집자·열람자.
 const SUBMIT = "받기";
 const OWNER_LABEL = "소유자";
 
