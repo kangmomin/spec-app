@@ -24,7 +24,9 @@ fn limits(object_max: u64, total_max: u64) -> PackLimits {
 
 fn assert_invalid_with(result: Result<impl std::fmt::Debug, StoreError>, needle: &str) {
     match result {
-        Err(StoreError::Invalid(msg)) => assert!(msg.contains(needle), "message에 {needle} 없음: {msg}"),
+        Err(StoreError::Invalid(msg)) => {
+            assert!(msg.contains(needle), "message에 {needle} 없음: {msg}")
+        }
         other => panic!("Invalid({needle}) 기대, 실제: {other:?}"),
     }
 }
@@ -44,7 +46,10 @@ fn ct02_precheck_counts_real_objects_of_normal_pack() {
 #[test]
 fn ct02_precheck_rejects_object_over_object_max_with_quota() {
     let repo = TestRepo::new();
-    let files = with(base_files(), file("docs/결제/큰.md", vec![b'x'; 2 * MIB as usize]));
+    let files = with(
+        base_files(),
+        file("docs/결제/큰.md", vec![b'x'; 2 * MIB as usize]),
+    );
     let head = repo.commit(&files, &[]);
     let result = precheck_pack(&repo.pack(head)[..], limits(MIB, 200 * MIB));
     assert!(matches!(result, Err(StoreError::Quota(_))), "{result:?}");
@@ -117,7 +122,10 @@ fn ct02_check_tree_rejects_dangerous_entries_with_path_in_message() {
         (file("docs/../x.md", "x"), ".."),
         (file(".git/config", "x"), ".git"),
         (file("docs/.git/config", "x"), ".git"),
-        (link("docs/결제/링크.md", "../../../etc/passwd"), "docs/결제/링크.md"),
+        (
+            link("docs/결제/링크.md", "../../../etc/passwd"),
+            "docs/결제/링크.md",
+        ),
         (file(".vscode/settings.json", "{}"), ".vscode"),
         (file(".spec/server.json", "{}"), ".spec/server.json"),
         (file("docs/CON.md", "x"), "docs/CON.md"),
@@ -217,7 +225,10 @@ fn ct02_validate_head_rejects_doc_over_limit_with_too_large_and_path() {
         other => panic!("TooLarge 기대: {other:?}"),
     }
     let exact = vec![b'a'; DOC_MAX as usize];
-    let ok = repo.commit(&with(base_files(), file("docs/결제/큰 문서.md", &exact)), &[]);
+    let ok = repo.commit(
+        &with(base_files(), file("docs/결제/큰 문서.md", &exact)),
+        &[],
+    );
     validate_head(&repo.repo, ok, DOC_MAX).expect("상한과 같으면 통과");
 }
 
@@ -227,10 +238,19 @@ fn ct02_validate_head_checks_tree_and_config_before_doc_size() {
     let big = vec![b'a'; DOC_MAX as usize + 1];
     let files = with(base_files(), file("docs/결제/큰.md", &big));
     let bad_tree = repo.commit(&with(files, file(".vscode/x.json", "{}")), &[]);
-    assert!(matches!(validate_head(&repo.repo, bad_tree, DOC_MAX), Err(StoreError::Invalid(_))));
-    let files = without(with(base_files(), file("docs/결제/큰.md", &big)), ".spec/config.json");
+    assert!(matches!(
+        validate_head(&repo.repo, bad_tree, DOC_MAX),
+        Err(StoreError::Invalid(_))
+    ));
+    let files = without(
+        with(base_files(), file("docs/결제/큰.md", &big)),
+        ".spec/config.json",
+    );
     let no_config = repo.commit(&files, &[]);
-    assert!(matches!(validate_head(&repo.repo, no_config, DOC_MAX), Err(StoreError::Invalid(_))));
+    assert!(matches!(
+        validate_head(&repo.repo, no_config, DOC_MAX),
+        Err(StoreError::Invalid(_))
+    ));
 }
 
 // --- 받기 데이터: config 필터 (CT-04, AC-14) ---
@@ -240,7 +260,10 @@ fn stored_config() -> Config {
 }
 
 fn map(pairs: &[(&str, &str)]) -> BTreeMap<String, String> {
-    pairs.iter().map(|(k, v)| (k.to_string(), v.to_string())).collect()
+    pairs
+        .iter()
+        .map(|(k, v)| (k.to_string(), v.to_string()))
+        .collect()
 }
 
 fn numbers(pairs: &[(&str, u32)]) -> BTreeMap<String, u32> {
@@ -279,7 +302,13 @@ fn ct04_filter_config_for_doc_grant_keeps_only_project_prefix() {
 #[test]
 fn ct04_filter_config_for_project_role_keeps_all_but_remote_url() {
     let out = filter_config(&stored_config(), Some(Role::Viewer), &[]);
-    assert_eq!(out.folder_prefixes, map(&[("결제", "PAY"), ("수업", "CLS")]));
-    assert_eq!(out.last_numbers, numbers(&[("SP", 3), ("PAY", 2), ("CLS", 5)]));
+    assert_eq!(
+        out.folder_prefixes,
+        map(&[("결제", "PAY"), ("수업", "CLS")])
+    );
+    assert_eq!(
+        out.last_numbers,
+        numbers(&[("SP", 3), ("PAY", 2), ("CLS", 5)])
+    );
     assert_eq!(out.remote_url, None);
 }

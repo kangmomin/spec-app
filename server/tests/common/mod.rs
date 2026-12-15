@@ -275,7 +275,11 @@ pub fn has_attr(set_cookie: &str, attr: &str) -> bool {
 }
 
 pub fn assert_removal(set_cookie: &str) {
-    assert_eq!(cookie_value(set_cookie), "", "삭제 쿠키 값이 비어 있지 않음: {set_cookie}");
+    assert_eq!(
+        cookie_value(set_cookie),
+        "",
+        "삭제 쿠키 값이 비어 있지 않음: {set_cookie}"
+    );
     for a in ["Secure", "Path=/", "Max-Age=0"] {
         assert!(has_attr(set_cookie, a), "{a} 없음: {set_cookie}");
     }
@@ -383,7 +387,12 @@ impl Started {
 
 async fn start(app: &TestApp, uri: &str) -> Started {
     let resp = send(&app.router, get(uri)).await;
-    assert_eq!(resp.status, StatusCode::FOUND, "start 실패: {}", resp.text());
+    assert_eq!(
+        resp.status,
+        StatusCode::FOUND,
+        "start 실패: {}",
+        resp.text()
+    );
     let location = resp.location();
     let state = query_param(&location, "state").expect("Google 주소에 state 없음");
     let tx_cookie = resp.set_cookie(TX).expect("oauth_tx 쿠키 없음");
@@ -455,7 +464,12 @@ pub async fn app_code(app: &TestApp, c: IdTokenClaims) -> String {
     let started = start_app(app).await;
     let code = next_code();
     app.google.set(&code, Ok(c));
-    let resp = callback(app, &started, &format!("code={code}&state={}", started.state)).await;
+    let resp = callback(
+        app,
+        &started,
+        &format!("code={code}&state={}", started.state),
+    )
+    .await;
     assert_eq!(resp.status, StatusCode::FOUND, "{}", resp.text());
     query_param(&resp.location(), "code").expect("앱 1회 코드 없음")
 }
@@ -568,7 +582,10 @@ pub fn base_config() -> Value {
 }
 
 pub fn config_file(config: &Value) -> (String, Entry) {
-    file(".spec/config.json", serde_json::to_vec_pretty(config).unwrap())
+    file(
+        ".spec/config.json",
+        serde_json::to_vec_pretty(config).unwrap(),
+    )
 }
 
 /// 앱이 만드는 프로젝트 모양: config, `.gitignore`, `.gitattributes`, 폴더 `결제`·`수업`.
@@ -605,7 +622,11 @@ impl TestRepo {
     }
 
     pub fn blob(&self, data: &[u8]) -> Oid {
-        self.repo.odb().unwrap().write(ObjectType::Blob, data).unwrap()
+        self.repo
+            .odb()
+            .unwrap()
+            .write(ObjectType::Blob, data)
+            .unwrap()
     }
 
     // Why: TreeBuilder는 `..`·`.git` 같은 이름을 막는다. 거부 사례를 만들려고 트리 객체를 직접 쓴다.
@@ -624,7 +645,9 @@ impl TestRepo {
             if segs.len() == 1 {
                 entries.push((segs[0].to_string(), e.mode(), self.blob(e.bytes())));
             } else {
-                dirs.entry(segs[0]).or_default().push((segs[1..].to_vec(), *e));
+                dirs.entry(segs[0])
+                    .or_default()
+                    .push((segs[1..].to_vec(), *e));
             }
         }
         for (name, children) in dirs {
@@ -643,7 +666,11 @@ impl TestRepo {
             raw.extend_from_slice(format!("{mode:o} {name}\0").as_bytes());
             raw.extend_from_slice(oid.as_bytes());
         }
-        self.repo.odb().unwrap().write(ObjectType::Tree, &raw).unwrap()
+        self.repo
+            .odb()
+            .unwrap()
+            .write(ObjectType::Tree, &raw)
+            .unwrap()
     }
 
     pub fn commit_tree(&self, tree: Oid, parents: &[Oid]) -> Oid {
@@ -701,7 +728,10 @@ pub fn project_history(repo: &TestRepo) -> Vec<Oid> {
     let c1 = repo.commit(&files, &[]);
     let files = with(files, file("docs/결제/환불-2.md", "---\nid: PAY-2\n---\n"));
     let c2 = repo.commit(&files, &[c1]);
-    let files = with(files, file("docs/개요.md", "---\nid: SP-1\n---\n개요 (고침)\n"));
+    let files = with(
+        files,
+        file("docs/개요.md", "---\nid: SP-1\n---\n개요 (고침)\n"),
+    );
     let c3 = repo.commit(&files, &[c2]);
     vec![c1, c2, c3]
 }
@@ -811,7 +841,11 @@ pub fn bearer(method: Method, uri: &str, token: &str) -> axum::http::request::Bu
 }
 
 pub async fn get_as(app: &TestApp, uri: &str, token: &str) -> Resp {
-    send(&app.router, bearer(Method::GET, uri, token).body(Body::empty()).unwrap()).await
+    send(
+        &app.router,
+        bearer(Method::GET, uri, token).body(Body::empty()).unwrap(),
+    )
+    .await
 }
 
 pub fn upload_req(token: &str, pack: Vec<u8>, head: &str, key: &str) -> Request<Body> {
@@ -840,7 +874,12 @@ pub async fn upload_ok(app: &TestApp, token: &str, key: &str) -> (String, Oid) {
     let repo = TestRepo::new();
     let head = repo.commit(&base_files(), &[]);
     let resp = upload(app, token, repo.pack(head), head, key).await;
-    assert_eq!(resp.status, StatusCode::CREATED, "올리기 실패: {}", resp.text());
+    assert_eq!(
+        resp.status,
+        StatusCode::CREATED,
+        "올리기 실패: {}",
+        resp.text()
+    );
     let id = resp.json()["id"].as_str().expect("id").to_string();
     (id, head)
 }
@@ -879,7 +918,14 @@ pub async fn insert_owned_project(app: &TestApp, owner: i64, id: &str) {
 }
 
 /// tuple을 DB에 직접 넣는다(멤버 끝점과 무관하게 권한을 준비할 때).
-pub async fn grant(app: &TestApp, project: &str, user: i64, object_type: &str, path: &str, relation: &str) {
+pub async fn grant(
+    app: &TestApp,
+    project: &str,
+    user: i64,
+    object_type: &str,
+    path: &str,
+    relation: &str,
+) {
     sqlx::query(
         "INSERT INTO tuples (project_id, object_type, object_path, relation, subject_user_id) \
          VALUES ($1, $2, $3, $4, $5)",
@@ -922,7 +968,11 @@ pub fn dir_entries(path: &Path) -> Vec<String> {
 pub fn assert_api_error(resp: &Resp, status: StatusCode, code: &str) {
     assert_eq!(resp.status, status, "{}", resp.text());
     let ct = resp.header("content-type").unwrap_or_default();
-    assert!(ct.starts_with("application/json"), "content-type: {ct} / {}", resp.text());
+    assert!(
+        ct.starts_with("application/json"),
+        "content-type: {ct} / {}",
+        resp.text()
+    );
     let body = resp.json();
     assert_eq!(body["code"], code, "{body}");
     assert!(body["message"].is_string(), "{body}");

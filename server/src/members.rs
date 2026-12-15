@@ -460,9 +460,15 @@ mod tests {
     #[test]
     fn ct06_rules_allow_valid_requests() {
         assert_eq!(check_rules(&ok_facts()), Ok(()));
-        let admin_invites_editor = RuleFacts { requester_role: Some(Role::Admin), ..ok_facts() };
+        let admin_invites_editor = RuleFacts {
+            requester_role: Some(Role::Admin),
+            ..ok_facts()
+        };
         assert_eq!(check_rules(&admin_invites_editor), Ok(()));
-        let owner_grants_admin = RuleFacts { requested_role: Some(Role::Admin), ..ok_facts() };
+        let owner_grants_admin = RuleFacts {
+            requested_role: Some(Role::Admin),
+            ..ok_facts()
+        };
         assert_eq!(check_rules(&owner_grants_admin), Ok(()));
         let admin_removes_editor = RuleFacts {
             requester_role: Some(Role::Admin),
@@ -496,7 +502,11 @@ mod tests {
     #[test]
     fn ct06_rule2_role_below_admin_is_forbidden_before_member_lookup() {
         for role in [None, Some(Role::Viewer), Some(Role::Editor)] {
-            let f = RuleFacts { requester_role: role, member_in_project: false, ..ok_facts() };
+            let f = RuleFacts {
+                requester_role: role,
+                member_in_project: false,
+                ..ok_facts()
+            };
             assert_eq!(check_rules(&f), Err(RuleError::Forbidden), "{role:?}");
         }
     }

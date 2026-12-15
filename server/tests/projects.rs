@@ -40,7 +40,10 @@ fn contract_item(contract: &str, index: usize) -> String {
 }
 
 fn message(resp: &Resp) -> String {
-    resp.json()["message"].as_str().unwrap_or_default().to_string()
+    resp.json()["message"]
+        .as_str()
+        .unwrap_or_default()
+        .to_string()
 }
 
 // --- CT-01 (AC-03) ---
@@ -56,7 +59,10 @@ async fn ct01_upload_returns_201_owner_tuple_and_full_history() {
     let resp = upload(&app, &token, repo.pack(head), head, &idem_key(1)).await;
     assert_eq!(resp.status, StatusCode::CREATED, "{}", resp.text());
     let body = resp.json();
-    assert_same_shape(&body, include_str!("../../contract/http/project_created.json"));
+    assert_same_shape(
+        &body,
+        include_str!("../../contract/http/project_created.json"),
+    );
     let id = body["id"].as_str().unwrap().to_string();
     assert!(is_project_id(&id), "id 형식: {id}");
     assert_eq!(body["name"], PROJECT_NAME);
@@ -70,13 +76,24 @@ async fn ct01_upload_returns_201_owner_tuple_and_full_history() {
     .fetch_all(&app.pool)
     .await
     .unwrap();
-    assert_eq!(rows, vec![("project".into(), "".into(), "owner".into(), Some(owner))]);
+    assert_eq!(
+        rows,
+        vec![("project".into(), "".into(), "owner".into(), Some(owner))]
+    );
 
-    let stored = git2::Repository::open_bare(repo_dir(&app, &id)).expect("projects/{id}.git 저장소");
-    let stored_head = stored.revparse_single("HEAD").unwrap().peel_to_commit().unwrap().id();
+    let stored =
+        git2::Repository::open_bare(repo_dir(&app, &id)).expect("projects/{id}.git 저장소");
+    let stored_head = stored
+        .revparse_single("HEAD")
+        .unwrap()
+        .peel_to_commit()
+        .unwrap()
+        .id();
     assert_eq!(stored_head, head, "서버 HEAD = 보낸 head");
     for c in &commits {
-        stored.find_commit(*c).expect("이전 commit이 모두 있어야 함");
+        stored
+            .find_commit(*c)
+            .expect("이전 commit이 모두 있어야 함");
     }
 }
 
@@ -91,7 +108,10 @@ async fn ct02_sixth_project_returns_409_quota() {
     }
     let resp = upload_files(&app, &token, &base_files(), &idem_key(6)).await;
     assert_api_error(&resp, StatusCode::CONFLICT, "QUOTA");
-    assert_same_shape(&resp.json(), include_str!("../../contract/http/error_quota.json"));
+    assert_same_shape(
+        &resp.json(),
+        include_str!("../../contract/http/error_quota.json"),
+    );
     assert_eq!(owner_count(&app, owner).await, 5);
     assert_no_leftovers(&app);
 }
@@ -102,7 +122,11 @@ async fn ct02_body_over_project_max_returns_409_quota_with_or_without_content_le
     let (app, token, owner) = owner_app(|c| c.project_max_bytes = 64 * 1024).await;
     let body = vec![7u8; 128 * 1024];
 
-    let with_len = send(&app.router, upload_req(&token, body.clone(), HEAD_HEX, &idem_key(1))).await;
+    let with_len = send(
+        &app.router,
+        upload_req(&token, body.clone(), HEAD_HEX, &idem_key(1)),
+    )
+    .await;
     assert_api_error(&with_len, StatusCode::CONFLICT, "QUOTA");
 
     // Content-Length 없이 보내면 읽는 중 합계로 거부한다.
@@ -129,7 +153,11 @@ async fn ct02_doc_over_4mib_returns_413_too_large_with_path() {
     let files = with(base_files(), file("docs/결제/큰 문서.md", &big));
     let resp = upload_files(&app, &token, &files, &idem_key(1)).await;
     assert_api_error(&resp, StatusCode::PAYLOAD_TOO_LARGE, "TOO_LARGE");
-    assert!(message(&resp).contains("docs/결제/큰 문서.md"), "{}", resp.text());
+    assert!(
+        message(&resp).contains("docs/결제/큰 문서.md"),
+        "{}",
+        resp.text()
+    );
     assert_eq!(owner_count(&app, owner).await, 0);
     assert_no_leftovers(&app);
 }
@@ -140,7 +168,14 @@ async fn ct02_pack_missing_parent_commit_returns_400_invalid_project() {
     let (app, token, owner) = owner_app(|_| {}).await;
     let repo = TestRepo::new();
     let commits = project_history(&repo);
-    let resp = upload(&app, &token, repo.pack_commit_only(commits[2]), commits[2], &idem_key(1)).await;
+    let resp = upload(
+        &app,
+        &token,
+        repo.pack_commit_only(commits[2]),
+        commits[2],
+        &idem_key(1),
+    )
+    .await;
     assert_api_error(&resp, StatusCode::BAD_REQUEST, "INVALID_PROJECT");
     assert_eq!(owner_count(&app, owner).await, 0);
     assert_no_leftovers(&app);
@@ -151,7 +186,11 @@ async fn assert_tree_rejected(files: Files, needle: Option<&str>) {
     let resp = upload_files(&app, &token, &files, &idem_key(1)).await;
     assert_api_error(&resp, StatusCode::BAD_REQUEST, "INVALID_PROJECT");
     if let Some(n) = needle {
-        assert!(message(&resp).contains(n), "message에 {n} 없음: {}", resp.text());
+        assert!(
+            message(&resp).contains(n),
+            "message에 {n} 없음: {}",
+            resp.text()
+        );
     }
     assert_eq!(owner_count(&app, owner).await, 0);
     assert_no_leftovers(&app);
@@ -167,7 +206,10 @@ async fn ct02_dotdot_tree_entry_returns_400_with_path() {
 #[ignore = "TEST_DATABASE_URL 필요"]
 async fn ct02_symlink_entry_returns_400_with_path() {
     assert_tree_rejected(
-        with(base_files(), link("docs/결제/링크.md", "../../../etc/passwd")),
+        with(
+            base_files(),
+            link("docs/결제/링크.md", "../../../etc/passwd"),
+        ),
         Some("docs/결제/링크.md"),
     )
     .await;
@@ -190,7 +232,11 @@ async fn ct02_missing_config_returns_400_invalid_project() {
 async fn ct02_delta_bomb_returns_409_quota() {
     let (app, token, owner) = owner_app(|c| c.object_max_bytes = 1024 * 1024).await;
     // pack은 4 KiB 미만이지만 delta 결과는 4 MiB
-    let resp = send(&app.router, upload_req(&token, bomb_pack(&[64]), HEAD_HEX, &idem_key(1))).await;
+    let resp = send(
+        &app.router,
+        upload_req(&token, bomb_pack(&[64]), HEAD_HEX, &idem_key(1)),
+    )
+    .await;
     assert_api_error(&resp, StatusCode::CONFLICT, "QUOTA");
     assert_eq!(owner_count(&app, owner).await, 0);
     assert_no_leftovers(&app);
@@ -257,19 +303,44 @@ async fn ct02_upload_with_bad_headers_returns_400_bad_request() {
     let long_owned = "k".repeat(65);
     let long_key = long_owned.as_str();
     let cases: Vec<(&str, Option<&str>, Option<&str>, Option<&str>)> = vec![
-        ("Content-Type JSON", Some("application/json"), Some(h), Some(k)),
+        (
+            "Content-Type JSON",
+            Some("application/json"),
+            Some(h),
+            Some(k),
+        ),
         ("Content-Type 없음", None, Some(h), Some(k)),
         ("X-Spec-Head 없음", octet, None, Some(k)),
         ("X-Spec-Head 39자", octet, Some(&h[..39]), Some(k)),
-        ("X-Spec-Head hex 아님", octet, Some("g123456789abcdef0123456789abcdef01234567"), Some(k)),
+        (
+            "X-Spec-Head hex 아님",
+            octet,
+            Some("g123456789abcdef0123456789abcdef01234567"),
+            Some(k),
+        ),
         ("Idempotency-Key 없음", octet, Some(h), None),
-        ("Idempotency-Key 21자", octet, Some(h), Some("idem-key-000000000001")),
+        (
+            "Idempotency-Key 21자",
+            octet,
+            Some(h),
+            Some("idem-key-000000000001"),
+        ),
         ("Idempotency-Key 65자", octet, Some(h), Some(long_key)),
-        ("Idempotency-Key base64url 아님", octet, Some(h), Some("idem+key/000000000000001")),
+        (
+            "Idempotency-Key base64url 아님",
+            octet,
+            Some(h),
+            Some("idem+key/000000000000001"),
+        ),
     ];
     for (name, ct, head, key) in cases {
         let resp = send(&app.router, raw_upload(&token, ct, head, key, pack.clone())).await;
-        assert_eq!(resp.status, StatusCode::BAD_REQUEST, "{name}: {}", resp.text());
+        assert_eq!(
+            resp.status,
+            StatusCode::BAD_REQUEST,
+            "{name}: {}",
+            resp.text()
+        );
         assert_api_error(&resp, StatusCode::BAD_REQUEST, "BAD_REQUEST");
     }
     assert_eq!(owner_count(&app, owner).await, 0);
@@ -283,12 +354,25 @@ async fn ct04_files_for_folder_editor_return_only_that_folder_and_filtered_confi
     let (app, owner_token, _) = owner_app(|_| {}).await;
     let (id, head) = upload_ok(&app, &owner_token, &idem_key(1)).await;
     let pay = login(&app, "pay").await;
-    grant(&app, &id, user_id(&app, "pay@example.com").await, "folder", "결제", "editor").await;
+    grant(
+        &app,
+        &id,
+        user_id(&app, "pay@example.com").await,
+        "folder",
+        "결제",
+        "editor",
+    )
+    .await;
 
     let resp = get_as(&app, &format!("/api/projects/{id}/files"), &pay).await;
     assert_eq!(resp.status, StatusCode::OK, "{}", resp.text());
     let body = resp.json();
-    let keys: BTreeSet<&str> = body.as_object().unwrap().keys().map(String::as_str).collect();
+    let keys: BTreeSet<&str> = body
+        .as_object()
+        .unwrap()
+        .keys()
+        .map(String::as_str)
+        .collect();
     assert_eq!(keys, BTreeSet::from(["head", "config", "files"]));
     assert_eq!(body["head"], head.to_string());
 
@@ -307,7 +391,12 @@ async fn ct04_files_for_folder_editor_return_only_that_folder_and_filtered_confi
         assert_eq!(fkeys, BTreeSet::from(["path", "contentBase64"]), "{f}");
         paths.insert(f["path"].as_str().unwrap().to_string());
     }
-    let required = ["docs/결제/환불.md", "docs/결제/.gitkeep", ".gitignore", ".gitattributes"];
+    let required = [
+        "docs/결제/환불.md",
+        "docs/결제/.gitkeep",
+        ".gitignore",
+        ".gitattributes",
+    ];
     for p in required {
         assert!(paths.contains(p), "{p} 없음: {paths:?}");
     }
@@ -316,8 +405,13 @@ async fn ct04_files_for_folder_editor_return_only_that_folder_and_filtered_confi
     for p in &paths {
         assert!(allowed.contains(p.as_str()), "권한 밖 파일: {p}");
     }
-    let refund = files.iter().find(|f| f["path"] == "docs/결제/환불.md").unwrap();
-    let decoded = STANDARD.decode(refund["contentBase64"].as_str().unwrap()).expect("표준 base64");
+    let refund = files
+        .iter()
+        .find(|f| f["path"] == "docs/결제/환불.md")
+        .unwrap();
+    let decoded = STANDARD
+        .decode(refund["contentBase64"].as_str().unwrap())
+        .expect("표준 base64");
     assert_eq!(decoded, REFUND_DOC.as_bytes());
 }
 
@@ -327,13 +421,32 @@ async fn ct04_access_and_list_show_partial_member_only_own_grants() {
     let (app, owner_token, _) = owner_app(|_| {}).await;
     let (id, _) = upload_ok(&app, &owner_token, &idem_key(1)).await;
     let pay = login(&app, "pay").await;
-    grant(&app, &id, user_id(&app, "pay@example.com").await, "folder", "결제", "editor").await;
+    grant(
+        &app,
+        &id,
+        user_id(&app, "pay@example.com").await,
+        "folder",
+        "결제",
+        "editor",
+    )
+    .await;
     let _other = login(&app, "other").await;
-    grant(&app, &id, user_id(&app, "other@example.com").await, "folder", "수업", "viewer").await;
+    grant(
+        &app,
+        &id,
+        user_id(&app, "other@example.com").await,
+        "folder",
+        "수업",
+        "viewer",
+    )
+    .await;
 
     let access = get_as(&app, &format!("/api/projects/{id}/access"), &pay).await;
     assert_eq!(access.status, StatusCode::OK, "{}", access.text());
-    assert_same_shape(&access.json(), include_str!("../../contract/http/access.json"));
+    assert_same_shape(
+        &access.json(),
+        include_str!("../../contract/http/access.json"),
+    );
     assert_eq!(
         access.json(),
         json!({ "role": null, "grants": [{ "type": "folder", "path": "결제", "relation": "editor" }] })
@@ -345,13 +458,19 @@ async fn ct04_access_and_list_show_partial_member_only_own_grants() {
     let items = list.json();
     assert_eq!(items.as_array().map(Vec::len), Some(1), "{items}");
     assert_same_shape(&items[0], &contract_item(contract, 1));
-    assert_eq!(items[0], json!({ "id": id, "name": PROJECT_NAME, "role": null, "access": "partial" }));
+    assert_eq!(
+        items[0],
+        json!({ "id": id, "name": PROJECT_NAME, "role": null, "access": "partial" })
+    );
 
     let owner_list = get_as(&app, "/api/projects", &owner_token).await;
     assert_eq!(owner_list.status, StatusCode::OK, "{}", owner_list.text());
     let owner_items = owner_list.json();
     assert_same_shape(&owner_items[0], &contract_item(contract, 0));
-    assert_eq!(owner_items, json!([{ "id": id, "name": PROJECT_NAME, "role": "owner", "access": "full" }]));
+    assert_eq!(
+        owner_items,
+        json!([{ "id": id, "name": PROJECT_NAME, "role": "owner", "access": "full" }])
+    );
 }
 
 // --- CT-05 (EC-02, EC-03) ---
@@ -368,12 +487,23 @@ async fn ct05_pack_for_project_relation_returns_full_history_and_head() {
     let id = created.json()["id"].as_str().unwrap().to_string();
 
     let viewer = login(&app, "viewer").await;
-    grant(&app, &id, user_id(&app, "viewer@example.com").await, "project", "", "viewer").await;
+    grant(
+        &app,
+        &id,
+        user_id(&app, "viewer@example.com").await,
+        "project",
+        "",
+        "viewer",
+    )
+    .await;
 
     for t in [&token, &viewer] {
         let resp = get_as(&app, &format!("/api/projects/{id}/pack"), t).await;
         assert_eq!(resp.status, StatusCode::OK, "{}", resp.text());
-        assert_eq!(resp.header("content-type").as_deref(), Some("application/octet-stream"));
+        assert_eq!(
+            resp.header("content-type").as_deref(),
+            Some("application/octet-stream")
+        );
         assert_eq!(resp.header("x-spec-head"), Some(head.to_string()));
         let (_dir, got) = unpack(&resp.body);
         for c in &commits {
@@ -388,7 +518,15 @@ async fn ct05_pack_for_partial_member_returns_403() {
     let (app, token, _) = owner_app(|_| {}).await;
     let (id, _) = upload_ok(&app, &token, &idem_key(1)).await;
     let pay = login(&app, "pay").await;
-    grant(&app, &id, user_id(&app, "pay@example.com").await, "folder", "결제", "editor").await;
+    grant(
+        &app,
+        &id,
+        user_id(&app, "pay@example.com").await,
+        "folder",
+        "결제",
+        "editor",
+    )
+    .await;
     let resp = get_as(&app, &format!("/api/projects/{id}/pack"), &pay).await;
     assert_api_error(&resp, StatusCode::FORBIDDEN, "FORBIDDEN");
 }
@@ -407,7 +545,12 @@ async fn ct05_non_member_unknown_other_or_malformed_id_returns_404() {
         (token.as_str(), other_id),
         (token.as_str(), fake_project_id(99)),
     ];
-    for bad in ["abc", &"x".repeat(23), "abc.defghijklmnopqrstu", "abc~defghijklmnopqrstu"] {
+    for bad in [
+        "abc",
+        &"x".repeat(23),
+        "abc.defghijklmnopqrstu",
+        "abc~defghijklmnopqrstu",
+    ] {
         cases.push((token.as_str(), bad.to_string()));
     }
     for (t, pid) in cases {
@@ -431,7 +574,10 @@ fn all_endpoints() -> Vec<(Method, String)> {
         (Method::GET, format!("/api/projects/{id}/files")),
         (Method::GET, format!("/api/projects/{id}/members")),
         (Method::POST, format!("/api/projects/{id}/members")),
-        (Method::DELETE, format!("/api/projects/{id}/members/{MEMBER_ID_SAMPLE}")),
+        (
+            Method::DELETE,
+            format!("/api/projects/{id}/members/{MEMBER_ID_SAMPLE}"),
+        ),
     ]
 }
 
@@ -439,8 +585,17 @@ fn all_endpoints() -> Vec<(Method, String)> {
 async fn ct07_project_endpoints_without_session_return_401() {
     let app = app_without_db(|_| {});
     for (method, uri) in all_endpoints() {
-        let resp = send(&app.router, req(method.clone(), &uri).body(Body::empty()).unwrap()).await;
-        assert_eq!(resp.status, StatusCode::UNAUTHORIZED, "{method} {uri}: {}", resp.text());
+        let resp = send(
+            &app.router,
+            req(method.clone(), &uri).body(Body::empty()).unwrap(),
+        )
+        .await;
+        assert_eq!(
+            resp.status,
+            StatusCode::UNAUTHORIZED,
+            "{method} {uri}: {}",
+            resp.text()
+        );
         assert_api_error(&resp, StatusCode::UNAUTHORIZED, "UNAUTHENTICATED");
     }
 }
@@ -455,13 +610,21 @@ async fn ct07_cookie_mutations_from_other_origin_return_403() {
         let resp = send(
             &app.router,
             req(method.clone(), &uri)
-                .header(header::COOKIE, sid_cookie("c2Vzc2lvbi10b2tlbi1ub3QtaW4tZGI"))
+                .header(
+                    header::COOKIE,
+                    sid_cookie("c2Vzc2lvbi10b2tlbi1ub3QtaW4tZGI"),
+                )
                 .header(header::ORIGIN, "https://evil.example.net")
                 .body(Body::empty())
                 .unwrap(),
         )
         .await;
-        assert_eq!(resp.status, StatusCode::FORBIDDEN, "{method} {uri}: {}", resp.text());
+        assert_eq!(
+            resp.status,
+            StatusCode::FORBIDDEN,
+            "{method} {uri}: {}",
+            resp.text()
+        );
         assert_api_error(&resp, StatusCode::FORBIDDEN, "FORBIDDEN");
     }
 }
@@ -481,26 +644,80 @@ async fn ct07_json_request_errors_use_code_message_body() {
     let (id, _) = upload_ok(&app, &token, &idem_key(1)).await;
     let members_uri = format!("/api/projects/{id}/members");
     let cases: Vec<(&str, Request<Body>)> = vec![
-        ("check 깨진 JSON", json_post("/api/projects/check", &token, "application/json", "{bad")),
-        ("check sizeBytes 문자열", json_post("/api/projects/check", &token, "application/json", r#"{"sizeBytes":"x"}"#)),
-        ("check Content-Type text", json_post("/api/projects/check", &token, "text/plain", r#"{"sizeBytes":1}"#)),
-        ("members 깨진 JSON", json_post(&members_uri, &token, "application/json", "{bad")),
-        ("members 필드 없음", json_post(&members_uri, &token, "application/json", "{}")),
-        ("members Content-Type text", json_post(&members_uri, &token, "text/plain", r#"{"email":"a@example.com","role":"viewer","target":{"type":"project","path":""}}"#)),
+        (
+            "check 깨진 JSON",
+            json_post("/api/projects/check", &token, "application/json", "{bad"),
+        ),
+        (
+            "check sizeBytes 문자열",
+            json_post(
+                "/api/projects/check",
+                &token,
+                "application/json",
+                r#"{"sizeBytes":"x"}"#,
+            ),
+        ),
+        (
+            "check Content-Type text",
+            json_post(
+                "/api/projects/check",
+                &token,
+                "text/plain",
+                r#"{"sizeBytes":1}"#,
+            ),
+        ),
+        (
+            "members 깨진 JSON",
+            json_post(&members_uri, &token, "application/json", "{bad"),
+        ),
+        (
+            "members 필드 없음",
+            json_post(&members_uri, &token, "application/json", "{}"),
+        ),
+        (
+            "members Content-Type text",
+            json_post(
+                &members_uri,
+                &token,
+                "text/plain",
+                r#"{"email":"a@example.com","role":"viewer","target":{"type":"project","path":""}}"#,
+            ),
+        ),
     ];
     for (name, request) in cases {
         let resp = send(&app.router, request).await;
-        assert_eq!(resp.status, StatusCode::BAD_REQUEST, "{name}: {}", resp.text());
+        assert_eq!(
+            resp.status,
+            StatusCode::BAD_REQUEST,
+            "{name}: {}",
+            resp.text()
+        );
         assert_api_error(&resp, StatusCode::BAD_REQUEST, "BAD_REQUEST");
     }
 
     // 본문 상한을 넘는 JSON도 {code,message}로 거부한다.
-    let huge = format!(r#"{{"sizeBytes":1,"pad":"{}"}}"#, "a".repeat(3 * 1024 * 1024));
-    let resp = send(&app.router, json_post("/api/projects/check", &token, "application/json", huge)).await;
-    assert_eq!(resp.status, StatusCode::PAYLOAD_TOO_LARGE, "{}", resp.text());
+    let huge = format!(
+        r#"{{"sizeBytes":1,"pad":"{}"}}"#,
+        "a".repeat(3 * 1024 * 1024)
+    );
+    let resp = send(
+        &app.router,
+        json_post("/api/projects/check", &token, "application/json", huge),
+    )
+    .await;
+    assert_eq!(
+        resp.status,
+        StatusCode::PAYLOAD_TOO_LARGE,
+        "{}",
+        resp.text()
+    );
     let ct = resp.header("content-type").unwrap_or_default();
     assert!(ct.starts_with("application/json"), "{ct}: {}", resp.text());
-    assert!(resp.json()["code"].is_string() && resp.json()["message"].is_string(), "{}", resp.text());
+    assert!(
+        resp.json()["code"].is_string() && resp.json()["message"].is_string(),
+        "{}",
+        resp.text()
+    );
 }
 
 // --- CT-14 (서버 자동 부분) ---
@@ -514,11 +731,19 @@ async fn ct14_check_returns_204_then_409_for_size_and_count() {
     assert!(ok.body.is_empty());
 
     let at_limit = check(&app, &token, 1_000_000, &idem_key(1)).await;
-    assert_eq!(at_limit.status, StatusCode::NO_CONTENT, "{}", at_limit.text());
+    assert_eq!(
+        at_limit.status,
+        StatusCode::NO_CONTENT,
+        "{}",
+        at_limit.text()
+    );
 
     let big = check(&app, &token, 1_000_001, &idem_key(1)).await;
     assert_api_error(&big, StatusCode::CONFLICT, "QUOTA");
-    assert_same_shape(&big.json(), include_str!("../../contract/http/error_quota.json"));
+    assert_same_shape(
+        &big.json(),
+        include_str!("../../contract/http/error_quota.json"),
+    );
 
     for n in 0..5 {
         insert_owned_project(&app, owner, &fake_project_id(n)).await;
@@ -546,7 +771,10 @@ async fn ct14_check_with_same_key_returns_200_existing_project() {
 
     let resp = check(&app, &token, 1_000, &key).await;
     assert_eq!(resp.status, StatusCode::OK, "{}", resp.text());
-    assert_same_shape(&resp.json(), include_str!("../../contract/http/project_check_existing.json"));
+    assert_same_shape(
+        &resp.json(),
+        include_str!("../../contract/http/project_check_existing.json"),
+    );
     assert_eq!(
         resp.json(),
         json!({ "id": id, "name": PROJECT_NAME, "role": "owner", "access": "full", "head": head.to_string() })
@@ -565,9 +793,16 @@ async fn ct14_upload_retry_with_same_key_returns_201_same_id_without_reading_bod
     let key = idem_key(1);
     let (id, _) = upload_ok(&app, &token, &key).await;
 
-    let retry = send(&app.router, upload_req(&token, b"not a pack".to_vec(), HEAD_HEX, &key)).await;
+    let retry = send(
+        &app.router,
+        upload_req(&token, b"not a pack".to_vec(), HEAD_HEX, &key),
+    )
+    .await;
     assert_eq!(retry.status, StatusCode::CREATED, "{}", retry.text());
-    assert_same_shape(&retry.json(), include_str!("../../contract/http/project_created.json"));
+    assert_same_shape(
+        &retry.json(),
+        include_str!("../../contract/http/project_created.json"),
+    );
     assert_eq!(retry.json()["id"], id.as_str());
     assert_eq!(owner_count(&app, owner).await, 1);
 }
@@ -583,10 +818,19 @@ async fn ct14_fifth_project_retry_after_lost_response_returns_same_id() {
     let (id, _) = upload_ok(&app, &token, &key).await;
 
     let checked = check(&app, &token, 1_000, &key).await;
-    assert_eq!(checked.status, StatusCode::OK, "상한이어도 같은 키는 200: {}", checked.text());
+    assert_eq!(
+        checked.status,
+        StatusCode::OK,
+        "상한이어도 같은 키는 200: {}",
+        checked.text()
+    );
     assert_eq!(checked.json()["id"], id.as_str());
 
-    let retry = send(&app.router, upload_req(&token, b"not a pack".to_vec(), HEAD_HEX, &key)).await;
+    let retry = send(
+        &app.router,
+        upload_req(&token, b"not a pack".to_vec(), HEAD_HEX, &key),
+    )
+    .await;
     assert_eq!(retry.status, StatusCode::CREATED, "{}", retry.text());
     assert_eq!(retry.json()["id"], id.as_str());
     assert_eq!(owner_count(&app, owner).await, 5);
@@ -617,10 +861,16 @@ fn read_http_response(s: &mut TcpStream) -> (String, String, Vec<u8>) {
         match s.read(&mut chunk) {
             Ok(0) => break,
             Ok(n) => buf.extend_from_slice(&chunk[..n]),
-            Err(e) => panic!("응답 읽기 실패: {e} / 받은 것: {}", String::from_utf8_lossy(&buf)),
+            Err(e) => panic!(
+                "응답 읽기 실패: {e} / 받은 것: {}",
+                String::from_utf8_lossy(&buf)
+            ),
         }
     }
-    panic!("응답이 끝나기 전에 연결이 닫힘: {}", String::from_utf8_lossy(&buf));
+    panic!(
+        "응답이 끝나기 전에 연결이 닫힘: {}",
+        String::from_utf8_lossy(&buf)
+    );
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
@@ -631,7 +881,11 @@ async fn ct14_raw_tcp_header_only_large_content_length_returns_409_json() {
     let addr = listener.local_addr().unwrap();
     let router = app.router.clone();
     let server = tokio::spawn(async move {
-        axum::serve(listener, router.into_make_service_with_connect_info::<SocketAddr>()).await
+        axum::serve(
+            listener,
+            router.into_make_service_with_connect_info::<SocketAddr>(),
+        )
+        .await
     });
 
     // 본문은 보내지 않는다. 서버는 본문을 기다리지 않고 헤더만 보고 409 JSON을 돌려줘야 한다.
@@ -676,15 +930,26 @@ async fn ct14_startup_moves_orphan_repos_and_clears_tmp() {
     fake_bare_repo(&tmp.join("half-done.git"));
     std::fs::write(tmp.join("upload.pack"), b"partial").unwrap();
 
-    sweep_data_dir(&app.pool, &app.data_dir).await.expect("정리");
+    sweep_data_dir(&app.pool, &app.data_dir)
+        .await
+        .expect("정리");
 
-    assert!(repo_dir(&app, &a).exists() && repo_dir(&app, &b).exists(), "DB 행이 있는 저장소는 그대로");
-    assert!(!repo_dir(&app, &orphan).exists(), "고아 저장소는 projects/에서 빠져야 함");
+    assert!(
+        repo_dir(&app, &a).exists() && repo_dir(&app, &b).exists(),
+        "DB 행이 있는 저장소는 그대로"
+    );
+    assert!(
+        !repo_dir(&app, &orphan).exists(),
+        "고아 저장소는 projects/에서 빠져야 함"
+    );
     let orphans_dir = app.data_dir.join("orphans");
     let moved = dir_entries(&orphans_dir);
     assert_eq!(moved.len(), 1, "{moved:?}");
     assert!(moved[0].starts_with(&format!("{orphan}-")), "{moved:?}");
-    assert!(orphans_dir.join(&moved[0]).join("HEAD").exists(), "지우지 않고 옮기기만 함");
+    assert!(
+        orphans_dir.join(&moved[0]).join("HEAD").exists(),
+        "지우지 않고 옮기기만 함"
+    );
     assert!(dir_entries(&tmp).is_empty(), "tmp/를 비워야 함");
 }
 
@@ -695,7 +960,9 @@ async fn ct14_startup_keeps_orphans_when_db_has_no_rows() {
     let orphan = fake_project_id(1);
     fake_bare_repo(&repo_dir(&app, &orphan));
 
-    sweep_data_dir(&app.pool, &app.data_dir).await.expect("정리");
+    sweep_data_dir(&app.pool, &app.data_dir)
+        .await
+        .expect("정리");
 
     assert!(repo_dir(&app, &orphan).exists(), "행 0개면 옮기지 않음");
     assert!(dir_entries(&app.data_dir.join("orphans")).is_empty());
@@ -712,10 +979,15 @@ async fn ct14_startup_keeps_orphans_when_more_orphans_than_rows() {
         fake_bare_repo(&repo_dir(&app, id));
     }
 
-    sweep_data_dir(&app.pool, &app.data_dir).await.expect("정리");
+    sweep_data_dir(&app.pool, &app.data_dir)
+        .await
+        .expect("정리");
 
     for id in [&kept, &orphans[0], &orphans[1]] {
-        assert!(repo_dir(&app, id).exists(), "고아가 행보다 많으면 옮기지 않음: {id}");
+        assert!(
+            repo_dir(&app, id).exists(),
+            "고아가 행보다 많으면 옮기지 않음: {id}"
+        );
     }
     assert!(dir_entries(&app.data_dir.join("orphans")).is_empty());
 }

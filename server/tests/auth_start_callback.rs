@@ -15,9 +15,16 @@ fn assert_web_failure(resp: &Resp, error: &str) {
 fn assert_app_failure(resp: &Resp, error: &str) {
     assert_eq!(resp.status, StatusCode::FOUND, "{}", resp.text());
     let loc = resp.location();
-    assert_eq!(url_base(&loc), format!("http://127.0.0.1:{APP_PORT}/callback"));
+    assert_eq!(
+        url_base(&loc),
+        format!("http://127.0.0.1:{APP_PORT}/callback")
+    );
     assert_eq!(query_param(&loc, "error").as_deref(), Some(error), "{loc}");
-    assert_eq!(query_param(&loc, "state").as_deref(), Some(APP_STATE), "{loc}");
+    assert_eq!(
+        query_param(&loc, "state").as_deref(),
+        Some(APP_STATE),
+        "{loc}"
+    );
     assert_eq!(query_param(&loc, "code"), None, "{loc}");
 }
 
@@ -38,26 +45,49 @@ async fn start_web_sets_tx_cookie_and_redirects_to_google() {
     let resp = send(&app.router, request).await;
 
     assert_eq!(resp.status, StatusCode::FOUND, "{}", resp.text());
-    assert!(resp.location().starts_with(FAKE_AUTHORIZE), "{}", resp.location());
+    assert!(
+        resp.location().starts_with(FAKE_AUTHORIZE),
+        "{}",
+        resp.location()
+    );
     let tx = resp.set_cookie(TX).expect("oauth_tx 쿠키 없음");
-    for a in ["HttpOnly", "Secure", "SameSite=Lax", "Path=/", "Max-Age=600"] {
+    for a in [
+        "HttpOnly",
+        "Secure",
+        "SameSite=Lax",
+        "Path=/",
+        "Max-Age=600",
+    ] {
         assert!(has_attr(&tx, a), "{a} 없음: {tx}");
     }
 
     let calls = app.google.authorize_calls.lock().unwrap().clone();
     assert_eq!(calls.len(), 1);
-    assert_eq!(calls[0].1, format!("{PUBLIC_URL}/auth/google/callback"), "Host 헤더를 쓰면 안 됨");
+    assert_eq!(
+        calls[0].1,
+        format!("{PUBLIC_URL}/auth/google/callback"),
+        "Host 헤더를 쓰면 안 됨"
+    );
 
     let decoded = OAuthTx::decode(&cookie_value(&tx)).expect("쿠키 형식");
     assert_eq!(decoded.client, ClientKind::Web);
-    assert_eq!(decoded.state, calls[0].0, "쿠키 state와 Google state가 같아야 함");
+    assert_eq!(
+        decoded.state, calls[0].0,
+        "쿠키 state와 Google state가 같아야 함"
+    );
 }
 
 #[tokio::test]
 async fn start_app_keeps_app_values_in_tx_cookie() {
     let app = app_without_db(|_| {});
     let started = start_app(&app).await;
-    for a in ["HttpOnly", "Secure", "SameSite=Lax", "Path=/", "Max-Age=600"] {
+    for a in [
+        "HttpOnly",
+        "Secure",
+        "SameSite=Lax",
+        "Path=/",
+        "Max-Age=600",
+    ] {
         assert!(has_attr(&started.tx_cookie, a), "{a} 없음");
     }
     let tx = OAuthTx::decode(&cookie_value(&started.tx_cookie)).expect("쿠키 형식");
@@ -85,7 +115,11 @@ async fn start_app_rejects_bad_format_with_html_400() {
         format!("port={APP_PORT}&challenge={CHALLENGE}"),
     ];
     for q in bad {
-        let resp = send(&app.router, get(&format!("/auth/google/start?client=app&{q}"))).await;
+        let resp = send(
+            &app.router,
+            get(&format!("/auth/google/start?client=app&{q}")),
+        )
+        .await;
         assert_eq!(resp.status, StatusCode::BAD_REQUEST, "{q}");
         let ct = resp.header("content-type").unwrap_or_default();
         assert!(ct.starts_with("text/html"), "{q}: {ct}");
@@ -99,7 +133,11 @@ async fn start_app_rejects_bad_format_with_html_400() {
 #[tokio::test]
 async fn ct06_web_callback_without_tx_cookie_redirects_state() {
     let app = app_without_db(|_| {});
-    let resp = send(&app.router, get(&format!("/auth/google/callback?code=c&state={APP_STATE}"))).await;
+    let resp = send(
+        &app.router,
+        get(&format!("/auth/google/callback?code=c&state={APP_STATE}")),
+    )
+    .await;
     assert_web_failure(&resp, "state");
     assert_eq!(app.google.exchange_count(), 0);
 }
@@ -112,7 +150,10 @@ async fn ct06_web_state_mismatch_keeps_tx_cookie() {
     assert_ne!(other, started.state);
     let resp = callback(&app, &started, &format!("code=c&state={other}")).await;
     assert_web_failure(&resp, "state");
-    assert!(resp.set_cookie(TX).is_none(), "state가 다르면 oauth_tx를 지우면 안 됨");
+    assert!(
+        resp.set_cookie(TX).is_none(),
+        "state가 다르면 oauth_tx를 지우면 안 됨"
+    );
     assert_eq!(app.google.exchange_count(), 0);
 }
 
@@ -120,7 +161,12 @@ async fn ct06_web_state_mismatch_keeps_tx_cookie() {
 async fn ct06_web_access_denied_redirects_cancelled() {
     let app = app_without_db(|_| {});
     let started = start_web(&app).await;
-    let resp = callback(&app, &started, &format!("error=access_denied&state={}", started.state)).await;
+    let resp = callback(
+        &app,
+        &started,
+        &format!("error=access_denied&state={}", started.state),
+    )
+    .await;
     assert_web_failure(&resp, "cancelled");
     assert_tx_removed(&resp);
     assert_eq!(app.google.exchange_count(), 0);
@@ -130,9 +176,17 @@ async fn ct06_web_access_denied_redirects_cancelled() {
 async fn ct06_web_unverified_email_redirects_email() {
     let app = app_without_db(|_| {});
     let started = start_web(&app).await;
-    let c = IdTokenClaims { email_verified: Some(false), ..claims("sub-unverified", "u@example.com", None) };
+    let c = IdTokenClaims {
+        email_verified: Some(false),
+        ..claims("sub-unverified", "u@example.com", None)
+    };
     app.google.set("code-unverified", Ok(c));
-    let resp = callback(&app, &started, &format!("code=code-unverified&state={}", started.state)).await;
+    let resp = callback(
+        &app,
+        &started,
+        &format!("code=code-unverified&state={}", started.state),
+    )
+    .await;
     assert_web_failure(&resp, "email");
     assert_tx_removed(&resp);
     assert!(resp.set_cookie(SID).is_none());
@@ -142,19 +196,36 @@ async fn ct06_web_unverified_email_redirects_email() {
 async fn ct06_web_exchange_failure_redirects_google() {
     let app = app_without_db(|_| {});
     let started = start_web(&app).await;
-    app.google.set("code-fail", Err(ExchangeError("boom".into())));
-    let resp = callback(&app, &started, &format!("code=code-fail&state={}", started.state)).await;
+    app.google
+        .set("code-fail", Err(ExchangeError("boom".into())));
+    let resp = callback(
+        &app,
+        &started,
+        &format!("code=code-fail&state={}", started.state),
+    )
+    .await;
     assert_web_failure(&resp, "google");
     assert_tx_removed(&resp);
     let calls = app.google.exchange_calls.lock().unwrap().clone();
-    assert_eq!(calls, vec![("code-fail".to_string(), format!("{PUBLIC_URL}/auth/google/callback"))]);
+    assert_eq!(
+        calls,
+        vec![(
+            "code-fail".to_string(),
+            format!("{PUBLIC_URL}/auth/google/callback")
+        )]
+    );
 }
 
 #[tokio::test]
 async fn ct06_web_other_google_error_redirects_google() {
     let app = app_without_db(|_| {});
     let started = start_web(&app).await;
-    let resp = callback(&app, &started, &format!("error=server_error&state={}", started.state)).await;
+    let resp = callback(
+        &app,
+        &started,
+        &format!("error=server_error&state={}", started.state),
+    )
+    .await;
     assert_web_failure(&resp, "google");
 }
 
@@ -170,14 +241,25 @@ async fn ct06_web_callback_without_code_and_error_redirects_google() {
 async fn ct06_web_missing_sub_or_email_redirects_google() {
     let app = app_without_db(|_| {});
     let cases = [
-        IdTokenClaims { sub: None, ..claims("x", "x@example.com", None) },
-        IdTokenClaims { email: None, ..claims("sub-no-email", "x@example.com", None) },
+        IdTokenClaims {
+            sub: None,
+            ..claims("x", "x@example.com", None)
+        },
+        IdTokenClaims {
+            email: None,
+            ..claims("sub-no-email", "x@example.com", None)
+        },
     ];
     for (i, c) in cases.into_iter().enumerate() {
         let started = start_web(&app).await;
         let code = format!("code-missing-{i}");
         app.google.set(&code, Ok(c));
-        let resp = callback(&app, &started, &format!("code={code}&state={}", started.state)).await;
+        let resp = callback(
+            &app,
+            &started,
+            &format!("code={code}&state={}", started.state),
+        )
+        .await;
         assert_web_failure(&resp, "google");
     }
 }
@@ -186,17 +268,31 @@ async fn ct06_web_missing_sub_or_email_redirects_google() {
 async fn ct06_web_rate_limit_redirects_rate_before_exchange() {
     let app = app_without_db(|c| c.auth_rate_limit = 1);
     let started = start_web(&app).await;
-    app.google.set("code-rate", Ok(claims("sub-rate", "r@example.com", None)));
-    let resp = callback(&app, &started, &format!("code=code-rate&state={}", started.state)).await;
+    app.google
+        .set("code-rate", Ok(claims("sub-rate", "r@example.com", None)));
+    let resp = callback(
+        &app,
+        &started,
+        &format!("code=code-rate&state={}", started.state),
+    )
+    .await;
     assert_web_failure(&resp, "rate");
-    assert_eq!(app.google.exchange_count(), 0, "제한 초과면 Google 교환을 하면 안 됨");
+    assert_eq!(
+        app.google.exchange_count(),
+        0,
+        "제한 초과면 Google 교환을 하면 안 됨"
+    );
 }
 
 #[tokio::test]
 async fn ct06_cookie_check_runs_before_rate_limit() {
     let app = app_without_db(|c| c.auth_rate_limit = 1);
     let _ = start_web(&app).await;
-    let resp = send(&app.router, get(&format!("/auth/google/callback?code=c&state={APP_STATE}"))).await;
+    let resp = send(
+        &app.router,
+        get(&format!("/auth/google/callback?code=c&state={APP_STATE}")),
+    )
+    .await;
     assert_web_failure(&resp, "state");
 }
 
@@ -220,7 +316,12 @@ async fn ct06_app_state_mismatch_shows_html_page_and_keeps_cookie() {
 async fn ct06_app_access_denied_redirects_cancelled() {
     let app = app_without_db(|_| {});
     let started = start_app(&app).await;
-    let resp = callback(&app, &started, &format!("error=access_denied&state={}", started.state)).await;
+    let resp = callback(
+        &app,
+        &started,
+        &format!("error=access_denied&state={}", started.state),
+    )
+    .await;
     assert_app_failure(&resp, "cancelled");
     assert_tx_removed(&resp);
 }
@@ -229,9 +330,17 @@ async fn ct06_app_access_denied_redirects_cancelled() {
 async fn ct06_app_unverified_email_redirects_email() {
     let app = app_without_db(|_| {});
     let started = start_app(&app).await;
-    let c = IdTokenClaims { email_verified: Some(false), ..claims("sub-app-unv", "u@example.com", None) };
+    let c = IdTokenClaims {
+        email_verified: Some(false),
+        ..claims("sub-app-unv", "u@example.com", None)
+    };
     app.google.set("code-app-unv", Ok(c));
-    let resp = callback(&app, &started, &format!("code=code-app-unv&state={}", started.state)).await;
+    let resp = callback(
+        &app,
+        &started,
+        &format!("code=code-app-unv&state={}", started.state),
+    )
+    .await;
     assert_app_failure(&resp, "email");
 }
 
@@ -239,7 +348,12 @@ async fn ct06_app_unverified_email_redirects_email() {
 async fn ct06_app_exchange_failure_redirects_google() {
     let app = app_without_db(|_| {});
     let started = start_app(&app).await;
-    let resp = callback(&app, &started, &format!("code=unknown-code&state={}", started.state)).await;
+    let resp = callback(
+        &app,
+        &started,
+        &format!("code=unknown-code&state={}", started.state),
+    )
+    .await;
     assert_app_failure(&resp, "google");
 }
 
@@ -247,7 +361,12 @@ async fn ct06_app_exchange_failure_redirects_google() {
 async fn ct06_app_other_error_and_empty_callback_redirect_google() {
     let app = app_without_db(|_| {});
     let started = start_app(&app).await;
-    let resp = callback(&app, &started, &format!("error=temporarily_unavailable&state={}", started.state)).await;
+    let resp = callback(
+        &app,
+        &started,
+        &format!("error=temporarily_unavailable&state={}", started.state),
+    )
+    .await;
     assert_app_failure(&resp, "google");
 
     let started = start_app(&app).await;
@@ -259,8 +378,16 @@ async fn ct06_app_other_error_and_empty_callback_redirect_google() {
 async fn ct06_app_rate_limit_redirects_rate() {
     let app = app_without_db(|c| c.auth_rate_limit = 1);
     let started = start_app(&app).await;
-    app.google.set("code-app-rate", Ok(claims("sub-app-rate", "r@example.com", None)));
-    let resp = callback(&app, &started, &format!("code=code-app-rate&state={}", started.state)).await;
+    app.google.set(
+        "code-app-rate",
+        Ok(claims("sub-app-rate", "r@example.com", None)),
+    );
+    let resp = callback(
+        &app,
+        &started,
+        &format!("code=code-app-rate&state={}", started.state),
+    )
+    .await;
     assert_app_failure(&resp, "rate");
     assert_eq!(app.google.exchange_count(), 0);
 }
@@ -269,7 +396,15 @@ async fn ct06_app_rate_limit_redirects_rate() {
 async fn ct14_callback_responses_are_not_cached() {
     let app = app_without_db(|_| {});
     let started = start_web(&app).await;
-    assert_eq!(started.resp.header("cache-control").as_deref(), Some("no-store"));
-    let resp = callback(&app, &started, &format!("error=access_denied&state={}", started.state)).await;
+    assert_eq!(
+        started.resp.header("cache-control").as_deref(),
+        Some("no-store")
+    );
+    let resp = callback(
+        &app,
+        &started,
+        &format!("error=access_denied&state={}", started.state),
+    )
+    .await;
     assert_eq!(resp.header("cache-control").as_deref(), Some("no-store"));
 }
