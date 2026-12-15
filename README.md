@@ -22,6 +22,59 @@ npm run tauri dev
 - 목록은 앱 설정 폴더의 `recent.json`에 있습니다. 내용은 폴더 경로, 프로젝트 이름, 직접 만들거나 연 시각입니다.
 - `AI 연결` 또는 `원격 연결`을 켜 두었으면, 앱을 시작하는 것만으로 마지막 프로젝트의 문서에 접근할 수 있습니다. `AI 연결`은 이 PC의 다른 프로그램도 접근할 수 있습니다 (아래 `보안 주의`).
 
+## 서버 계정
+
+앱과 웹에서 Google 계정으로 협업 서버에 로그인합니다. 지금은 로그인과 계정 확인만 됩니다. 프로젝트 공유와 권한은 다음 버전에서 추가합니다.
+
+- 앱: `설정` > `서버 계정`에서 `Google로 로그인`을 누릅니다. 브라우저가 열립니다. 로그인을 마치면 앱으로 돌아오고 계정 이메일이 보입니다.
+- 브라우저가 앱으로 돌아오지 못하면 10분 뒤에 로그인을 끝냅니다. 그 전에 끝내려면 `취소`를 누릅니다.
+- 로그인 정보(토큰)는 Windows 자격 증명 관리자에 저장합니다. 파일에 저장하지 않습니다. 앱 설정 폴더의 `account.json`에는 서버 주소와 마지막으로 확인한 이메일·이름만 있습니다.
+- `로그아웃`을 누르면 서버의 세션을 끝내고 이 PC의 토큰을 지웁니다. 서버에 연결할 수 없어도 이 PC의 토큰은 지웁니다.
+- 서버 주소는 `서버 주소`에서 바꿀 수 있습니다. `https://` 주소만 받습니다. 주소를 바꾸면 그 전 서버에서 로그아웃합니다.
+- 웹: 서버 주소를 브라우저로 열고 `Google로 로그인`을 누릅니다.
+
+## 서버 (Railway)
+
+서버 코드는 `server/`(Rust, axum, PostgreSQL), 웹 화면은 `web/`에 있습니다. 앱 빌드와 따로 빌드합니다.
+
+### 로컬 실행
+
+```sh
+docker build -t spec-app-server .
+docker run --rm -p 8080:8080 --env-file .env spec-app-server
+```
+
+테스트: `TEST_DATABASE_URL=postgres://… cargo test --manifest-path server/Cargo.toml -- --include-ignored` (`--include-ignored`를 빼면 DB가 필요한 테스트를 건너뜁니다).
+
+### 환경 변수
+
+| 이름 | 필수 | 내용 |
+|------|------|------|
+| `DATABASE_URL` | 예 | PostgreSQL 연결 주소. Railway에서는 PostgreSQL 서비스의 변수를 참조합니다 |
+| `GOOGLE_CLIENT_ID` | 예 | Google OAuth 클라이언트 ID |
+| `GOOGLE_CLIENT_SECRET` | 예 | Google OAuth 클라이언트 비밀번호. 저장소와 로그에 쓰지 않습니다 |
+| `PUBLIC_URL` | 예 | 서버의 공개 주소 (예: `https://<도메인>`). 쿠키와 Google 리디렉션 주소의 기준입니다 |
+| `PORT` | 아니요 | 기본 8080. Railway가 자동으로 넣습니다 |
+| `WEB_DIR` | 아니요 | 웹 정적 파일 폴더. Docker 이미지에서는 `/app/web` |
+| `IP_HEADER` | 아니요 | 클라이언트 IP를 담은 헤더 이름 (프록시가 넣는 헤더) |
+| `TRUST_PROXY_HOPS` | 아니요 | `X-Forwarded-For`에서 믿을 프록시 수. `IP_HEADER`가 있으면 쓰지 않습니다 |
+| `AUTH_RATE_LIMIT`, `API_RATE_LIMIT` | 아니요 | IP별 1분 요청 수 상한. 기본 30, 300 |
+
+### Google OAuth 등록
+
+1. Google Cloud Console에서 OAuth 클라이언트(웹 애플리케이션)를 만듭니다.
+2. 승인된 리디렉션 URI에 `https://<도메인>/auth/google/callback`을 넣습니다. 로컬 확인에는 `http://localhost:8080/auth/google/callback`도 넣습니다.
+3. 동의 화면이 "테스트" 상태이면 테스트 사용자로 등록한 계정만 로그인할 수 있습니다.
+
+### 배포 순서
+
+1. Railway 프로젝트에 PostgreSQL을 추가합니다.
+2. 이 저장소로 서비스를 만듭니다. `railway.json`이 Dockerfile 빌드와 `/healthz` 확인을 정합니다.
+3. 위 환경 변수를 넣고 공개 도메인을 만듭니다.
+4. 배포 뒤 `https://<도메인>/healthz`가 `ok`를 돌려주는지 확인합니다.
+
+서버는 시작할 때 DB 마이그레이션을 실행합니다. 실패하면 시작하지 않습니다.
+
 ## AI 연결 (MCP)
 
 Claude Code 같은 AI 도구가 앱에서 연 프로젝트의 문서를 읽고, 찾고, 만들고, 고치고, 변경을 기록할 수 있습니다.
