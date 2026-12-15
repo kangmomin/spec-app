@@ -32,6 +32,16 @@
 - `files.json`의 `path`는 저장소 기준 경로다(`docs/…`, `.gitignore` 등). `contentBase64`는 표준 base64다.
 - 권한 판정 사례 표: `contract/access-cases.json` (서버·앱 Rust `spec_core::access`, 화면 `canEdit` 테스트가 같이 읽는다).
 
+## 실시간 sync HTTP 사례
+
+| 파일 | 끝점 |
+|------|------|
+| `manifest.json` | `GET /api/projects/{id}/manifest` — HEAD 기준, 볼 수 있는 것만. 경로는 저장소 기준 |
+| `files_batch.json` | `POST /api/projects/{id}/files/batch` — 볼 수 없거나 없는 경로는 뺀다 |
+| `tree_op.json` | `POST /api/projects/{id}/tree/ops` — 본문 `{"op":"createDoc",...}`, 경로는 문서 폴더 기준 |
+| `status.json` | `GET /api/projects/{id}/status` |
+| `record_created.json`, `record_skipped.json` | `POST /api/projects/{id}/records` 201 — 빈 `skipped`는 뺀다 |
+
 ## 오류 코드
 
 - 트리 조작·기록 오류: `NAME_INVALID`(400), `PREFIX_INVALID`(400), `REASON_EMPTY`(400), `PATH_EXISTS`(409), `PATH_NOT_EMPTY`(409), `PREFIX_DUPLICATE`(409), `NO_CHANGES`(409), `UNSUPPORTED`(409), `INTERNAL`(500). 글자 표: `spec_core::collab::codes`.

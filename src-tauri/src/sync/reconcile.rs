@@ -627,3 +627,27 @@ impl Inner {
         Ok(SyncRecordInfo { commit_id: response.commit_id, file_count: response.file_count, skipped })
     }
 }
+
+#[cfg(test)]
+mod contract_http {
+    use super::*;
+
+    // Why: 서버가 실제로 돌려준 응답 사례를 앱 타입이 그대로 읽는지 확인한다(계약 이탈 감지).
+    #[test]
+    fn reads_server_response_examples() {
+        let m: Manifest = serde_json::from_str(include_str!("../../../contract/http/manifest.json")).unwrap();
+        assert!(m.entries.iter().any(|e| e.doc_id.as_deref() == Some("PAY-1")));
+        let b: BatchResponse = serde_json::from_str(include_str!("../../../contract/http/files_batch.json")).unwrap();
+        assert_eq!(b.files[0].path, "docs/결제/환불.md");
+        assert!(!b.files[0].content_base64.is_empty());
+        let t: TreeOpResponse = serde_json::from_str(include_str!("../../../contract/http/tree_op.json")).unwrap();
+        assert_eq!((t.path.as_str(), t.head.len()), ("결제/새 문서.md", 40));
+        let s: StatusResponse = serde_json::from_str(include_str!("../../../contract/http/status.json")).unwrap();
+        assert!(s.has_changes);
+        assert_eq!(s.changed_docs[0].path, "docs/결제/환불.md");
+        let r: RecordResponse = serde_json::from_str(include_str!("../../../contract/http/record_created.json")).unwrap();
+        assert_eq!((r.file_count, r.skipped.len(), r.commit_id.len()), (1, 0, 40));
+        let r: RecordResponse = serde_json::from_str(include_str!("../../../contract/http/record_skipped.json")).unwrap();
+        assert_eq!((r.skipped[0].path.as_str(), r.skipped[0].code.as_str()), ("docs/결제/큰 문서.md", "TOO_LARGE"));
+    }
+}
