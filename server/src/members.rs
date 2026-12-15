@@ -1,17 +1,22 @@
 //! `/api/projects/{id}/members*` 끝점과 멤버 규칙(판정 순서 1~9).
-//!
-//! Phase 6.1(Red) 스텁: 라우트와 시그니처만 있다. 핸들러는 501을 돌려준다. 구현은 Phase 6.2.
 
-use axum::Router;
-use axum::body::Body;
-use axum::extract::Path as UrlPath;
+use axum::extract::{Path as UrlPath, State};
 use axum::http::StatusCode;
 use axum::response::{IntoResponse, Response};
 use axum::routing::{delete, get};
+use axum::{Json, Router};
+use serde::{Deserialize, Serialize};
 use spec_core::access::{ObjectType, Role};
+use spec_core::relpath::RelPath;
+use sqlx::PgPool;
 
 use crate::AppState;
+use crate::error::{ApiError, ErrorCode, JsonBody};
+use crate::projects::{Membership, membership, repo_dir};
 use crate::session::CurrentUser;
+use crate::store;
+
+const MAX_EMAIL_LEN: usize = 254;
 
 pub fn routes() -> Router<AppState> {
     Router::new()
@@ -19,23 +24,354 @@ pub fn routes() -> Router<AppState> {
         .route("/projects/{id}/members/{member_id}", delete(remove))
 }
 
-fn not_implemented() -> Response {
-    StatusCode::NOT_IMPLEMENTED.into_response()
+#[derive(Serialize)]
+struct Target {
+    #[serde(rename = "type")]
+    object_type: String,
+    path: String,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct Member {
+    id: String,
+    email: String,
+    name: Option<String>,
+    role: String,
+    target: Target,
+    pending: bool,
+    is_me: bool,
+}
+
+type MemberRow = (
+    i64,
+    String,
+    Option<String>,
+    String,
+    String,
+    String,
+    Option<i64>,
+);
+
+async fn members_of(pool: &PgPool, project_id: &str, me: i64) -> Result<Vec<Member>, ApiError> {
+    let rows: Vec<MemberRow> = sqlx::query_as(
+        "SELECT t.id, COALESCE(u.email, t.subject_email), u.name, t.relation, \
+                t.object_type, t.object_path, t.subject_user_id \
+         FROM tuples t LEFT JOIN users u ON u.id = t.subject_user_id \
+         WHERE t.project_id = $1 ORDER BY t.id",
+    )
+    .bind(project_id)
+    .fetch_all(pool)
+    .await?;
+    Ok(rows
+        .into_iter()
+        .map(
+            |(id, email, name, relation, object_type, path, user)| Member {
+                id: id.to_string(),
+                email,
+                name,
+                role: relation,
+                target: Target { object_type, path },
+                pending: user.is_none(),
+                is_me: user == Some(me),
+            },
+        )
+        .collect())
+}
+
+fn rule_error(err: RuleError) -> ApiError {
+    match err {
+        RuleError::NotFound => ApiError::new(ErrorCode::NotFound),
+        RuleError::Forbidden => ApiError::new(ErrorCode::Forbidden),
+        RuleError::OwnerRequired => ApiError::new(ErrorCode::OwnerRequired),
+        RuleError::BadRequest => ApiError::new(ErrorCode::BadRequest),
+    }
+}
+
+fn requester_facts(me: Option<&Membership>) -> RuleFacts {
+    RuleFacts {
+        requester_is_member: me.is_some(),
+        requester_role: me.and_then(|m| m.role),
+        member_in_project: true,
+        subject_role: None,
+        touches_owner_tuple: false,
+        requested_role: None,
+        target_type: ObjectType::Project,
+        target_exists: true,
+    }
 }
 
 /// GET → 200 `Member[]` / 403 / 404.
-async fn list(_user: CurrentUser, UrlPath(_id): UrlPath<String>) -> Response {
-    not_implemented()
+async fn list(
+    State(state): State<AppState>,
+    user: CurrentUser,
+    UrlPath(id): UrlPath<String>,
+) -> Result<Json<Vec<Member>>, ApiError> {
+    let me = membership(&state.pool, &id, user.user_id).await?;
+    check_rules(&requester_facts(me.as_ref())).map_err(rule_error)?;
+    Ok(Json(members_of(&state.pool, &id, user.user_id).await?))
+}
+
+#[derive(Deserialize)]
+struct TargetIn {
+    #[serde(rename = "type")]
+    object_type: String,
+    path: String,
+}
+
+#[derive(Deserialize)]
+struct UpsertBody {
+    email: String,
+    role: String,
+    target: TargetIn,
+}
+
+/// tuple의 subject: 가입한 사람 또는 초대 대기 이메일.
+enum Subject {
+    User(i64),
+    Email(String),
+}
+
+fn normalize_email(raw: &str) -> Option<String> {
+    let email = raw.trim().to_lowercase();
+    (!email.is_empty() && email.len() <= MAX_EMAIL_LEN && email.contains('@')).then_some(email)
+}
+
+fn parse_object_type(s: &str) -> Option<ObjectType> {
+    match s {
+        "project" => Some(ObjectType::Project),
+        "folder" => Some(ObjectType::Folder),
+        "doc" => Some(ObjectType::Doc),
+        _ => None,
+    }
+}
+
+fn object_type_str(t: ObjectType) -> &'static str {
+    match t {
+        ObjectType::Project => "project",
+        ObjectType::Folder => "folder",
+        ObjectType::Doc => "doc",
+    }
+}
+
+fn valid_target_path(t: ObjectType, path: &str) -> bool {
+    match t {
+        ObjectType::Project => path.is_empty(),
+        _ => RelPath::parse_non_empty(path).is_ok(),
+    }
+}
+
+// Why: 같은 이메일의 users 행이 여러 개면 누구인지 정할 수 없으므로 이메일 tuple로 두고 로그인 때 적용한다.
+async fn subject_for(pool: &PgPool, email: &str) -> Result<Subject, ApiError> {
+    let rows: Vec<(i64,)> = sqlx::query_as("SELECT id FROM users WHERE email = $1 LIMIT 2")
+        .bind(email)
+        .fetch_all(pool)
+        .await?;
+    Ok(match rows.as_slice() {
+        [(id,)] => Subject::User(*id),
+        _ => Subject::Email(email.to_string()),
+    })
+}
+
+/// subject의 tuple 1개(대상 지정)의 relation.
+async fn subject_relation(
+    pool: &PgPool,
+    project_id: &str,
+    subject: &Subject,
+    object_type: &str,
+    path: &str,
+) -> Result<Option<String>, ApiError> {
+    let row: Option<(String,)> = match subject {
+        Subject::User(uid) => {
+            sqlx::query_as(
+                "SELECT relation FROM tuples WHERE project_id = $1 AND object_type = $2 \
+                 AND object_path = $3 AND subject_user_id = $4",
+            )
+            .bind(project_id)
+            .bind(object_type)
+            .bind(path)
+            .bind(uid)
+            .fetch_optional(pool)
+            .await?
+        }
+        Subject::Email(email) => {
+            sqlx::query_as(
+                "SELECT relation FROM tuples WHERE project_id = $1 AND object_type = $2 \
+                 AND object_path = $3 AND subject_email = $4",
+            )
+            .bind(project_id)
+            .bind(object_type)
+            .bind(path)
+            .bind(email)
+            .fetch_optional(pool)
+            .await?
+        }
+    };
+    Ok(row.map(|(r,)| r))
+}
+
+async fn subject_project_role(
+    pool: &PgPool,
+    project_id: &str,
+    subject: &Subject,
+) -> Result<Option<Role>, ApiError> {
+    Ok(subject_relation(pool, project_id, subject, "project", "")
+        .await?
+        .and_then(|r| Role::parse(&r)))
+}
+
+/// 새로 넣었으면 `Some(true)`, 바꿨으면 `Some(false)`, owner tuple이라 바꾸지 않았으면 `None`.
+async fn upsert_tuple(
+    pool: &PgPool,
+    project_id: &str,
+    subject: &Subject,
+    object_type: &str,
+    path: &str,
+    relation: &str,
+) -> Result<Option<bool>, ApiError> {
+    let row: Option<(bool,)> = match subject {
+        Subject::User(uid) => sqlx::query_as(
+            "INSERT INTO tuples (project_id, object_type, object_path, relation, subject_user_id) \
+                 VALUES ($1, $2, $3, $4, $5) \
+                 ON CONFLICT (project_id, object_type, object_path, subject_user_id) \
+                   WHERE subject_user_id IS NOT NULL \
+                 DO UPDATE SET relation = EXCLUDED.relation WHERE tuples.relation <> 'owner' \
+                 RETURNING (xmax = 0)",
+        )
+        .bind(project_id)
+        .bind(object_type)
+        .bind(path)
+        .bind(relation)
+        .bind(uid)
+        .fetch_optional(pool)
+        .await?,
+        Subject::Email(email) => sqlx::query_as(
+            "INSERT INTO tuples (project_id, object_type, object_path, relation, subject_email) \
+                 VALUES ($1, $2, $3, $4, $5) \
+                 ON CONFLICT (project_id, object_type, object_path, subject_email) \
+                   WHERE subject_email IS NOT NULL \
+                 DO UPDATE SET relation = EXCLUDED.relation WHERE tuples.relation <> 'owner' \
+                 RETURNING (xmax = 0)",
+        )
+        .bind(project_id)
+        .bind(object_type)
+        .bind(path)
+        .bind(relation)
+        .bind(email)
+        .fetch_optional(pool)
+        .await?,
+    };
+    Ok(row.map(|(inserted,)| inserted))
 }
 
 /// POST `{email, role, target:{type,path}}` → 201 새로 / 200 변경, 본문 `Member[]` / 400 / 403 / 404 / 409.
-async fn upsert(_user: CurrentUser, UrlPath(_id): UrlPath<String>, _body: Body) -> Response {
-    not_implemented()
+async fn upsert(
+    State(state): State<AppState>,
+    user: CurrentUser,
+    UrlPath(id): UrlPath<String>,
+    JsonBody(body): JsonBody<UpsertBody>,
+) -> Result<Response, ApiError> {
+    let bad = || ApiError::new(ErrorCode::BadRequest);
+    let email = normalize_email(&body.email).ok_or_else(bad)?;
+    let role = Role::parse(&body.role).ok_or_else(bad)?;
+    let target_type = parse_object_type(&body.target.object_type).ok_or_else(bad)?;
+    let path = body.target.path;
+    if !valid_target_path(target_type, &path) {
+        return Err(bad());
+    }
+    let type_str = object_type_str(target_type);
+
+    let pool = &state.pool;
+    let me = membership(pool, &id, user.user_id).await?;
+    let mut facts = requester_facts(me.as_ref());
+    facts.requested_role = Some(role);
+    facts.target_type = target_type;
+    let subject = if facts.requester_is_member {
+        let subject = subject_for(pool, &email).await?;
+        facts.subject_role = subject_project_role(pool, &id, &subject).await?;
+        facts.touches_owner_tuple = subject_relation(pool, &id, &subject, type_str, &path)
+            .await?
+            .is_some_and(|r| r == Role::Owner.as_str());
+        Some(subject)
+    } else {
+        None
+    };
+    check_rules(&facts).map_err(rule_error)?;
+    let Some(subject) = subject else {
+        return Err(ApiError::new(ErrorCode::NotFound));
+    };
+    if target_type != ObjectType::Project {
+        let dir = repo_dir(&state.config, &id);
+        let want_dir = target_type == ObjectType::Folder;
+        let lookup = path.clone();
+        let exists =
+            tokio::task::spawn_blocking(move || store::target_exists(&dir, &lookup, want_dir))
+                .await
+                .map_err(|e| {
+                    eprintln!("대상 경로 확인 실패: {e}");
+                    ApiError::new(ErrorCode::Unavailable)
+                })?
+                .map_err(|e| {
+                    eprintln!("대상 경로 확인 실패: {e:?}");
+                    ApiError::new(ErrorCode::Unavailable)
+                })?;
+        facts.target_exists = exists;
+        check_rules(&facts).map_err(rule_error)?;
+    }
+
+    let status = match upsert_tuple(pool, &id, &subject, type_str, &path, role.as_str()).await? {
+        Some(true) => StatusCode::CREATED,
+        Some(false) => StatusCode::OK,
+        None => return Err(ApiError::new(ErrorCode::OwnerRequired)),
+    };
+    let list = members_of(pool, &id, user.user_id).await?;
+    Ok((status, Json(list)).into_response())
 }
 
 /// DELETE → 200 `Member[]` / 403 / 404 / 409. memberId 파싱 실패도 404.
-async fn remove(_user: CurrentUser, UrlPath((_id, _member_id)): UrlPath<(String, String)>) -> Response {
-    not_implemented()
+async fn remove(
+    State(state): State<AppState>,
+    user: CurrentUser,
+    UrlPath((id, member_id)): UrlPath<(String, String)>,
+) -> Result<Json<Vec<Member>>, ApiError> {
+    let pool = &state.pool;
+    let me = membership(pool, &id, user.user_id).await?;
+    let mut facts = requester_facts(me.as_ref());
+    let tuple_id = member_id.parse::<i64>().ok();
+    let row: Option<(String, String, Option<i64>, Option<String>)> = match (&me, tuple_id) {
+        (Some(_), Some(tid)) => {
+            sqlx::query_as(
+                "SELECT relation, object_type, subject_user_id, subject_email FROM tuples \
+                 WHERE id = $1 AND project_id = $2",
+            )
+            .bind(tid)
+            .bind(&id)
+            .fetch_optional(pool)
+            .await?
+        }
+        _ => None,
+    };
+    facts.member_in_project = row.is_some();
+    if let Some((relation, object_type, uid, email)) = &row {
+        let subject = match (uid, email) {
+            (Some(uid), _) => Subject::User(*uid),
+            (None, Some(email)) => Subject::Email(email.clone()),
+            (None, None) => return Err(ApiError::new(ErrorCode::NotFound)),
+        };
+        facts.subject_role = subject_project_role(pool, &id, &subject).await?;
+        facts.touches_owner_tuple = relation == Role::Owner.as_str();
+        facts.target_type = parse_object_type(object_type).unwrap_or(ObjectType::Project);
+    }
+    check_rules(&facts).map_err(rule_error)?;
+    let Some(tid) = tuple_id else {
+        return Err(ApiError::new(ErrorCode::NotFound));
+    };
+    sqlx::query("DELETE FROM tuples WHERE id = $1 AND project_id = $2 AND relation <> 'owner'")
+        .bind(tid)
+        .bind(&id)
+        .execute(pool)
+        .await?;
+    Ok(Json(members_of(pool, &id, user.user_id).await?))
 }
 
 /// 멤버 규칙 위반. 응답: NotFound 404, Forbidden 403, OwnerRequired 409 `OWNER_REQUIRED`, BadRequest 400.
@@ -69,8 +405,38 @@ pub struct RuleFacts {
 }
 
 /// Plan "멤버 규칙 (판정 순서)" 1~9를 순서대로 적용한다.
-pub fn check_rules(_facts: &RuleFacts) -> Result<(), RuleError> {
-    todo!("Phase 6.2: 멤버 규칙")
+pub fn check_rules(facts: &RuleFacts) -> Result<(), RuleError> {
+    let admin_requester = facts.requester_role == Some(Role::Admin);
+    if !facts.requester_is_member {
+        return Err(RuleError::NotFound);
+    }
+    if facts.requester_role < Some(Role::Admin) {
+        return Err(RuleError::Forbidden);
+    }
+    if !facts.member_in_project {
+        return Err(RuleError::NotFound);
+    }
+    if admin_requester && matches!(facts.subject_role, Some(Role::Owner | Role::Admin)) {
+        return Err(RuleError::Forbidden);
+    }
+    if facts.touches_owner_tuple {
+        return Err(RuleError::OwnerRequired);
+    }
+    if facts.requested_role == Some(Role::Owner) {
+        return Err(RuleError::BadRequest);
+    }
+    if admin_requester && facts.requested_role == Some(Role::Admin) {
+        return Err(RuleError::Forbidden);
+    }
+    if facts.target_type != ObjectType::Project
+        && matches!(facts.requested_role, Some(Role::Owner | Role::Admin))
+    {
+        return Err(RuleError::BadRequest);
+    }
+    if !facts.target_exists {
+        return Err(RuleError::NotFound);
+    }
+    Ok(())
 }
 
 #[cfg(test)]

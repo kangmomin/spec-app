@@ -4,6 +4,7 @@ use std::time::{Instant, SystemTime, UNIX_EPOCH};
 use axum::Json;
 use axum::Router;
 use axum::body::Bytes;
+use axum::extract::rejection::BytesRejection;
 use axum::extract::{Query, State};
 use axum::http::{HeaderMap, HeaderValue, StatusCode, Uri, header};
 use axum::response::{Html, IntoResponse, Response};
@@ -16,8 +17,9 @@ use sqlx::PgPool;
 
 use crate::AppState;
 use crate::config::Config;
-use crate::error::{ApiError, ErrorCode};
+use crate::error::{ApiError, ErrorCode, bytes_rejection};
 use crate::google::{ClaimsError, VerifiedIdentity, verify_claims};
+use crate::invites::apply_invites;
 use crate::limit::ClientKey;
 use crate::session::{
     Credential, SessionKind, create_session, credential, delete_session, hash_token, new_token,
@@ -420,9 +422,11 @@ fn display_name(identity: &VerifiedIdentity, email: &str) -> String {
     }
 }
 
+// Why: 사용자 행과 초대 적용을 한 트랜잭션으로 묶어, 로그인 직후 첫 요청부터 초대받은 프로젝트가 보이게 한다.
 async fn upsert_user(pool: &PgPool, identity: &VerifiedIdentity) -> Result<i64, sqlx::Error> {
     let email = identity.email.to_lowercase();
     let name = display_name(identity, &email);
+    let mut tx = pool.begin().await?;
     let (id,): (i64,) = sqlx::query_as(
         "INSERT INTO users (google_sub, email, name) VALUES ($1, $2, $3) \
          ON CONFLICT (google_sub) DO UPDATE \
@@ -432,8 +436,10 @@ async fn upsert_user(pool: &PgPool, identity: &VerifiedIdentity) -> Result<i64, 
     .bind(&identity.sub)
     .bind(&email)
     .bind(&name)
-    .fetch_one(pool)
+    .fetch_one(&mut *tx)
     .await?;
+    apply_invites(&mut tx, id, &email).await?;
+    tx.commit().await?;
     Ok(id)
 }
 
@@ -477,11 +483,15 @@ struct TokenResponse {
 async fn app_token(
     State(state): State<AppState>,
     ClientKey(key): ClientKey,
-    body: Bytes,
+    body: Result<Bytes, BytesRejection>,
 ) -> Result<Json<TokenResponse>, ApiError> {
     if !state.auth_limiter.check(key, Instant::now()) {
         return Err(ErrorCode::RateLimited.into());
     }
+    let body = body.map_err(|rejection| match bytes_rejection(rejection) {
+        e if e.code == ErrorCode::TooLarge => e,
+        _ => ApiError::new(ErrorCode::InvalidCode),
+    })?;
     let request: TokenRequest =
         serde_json::from_slice(&body).map_err(|_| ApiError::new(ErrorCode::InvalidCode))?;
     if !is_valid_verifier(&request.verifier)

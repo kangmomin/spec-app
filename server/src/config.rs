@@ -1,5 +1,9 @@
 use std::path::PathBuf;
 
+const MIB: u64 = 1024 * 1024;
+// [Assumption] "100 MB"는 10^8 바이트로 둔다(문구의 "100 MB"와 같은 값).
+const DEFAULT_PROJECT_MAX_BYTES: u64 = 100_000_000;
+
 #[derive(Clone)]
 pub struct Config {
     pub database_url: String,
@@ -61,6 +65,20 @@ impl Config {
         let api_rate_limit = parse_or(&get, "API_RATE_LIMIT", 300u32, &mut bad, |n| *n > 0);
         let web_dir = PathBuf::from(get("WEB_DIR").unwrap_or_else(|| "dist-web".into()));
         let ip_header = get("IP_HEADER");
+        let data_dir = PathBuf::from(get("DATA_DIR").unwrap_or_else(|| {
+            bad.push("DATA_DIR");
+            String::new()
+        }));
+        let project_limit = parse_or(&get, "PROJECT_LIMIT", 5u32, &mut bad, |n| *n > 0);
+        let project_max_bytes = parse_or(
+            &get,
+            "PROJECT_MAX_BYTES",
+            DEFAULT_PROJECT_MAX_BYTES,
+            &mut bad,
+            |n| *n > 0,
+        );
+        let doc_max_bytes = parse_or(&get, "DOC_MAX_BYTES", 4 * MIB, &mut bad, |n| *n > 0);
+        let object_max_bytes = parse_or(&get, "OBJECT_MAX_BYTES", 16 * MIB, &mut bad, |n| *n > 0);
 
         if !bad.is_empty() {
             return Err(bad);
@@ -76,13 +94,20 @@ impl Config {
             trust_proxy_hops,
             auth_rate_limit,
             api_rate_limit,
-            // TODO(Phase 6.2): DATA_DIR(필수)·PROJECT_LIMIT·PROJECT_MAX_BYTES·DOC_MAX_BYTES·OBJECT_MAX_BYTES 읽기.
-            data_dir: PathBuf::new(),
-            project_limit: 0,
-            project_max_bytes: 0,
-            doc_max_bytes: 0,
-            object_max_bytes: 0,
+            data_dir,
+            project_limit,
+            project_max_bytes,
+            doc_max_bytes,
+            object_max_bytes,
         })
+    }
+
+    // Why: volume 권한이 틀리면 첫 올리기에서야 실패하므로, 시작 때 실제로 써 보고 실패하면 서버를 띄우지 않는다.
+    pub fn check_data_dir(&self) -> std::io::Result<()> {
+        std::fs::create_dir_all(&self.data_dir)?;
+        let probe = self.data_dir.join(".write-test");
+        std::fs::write(&probe, b"ok")?;
+        std::fs::remove_file(&probe)
     }
 
     // Why: http 주소는 로컬 확인용이라 `__Host-` 접두사와 Secure를 쓸 수 없다.
@@ -129,7 +154,11 @@ fn normalize_origin(url: &str) -> String {
     lower
         .strip_suffix(":443")
         .filter(|_| lower.starts_with("https://"))
-        .or_else(|| lower.strip_suffix(":80").filter(|_| lower.starts_with("http://")))
+        .or_else(|| {
+            lower
+                .strip_suffix(":80")
+                .filter(|_| lower.starts_with("http://"))
+        })
         .unwrap_or(&lower)
         .to_string()
 }

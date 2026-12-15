@@ -1613,6 +1613,7 @@ dependencies = [
  "flate2",
  "getrandom 0.3.4",
  "git2",
+ "http-body-util",
  "reqwest",
  "rustls",
  "serde",
@@ -1624,6 +1625,7 @@ dependencies = [
  "tempfile",
  "time",
  "tokio",
+ "tokio-util",
  "tower",
  "tower-http",
 ]

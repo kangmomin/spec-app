@@ -32,7 +32,12 @@ pub use google::{
 };
 pub use limit::RateLimiter;
 
-pub static MIGRATOR: sqlx::migrate::Migrator = sqlx::migrate!();
+// Why: 이전 바이너리로 되돌렸을 때 DB에 모르는 마이그레이션이 있어도 시작하게 한다(롤백 대비).
+pub static MIGRATOR: sqlx::migrate::Migrator = {
+    let mut m = sqlx::migrate!();
+    m.ignore_missing = true;
+    m
+};
 
 #[derive(Clone)]
 pub struct AppState {
@@ -41,6 +46,7 @@ pub struct AppState {
     pub google: Arc<dyn IdentityProvider>,
     pub auth_limiter: Arc<RateLimiter>,
     pub api_limiter: Arc<RateLimiter>,
+    pub transfers: Arc<projects::Transfers>,
 }
 
 impl AppState {
@@ -61,6 +67,7 @@ impl AppState {
             google,
             auth_limiter,
             api_limiter,
+            transfers: Arc::new(projects::Transfers::new()),
         }
     }
 }
@@ -172,6 +179,14 @@ pub async fn run() -> ExitCode {
     if let Err(err) = MIGRATOR.run(&pool).await {
         eprintln!("마이그레이션 실패: {err}");
         return ExitCode::FAILURE;
+    }
+    if let Err(err) = config.check_data_dir() {
+        eprintln!("DATA_DIR에 쓸 수 없습니다: {err}");
+        return ExitCode::FAILURE;
+    }
+    println!("DATA_DIR 쓰기 시험 통과");
+    if let Err(err) = projects::sweep_data_dir(&pool, &config.data_dir).await {
+        eprintln!("데이터 폴더 정리 실패: {err}");
     }
 
     let port = config.port;

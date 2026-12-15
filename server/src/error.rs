@@ -1,6 +1,10 @@
-use axum::http::StatusCode;
+use axum::body::Bytes;
+use axum::extract::rejection::{BytesRejection, FailedToBufferBody};
+use axum::extract::{FromRequest, Request};
+use axum::http::{HeaderMap, StatusCode, header};
 use axum::response::{IntoResponse, Response};
 use serde::Serialize;
+use serde::de::DeserializeOwned;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ErrorCode {
@@ -11,6 +15,10 @@ pub enum ErrorCode {
     RateLimited,
     NotFound,
     Unavailable,
+    Quota,
+    TooLarge,
+    OwnerRequired,
+    InvalidProject,
 }
 
 impl ErrorCode {
@@ -23,17 +31,23 @@ impl ErrorCode {
             Self::RateLimited => "RATE_LIMITED",
             Self::NotFound => "NOT_FOUND",
             Self::Unavailable => "UNAVAILABLE",
+            Self::Quota => "QUOTA",
+            Self::TooLarge => "TOO_LARGE",
+            Self::OwnerRequired => "OWNER_REQUIRED",
+            Self::InvalidProject => "INVALID_PROJECT",
         }
     }
 
     pub fn status(self) -> StatusCode {
         match self {
-            Self::BadRequest | Self::InvalidCode => StatusCode::BAD_REQUEST,
+            Self::BadRequest | Self::InvalidCode | Self::InvalidProject => StatusCode::BAD_REQUEST,
             Self::Unauthenticated => StatusCode::UNAUTHORIZED,
             Self::Forbidden => StatusCode::FORBIDDEN,
             Self::RateLimited => StatusCode::TOO_MANY_REQUESTS,
             Self::NotFound => StatusCode::NOT_FOUND,
             Self::Unavailable => StatusCode::SERVICE_UNAVAILABLE,
+            Self::Quota | Self::OwnerRequired => StatusCode::CONFLICT,
+            Self::TooLarge => StatusCode::PAYLOAD_TOO_LARGE,
         }
     }
 
@@ -46,6 +60,10 @@ impl ErrorCode {
             Self::RateLimited => "잠시 뒤 다시 시도하십시오",
             Self::NotFound => "찾을 수 없습니다",
             Self::Unavailable => "서버를 잠시 쓸 수 없습니다",
+            Self::Quota => "사용 상한을 넘었습니다",
+            Self::TooLarge => "요청 본문이 너무 큽니다",
+            Self::OwnerRequired => "소유자는 1명 이상이어야 합니다",
+            Self::InvalidProject => "올바른 프로젝트가 아닙니다",
         }
     }
 }
@@ -70,6 +88,13 @@ impl ApiError {
         }
     }
 
+    pub fn with_message(code: ErrorCode, message: impl Into<String>) -> Self {
+        Self {
+            code,
+            message: message.into(),
+        }
+    }
+
     pub fn body(&self) -> ErrorBody {
         ErrorBody {
             code: self.code.as_str(),
@@ -80,6 +105,47 @@ impl ApiError {
 
 pub async fn not_found() -> ApiError {
     ApiError::new(ErrorCode::NotFound)
+}
+
+// Why: axum 기본 거부 응답은 일반 글자라서, 본문 상한 초과도 다른 오류와 같은 {code,message}로 바꾼다.
+pub fn bytes_rejection(rejection: BytesRejection) -> ApiError {
+    match rejection {
+        BytesRejection::FailedToBufferBody(FailedToBufferBody::LengthLimitError(_)) => {
+            ApiError::new(ErrorCode::TooLarge)
+        }
+        _ => ApiError::new(ErrorCode::BadRequest),
+    }
+}
+
+fn is_json_content_type(headers: &HeaderMap) -> bool {
+    headers
+        .get(header::CONTENT_TYPE)
+        .and_then(|v| v.to_str().ok())
+        .and_then(|v| v.split(';').next())
+        .is_some_and(|mime| mime.trim().eq_ignore_ascii_case("application/json"))
+}
+
+/// JSON 본문 추출기. Content-Type·형식 오류는 400 `BAD_REQUEST`, 본문 상한 초과는 413 `TOO_LARGE`.
+pub struct JsonBody<T>(pub T);
+
+impl<T, S> FromRequest<S> for JsonBody<T>
+where
+    T: DeserializeOwned,
+    S: Send + Sync,
+{
+    type Rejection = ApiError;
+
+    async fn from_request(req: Request, state: &S) -> Result<Self, Self::Rejection> {
+        if !is_json_content_type(req.headers()) {
+            return Err(ErrorCode::BadRequest.into());
+        }
+        let bytes = Bytes::from_request(req, state)
+            .await
+            .map_err(bytes_rejection)?;
+        serde_json::from_slice(&bytes)
+            .map(JsonBody)
+            .map_err(|_| ErrorCode::BadRequest.into())
+    }
 }
 
 impl From<sqlx::Error> for ApiError {

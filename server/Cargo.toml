@@ -14,7 +14,7 @@ path = "src/main.rs"
 
 [dependencies]
 axum = "0.8"
-tokio = { version = "1", features = ["rt-multi-thread", "macros", "net", "time", "sync", "signal"] }
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "net", "time", "sync", "signal", "fs", "io-util"] }
 # Why: 쿼리는 런타임 함수만 쓴다(빌드에 DB가 필요 없게). TLS는 ring 계열만 켜서 aws-lc가 들어오지 않게 한다.
 sqlx = { version = "0.9", default-features = false, features = ["postgres", "runtime-tokio", "tls-rustls-ring-webpki", "migrate", "macros"] }
 # Why: reqwest·rustls 기본값은 aws-lc를 켠다. 앱과 같은 규칙으로 ring provider만 쓴다.
@@ -32,12 +32,14 @@ spec_core = { path = "../src-tauri/core" }
 git2 = { version = "0.21", default-features = false, features = ["vendored-libgit2"] }
 flate2 = "1"
 tempfile = "3"
+# Why: 올린 pack의 끝 SHA-1을 Indexer에 넣기 전에 확인한다.
+sha1 = "0.11"
+http-body-util = "0.1"
+tokio-util = { version = "0.7", features = ["io"] }
 
 [dev-dependencies]
 tower = { version = "0.5", features = ["util"] }
 tempfile = "3"
-# Why: 테스트에서 delta bomb pack을 직접 만들 때 끝 SHA-1을 계산한다.
-sha1 = "0.11"
 tokio = { version = "1", features = ["rt-multi-thread", "macros", "time", "sync"] }
 
 [profile.release]
