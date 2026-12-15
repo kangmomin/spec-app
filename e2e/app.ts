@@ -11,10 +11,12 @@ const START_TIMEOUT_MS = 60_000;
 
 export type RunningApp = {
   page: Page;
+  // Why: 같은 설정으로 앱을 다시 실행하는 테스트가 이 폴더를 다시 넘긴다.
+  root: string;
   projectDir: string;
   // Why: 화면이 갑자기 닫히면 앱 출력과 종료 시각이 원인을 가리는 유일한 단서이다.
   log: () => string;
-  close: () => Promise<void>;
+  close: (options?: { keepFiles?: boolean }) => Promise<void>;
 };
 
 function freePort(): Promise<number> {
@@ -74,12 +76,12 @@ function killTree(child: ChildProcess): Promise<void> {
 
 // Why: 테스트가 PC의 WebView2 데이터와 작성자 설정을 읽거나 바꾸지 않도록 환경 변수는 앱 child process에만 주고
 // 프로젝트·WebView2 데이터·작성자 설정을 모두 임시 폴더에 둔다.
-export async function launchApp(): Promise<RunningApp> {
-  const root = await mkdtemp(path.join(tmpdir(), "spec-app-e2e-"));
+export async function launchApp(reuseRoot?: string): Promise<RunningApp> {
+  const root = reuseRoot ?? (await mkdtemp(path.join(tmpdir(), "spec-app-e2e-")));
   const projectDir = path.join(root, "project");
   const webviewDir = path.join(root, "webview2");
   const configDir = path.join(root, "config");
-  await Promise.all([mkdir(projectDir), mkdir(webviewDir), mkdir(configDir)]);
+  await Promise.all([projectDir, webviewDir, configDir].map((dir) => mkdir(dir, { recursive: true })));
 
   const port = await freePort();
   const child = spawn(APP_EXE, [], {
@@ -101,10 +103,10 @@ export async function launchApp(): Promise<RunningApp> {
   spawnError.catch(() => {});
 
   let browser: Browser | null = null;
-  const close = async () => {
+  const close = async (options: { keepFiles?: boolean } = {}) => {
     await browser?.close().catch(() => {});
     await killTree(child);
-    await rm(root, { recursive: true, force: true, maxRetries: 20, retryDelay: 250 });
+    if (!options.keepFiles) await rm(root, { recursive: true, force: true, maxRetries: 20, retryDelay: 250 });
   };
 
   try {
@@ -115,7 +117,7 @@ export async function launchApp(): Promise<RunningApp> {
     page.on("crash", () => note("화면 프로세스 중단"));
     page.on("close", () => note("화면 닫힘"));
     await page.waitForLoadState("domcontentloaded");
-    return { page, projectDir, log: () => output, close };
+    return { page, root, projectDir, log: () => output, close };
   } catch (e) {
     await close();
     throw e;

@@ -8,6 +8,17 @@ export function useProject() {
   return useQuery({ queryKey: queryKeys.project, queryFn: getProject });
 }
 
+export function openErrorText(error: AppError): string {
+  switch (error.code) {
+    case "NOT_A_PROJECT":
+      return "이 앱의 프로젝트가 아닙니다";
+    case "CONFIG_INVALID":
+      return "프로젝트 설정 파일을 읽을 수 없습니다";
+    default:
+      return error.message;
+  }
+}
+
 export type SwitchResult = { status: "done" } | { status: "cancelled" } | { status: "failed"; error: AppError };
 
 export function useSwitchProject() {

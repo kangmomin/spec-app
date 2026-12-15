@@ -9,9 +9,9 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
-import { openProject, type AppError } from "@/lib/ipc";
+import { openProject } from "@/lib/ipc";
 import { FolderPathField } from "./FolderPathField";
-import { useSwitchProject } from "./useProject";
+import { openErrorText, useSwitchProject } from "./useProject";
 
 type OpenProjectDialogProps = {
   open: boolean;
@@ -32,17 +32,6 @@ export function OpenProjectDialog({ open, onOpenChange }: OpenProjectDialogProps
   );
 }
 
-function errorText(error: AppError): string {
-  switch (error.code) {
-    case "NOT_A_PROJECT":
-      return "이 앱의 프로젝트가 아닙니다";
-    case "CONFIG_INVALID":
-      return "프로젝트 설정 파일을 읽을 수 없습니다";
-    default:
-      return error.message;
-  }
-}
-
 function OpenProjectForm({ onDone }: { onDone: () => void }) {
   const switchProject = useSwitchProject();
   const [path, setPath] = useState("");
@@ -60,7 +49,7 @@ function OpenProjectForm({ onDone }: { onDone: () => void }) {
       return;
     }
     setPending(false);
-    if (result.status === "failed") setError(errorText(result.error));
+    if (result.status === "failed") setError(openErrorText(result.error));
   }
 
   return (
