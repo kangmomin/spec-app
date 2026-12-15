@@ -149,3 +149,30 @@ test("AC-01~05, AC-08 빈 폴더에 프로젝트를 만들고 문서를 저장�
     await expect(tree.getByRole("treeitem", { name: FOLDER, exact: true })).toBeVisible();
   });
 });
+
+test("앱을 다시 실행하면 마지막에 연 프로젝트가 시작 화면 없이 열린다", async () => {
+  if (!app) throw new Error("앱이 실행되지 않았습니다");
+  const first = app;
+  const recordButton = () => app!.page.getByRole("button", { name: "변경 기록", exact: true });
+
+  await first.page.getByRole("button", { name: "새 프로젝트", exact: true }).click();
+  const dialog = first.page.getByRole("dialog", { name: "새 프로젝트" });
+  await dialog.getByRole("textbox", { name: "폴더 경로" }).fill(first.projectDir);
+  await dialog.getByRole("textbox", { name: "프로젝트 이름" }).fill(PROJECT_NAME);
+  await dialog.getByRole("textbox", { name: "프로젝트 접두어" }).fill("NSI");
+  if (await dialog.getByRole("textbox", { name: "작성자 이름" }).isVisible()) await fillAuthor(dialog);
+  await dialog.getByRole("button", { name: "만들기", exact: true }).click();
+  await expect(recordButton().or(dialog.getByRole("alert")).first()).toBeVisible();
+  if (!(await recordButton().isVisible())) {
+    await fillAuthor(dialog);
+    await dialog.getByRole("button", { name: "만들기", exact: true }).click();
+  }
+  await expect(recordButton()).toBeVisible();
+
+  await first.close({ keepFiles: true });
+  app = await launchApp(first.root);
+
+  await expect(recordButton()).toBeVisible();
+  await expect(app.page.getByRole("button", { name: PROJECT_NAME, exact: true })).toBeVisible();
+  await expect(app.page.getByRole("button", { name: "새 프로젝트", exact: true })).toHaveCount(0);
+});
