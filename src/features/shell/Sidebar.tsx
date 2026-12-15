@@ -35,7 +35,7 @@ export function Sidebar({ project, settingsOpen, onOpenSettings }: SidebarProps)
   const closeOn = (open: boolean) => {
     if (!open) setDialog(null);
   };
-  const { open: openRecent, error: recentError, pendingPath } = useOpenRecent();
+  const { open: openRecent, error: recentError, clearError, pendingPath } = useOpenRecent();
   const others = useRecentProjects()
     .filter((recent) => pathKey(recent.path) !== pathKey(project.path))
     .slice(0, MAX_MENU_RECENT);
@@ -43,7 +43,8 @@ export function Sidebar({ project, settingsOpen, onOpenSettings }: SidebarProps)
   return (
     <aside className="flex w-64 shrink-0 flex-col border-r bg-sidebar text-sidebar-foreground">
       <div className="border-b p-2">
-        <DropdownMenu>
+        {/* Why: 실패 문구가 다음 작업까지 계속 남지 않게 메뉴를 다시 열 때 지운다. */}
+        <DropdownMenu onOpenChange={(open) => open && clearError()}>
           <DropdownMenuTrigger render={<Button variant="ghost" className="w-full justify-between" />}>
             <span className="truncate">{project.name}</span>
             <ChevronDownIcon aria-hidden="true" />
@@ -60,10 +61,11 @@ export function Sidebar({ project, settingsOpen, onOpenSettings }: SidebarProps)
                     <DropdownMenuItem
                       key={recent.path}
                       disabled={pendingPath !== null}
-                      title={recent.path}
+                      className="flex-col items-start gap-0.5"
                       onClick={() => void openRecent(recent)}
                     >
-                      <span className="truncate">{recent.name}</span>
+                      <span className="max-w-56 truncate">{recent.name}</span>
+                      <span className="max-w-56 truncate text-xs text-muted-foreground">{recent.path}</span>
                     </DropdownMenuItem>
                   ))}
                 </DropdownMenuGroup>

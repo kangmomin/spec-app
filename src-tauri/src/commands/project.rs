@@ -1,14 +1,13 @@
-use spec_core::AppError;
-use spec_core::author::Author;
 use std::path::Path;
 
+use spec_core::AppError;
+use spec_core::author::Author;
 use spec_core::project::{self, ProjectCtx, ProjectInfo};
 use tauri::State;
 
 use super::{AppPaths, ProjectState, blocking};
 use crate::recent::{self, RecentProject};
 use crate::remote::keys::now;
-
 
 #[tauri::command]
 pub async fn get_project(state: State<'_, ProjectState>) -> Result<Option<ProjectInfo>, AppError> {

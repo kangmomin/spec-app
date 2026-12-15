@@ -20,21 +20,34 @@ pub struct RecentProject {
     pub opened_at: String,
 }
 
-#[derive(Default, Serialize, Deserialize)]
-#[serde(default)]
+#[derive(Serialize)]
 struct RecentFile {
     projects: Vec<RecentProject>,
 }
 
+// Why: 항목 1개가 깨져도 나머지 항목을 버리지 않는다.
+fn parse(bytes: &[u8]) -> Vec<RecentProject> {
+    let Ok(serde_json::Value::Object(mut file)) = serde_json::from_slice(bytes) else {
+        return Vec::new();
+    };
+    let Some(serde_json::Value::Array(items)) = file.remove("projects") else {
+        return Vec::new();
+    };
+    items.into_iter().filter_map(|item| serde_json::from_value(item).ok()).take(MAX_RECENT).collect()
+}
+
 // Why: 목록을 읽지 못해도 앱 시작을 막지 않는다.
 pub fn load(config_dir: &Path) -> Vec<RecentProject> {
-    let mut projects = fs::read(config_dir.join(RECENT_FILE))
-        .ok()
-        .and_then(|bytes| serde_json::from_slice::<RecentFile>(&bytes).ok())
-        .unwrap_or_default()
-        .projects;
-    projects.truncate(MAX_RECENT);
-    projects
+    fs::read(config_dir.join(RECENT_FILE)).map(|bytes| parse(&bytes)).unwrap_or_default()
+}
+
+// Why: 파일이 잠시 잠겨서 못 읽은 것을 빈 목록으로 보고 덮어쓰면 목록 전체가 사라진다. 파일이 없을 때만 빈 목록이다.
+fn load_for_write(config_dir: &Path) -> Result<Vec<RecentProject>, AppError> {
+    match fs::read(config_dir.join(RECENT_FILE)) {
+        Ok(bytes) => Ok(parse(&bytes)),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(Vec::new()),
+        Err(e) => Err(e.into()),
+    }
 }
 
 fn save(config_dir: &Path, projects: Vec<RecentProject>) -> Result<(), AppError> {
@@ -56,7 +69,7 @@ fn same_path(a: &str, b: &str) -> bool {
 pub fn touch(config_dir: &Path, ctx: &ProjectCtx, opened_at: String) -> Result<(), AppError> {
     let path = ctx.root().to_string_lossy().into_owned();
     let _guard = WRITE_LOCK.lock().unwrap_or_else(|e| e.into_inner());
-    let mut projects = load(config_dir);
+    let mut projects = load_for_write(config_dir)?;
     projects.retain(|p| !same_path(&p.path, &path));
     projects.insert(0, RecentProject { path, name: ctx.info().name.clone(), opened_at });
     projects.truncate(MAX_RECENT);
@@ -65,7 +78,7 @@ pub fn touch(config_dir: &Path, ctx: &ProjectCtx, opened_at: String) -> Result<(
 
 pub fn remove(config_dir: &Path, path: &str) -> Result<Vec<RecentProject>, AppError> {
     let _guard = WRITE_LOCK.lock().unwrap_or_else(|e| e.into_inner());
-    let mut projects = load(config_dir);
+    let mut projects = load_for_write(config_dir)?;
     let before = projects.len();
     projects.retain(|p| !same_path(&p.path, path));
     if projects.len() != before {
@@ -99,6 +112,28 @@ mod tests {
 
         fs::write(dir.path().join(RECENT_FILE), b"{ broken").unwrap();
         assert_eq!(load(dir.path()), vec![]);
+    }
+
+    #[test]
+    fn recent_broken_entry_is_dropped_and_the_rest_is_kept() {
+        let dir = tempfile::tempdir().unwrap();
+        let json = r#"{ "projects": [ { "path": "D:\\a", "name": "A" }, { "path": "D:\\b", "name": "B", "openedAt": "2026-12-15T00:00:00Z" } ] }"#;
+        fs::write(dir.path().join(RECENT_FILE), json).unwrap();
+
+        assert_eq!(load(dir.path()), vec![RecentProject { path: "D:\\b".into(), name: "B".into(), opened_at: T1.into() }]);
+    }
+
+    #[test]
+    fn recent_touch_fails_without_overwriting_when_the_file_cannot_be_read() {
+        let s = setup(true);
+        let cfg = s.dir.path().join("cfg");
+        let ctx = project::open_project(s.root.to_str().unwrap()).unwrap();
+        // 읽을 수 없는 상태를 만든다: 같은 이름의 폴더.
+        fs::create_dir_all(cfg.join(RECENT_FILE)).unwrap();
+
+        assert!(touch(&cfg, &ctx, T1.into()).is_err());
+        assert!(remove(&cfg, "D:\\other").is_err());
+        assert!(cfg.join(RECENT_FILE).is_dir());
     }
 
     #[test]

@@ -9,6 +9,9 @@ use remote::{RemoteOptions, RemoteState};
 use spec_core::author::{CONFIG_DIR_ENV, choose_config_dir};
 use tauri::Manager;
 
+// Why: 이 시간 안에 마지막 프로젝트를 열지 못하면 시작 화면을 보여 준다. 사용자가 목록에서 직접 다시 열 수 있다.
+const RESTORE_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(5);
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
@@ -28,9 +31,16 @@ pub fn run() {
             let config_dir = choose_config_dir(std::env::var_os(CONFIG_DIR_ENV), app.path().app_config_dir().ok())
                 .ok_or("앱 설정 폴더를 찾을 수 없습니다")?;
             let paths = AppPaths { config_dir };
-            // Why: 화면이 get_project를 부르기 전에 넣어야 시작 화면이 잠깐 보이지 않는다. 이 시점에는 잠금을 쥔 곳이 없다.
-            if let Some(ctx) = recent::restore_last(&paths.config_dir) {
-                *app.state::<ProjectState>().0.blocking_lock() = Some(ctx);
+            // Why: setup은 화면 스레드에서 실행된다. 끊긴 네트워크 드라이브의 폴더를 여기서 열면 창이 멈춘다.
+            // 잠금만 먼저 쥐고 열기는 뒤에서 한다. get_project가 이 잠금을 기다리므로 시작 화면이 잠깐 보이지 않는다.
+            if let Ok(mut guard) = app.state::<ProjectState>().0.clone().try_lock_owned() {
+                let dir = paths.config_dir.clone();
+                tauri::async_runtime::spawn(async move {
+                    let restore = commands::blocking(move || Ok(recent::restore_last(&dir)));
+                    if let Ok(Ok(Some(ctx))) = tokio::time::timeout(RESTORE_TIMEOUT, restore).await {
+                        *guard = Some(ctx);
+                    }
+                });
             }
             let deps = ToolDeps {
                 project: app.state::<ProjectState>().inner().clone(),

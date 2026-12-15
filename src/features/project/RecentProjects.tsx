@@ -33,6 +33,7 @@ export function RecentProjects() {
               variant="ghost"
               size="icon"
               aria-label={`${project.name} 목록에서 제거`}
+              title={project.path}
               disabled={remove.isPending}
               onClick={() => remove.mutate(project.path)}
             >
@@ -53,7 +54,7 @@ export function RecentProjects() {
       )}
       {remove.isError && (
         <p role="alert" className="text-sm text-destructive">
-          목록에서 제거하지 못했습니다. 다시 시도하세요.
+          목록에서 제거하지 못했습니다. 다시 시도하십시오.
         </p>
       )}
     </section>

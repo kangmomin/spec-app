@@ -30,7 +30,9 @@ export function useOpenRecent() {
     [switchProject],
   );
 
-  return { open, error, pendingPath };
+  const clearError = useCallback(() => setError(null), []);
+
+  return { open, error, clearError, pendingPath };
 }
 
 export function useRemoveRecent() {

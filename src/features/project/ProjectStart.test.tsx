@@ -33,6 +33,7 @@ function renderStart(overrides: Record<string, IpcHandler> = {}) {
       current = { ...project, path: path as string };
       return current;
     },
+    get_recent_projects: () => [],
     get_tree: () => [],
     get_status: () => ({ changedDocs: [], hasChanges: false }),
     get_author: () => author,
@@ -80,9 +81,10 @@ const recentB: RecentProject = { path: "D:\\work\\qa", name: "QA 관리", opened
 
 describe("ProjectStart 최근 프로젝트", () => {
   it("최근 목록이 비어 있으면 최근 프로젝트 절을 그리지 않는다", async () => {
-    renderStart({ get_recent_projects: () => [] });
+    const { calls } = renderStart({ get_recent_projects: () => [] });
 
     expect(await screen.findByRole("button", { name: "프로젝트 열기" })).toBeInTheDocument();
+    await waitFor(() => expect(callsOf(calls, "get_recent_projects")).toHaveLength(1));
     expect(screen.queryByRole("heading", { name: "최근 프로젝트" })).not.toBeInTheDocument();
   });
 
@@ -142,6 +144,40 @@ describe("Sidebar 최근 프로젝트", () => {
     await waitFor(() =>
       expect(callsOf(calls, "open_project")).toEqual([{ cmd: "open_project", args: { path: recentB.path } }]),
     );
+  });
+
+  it("현재 프로젝트는 경로의 대소문자와 구분자가 달라도 메뉴에서 뺀다", async () => {
+    const same: RecentProject = { ...recentA, path: "c:/specs/NAESIN/" };
+    const { user } = renderOpened({ get_recent_projects: () => [same, recentB] });
+
+    await user.click(await screen.findByRole("button", { name: "내신인강" }));
+    const menu = await screen.findByRole("menu");
+
+    expect(within(menu).getByRole("menuitem", { name: /QA 관리/ })).toBeInTheDocument();
+    expect(within(menu).queryByRole("menuitem", { name: /내신인강/ })).not.toBeInTheDocument();
+  });
+
+  it("메뉴 항목에 경로를 함께 보여 준다", async () => {
+    const { user } = renderOpened();
+
+    await user.click(await screen.findByRole("button", { name: "내신인강" }));
+
+    expect(within(await screen.findByRole("menu")).getByText(recentB.path)).toBeInTheDocument();
+  });
+
+  it("열기 실패 문구는 메뉴를 다시 열면 지운다", async () => {
+    const { user } = renderOpened({
+      open_project: () => {
+        throw appError("NOT_FOUND", "폴더를 찾을 수 없습니다");
+      },
+    });
+    await user.click(await screen.findByRole("button", { name: "내신인강" }));
+    await user.click(within(await screen.findByRole("menu")).getByRole("menuitem", { name: /QA 관리/ }));
+    expect(await screen.findByRole("alert")).toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: "내신인강" }));
+
+    await waitFor(() => expect(screen.queryByRole("alert")).not.toBeInTheDocument());
   });
 
   it("메뉴의 최근 프로젝트를 열 수 없으면 오류 문구를 알린다", async () => {
