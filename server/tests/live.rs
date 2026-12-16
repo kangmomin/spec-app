@@ -615,11 +615,13 @@ async fn ct06_web_cookie_peers_and_app_peer_see_each_others_edits() {
     }
 
     web_a.edit(REFUND_ID, "웹 A 본문").await;
-    assert!(
-        web_b.wait_doc(REFUND_ID, WAIT, has_text("웹 A 본문")).await,
-        "{}",
-        web_b.markdown(REFUND_ID)
-    );
+    for peer in [&mut web_b, &mut app] {
+        assert!(
+            peer.wait_doc(REFUND_ID, WAIT, has_text("웹 A 본문")).await,
+            "{}",
+            peer.markdown(REFUND_ID)
+        );
+    }
 
     let update = set_status(web_b.doc(REFUND_ID), "review");
     let from = web_b.mark();

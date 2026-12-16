@@ -127,6 +127,84 @@ async fn ct01_folder_and_doc_grants_match_live_join() {
 
 #[tokio::test]
 #[ignore = "TEST_DATABASE_URL 필요"]
+async fn ct01_project_viewer_sees_all_listed_docs_and_joins_read_only() {
+    let p = live_setup_files(tree_files(), |_| {}).await;
+    let vic = p.member("vic", "빅", &[("project", "", "viewer")]).await;
+
+    let resp = tree(&p, &vic).await;
+
+    assert_eq!(resp.status, StatusCode::OK, "{}", resp.text());
+    let body = resp.json();
+    assert_eq!(
+        paths(&body),
+        vec![
+            "개요.md",
+            "결제/세부/부분 환불.md",
+            "결제/환불.md",
+            "비공개/메모.md",
+            "수업/안내.md"
+        ]
+    );
+    let server = p.serve().await;
+    let mut m = connect(&server, &p.id, &vic).await;
+    for (id, _, _, _) in rows(&body) {
+        let got = m.join_with(&id, None).await.expect("joined 또는 gone");
+        assert_eq!(got.kind, FrameKind::Joined, "{id}: {}", json_of(&got));
+        assert_eq!(json_of(&got)["editable"], false, "{id}");
+    }
+}
+
+#[tokio::test]
+#[ignore = "TEST_DATABASE_URL 필요"]
+async fn ct01_member_without_visible_docs_gets_empty_list_and_hidden_joins() {
+    let p = live_setup_files(tree_files(), |_| {}).await;
+    let zed = p
+        .member("zed", "젯", &[("folder", "없는폴더", "viewer")])
+        .await;
+
+    let resp = tree(&p, &zed).await;
+
+    assert_eq!(resp.status, StatusCode::OK, "{}", resp.text());
+    let body = resp.json();
+    assert_eq!(body["docs"], Value::Array(vec![]), "{body}");
+    assert_eq!(body["head"], p.head().to_string());
+    let server = p.serve().await;
+    let mut m = connect(&server, &p.id, &zed).await;
+    for id in [OVERVIEW_ID, REFUND_ID, MEMO_ID, GUIDE_ID] {
+        let got = m.join_with(id, None).await.expect("joined 또는 gone");
+        assert_ne!(got.kind, FrameKind::Joined, "{id}: {}", json_of(&got));
+        assert_eq!(json_of(&got)["reason"], "hidden", "{id}");
+    }
+}
+
+#[tokio::test]
+#[ignore = "TEST_DATABASE_URL 필요"]
+async fn ct01_duplicate_id_docs_are_absent_from_tree_and_not_joinable() {
+    let p = live_setup_files(tree_files(), |_| {}).await;
+
+    let body = tree(&p, &p.owner).await.json();
+    let listed: Vec<String> = rows(&body).into_iter().map(|r| r.0).collect();
+    assert!(!listed.contains(&"DUP-1".to_string()), "{body}");
+
+    let server = p.serve().await;
+    let mut m = connect(&server, &p.id, &p.owner).await;
+    let got = m.join_with("DUP-1", None).await.expect("joined 또는 gone");
+    assert_ne!(got.kind, FrameKind::Joined, "{}", json_of(&got));
+}
+
+#[tokio::test]
+#[ignore = "TEST_DATABASE_URL 필요"]
+async fn ct01_index_entry_limit_returns_quota_not_503() {
+    // Why: 올릴 때도 같은 상한을 검사하므로, 올린 뒤 상한을 낮춘 서버로 다시 띄워 색인만 실패시킨다.
+    let p = live_setup_files(tree_files(), |_| {})
+        .await
+        .restart(|c| c.tree_max_entries = 3);
+
+    assert_api_error(&tree(&p, &p.owner).await, StatusCode::CONFLICT, "QUOTA");
+}
+
+#[tokio::test]
+#[ignore = "TEST_DATABASE_URL 필요"]
 async fn ct01_non_member_404_and_unauthenticated_401() {
     let p = live_setup(|_| {}).await;
     let stranger = login_as(&p.app, "stranger", "남").await;

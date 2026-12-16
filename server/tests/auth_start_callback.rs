@@ -461,6 +461,13 @@ fn rejected_next() -> Vec<String> {
         "projects".to_string(),
         "/".to_string(),
         String::new(),
+        "/projects\n".to_string(),
+        format!("/p/{PROJECT}\r\n"),
+        "/projects%00".to_string(),
+        format!("/p/{PROJECT}%00"),
+        format!("/p/{PROJECT}?doc=PAY-1%00"),
+        "/projects+".to_string(),
+        format!("/p/{PROJECT}?doc=PAY+1"),
     ]
 }
 
