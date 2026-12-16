@@ -1,4 +1,4 @@
-//! HEAD 기준 `manifest`·`files/batch` 끝점과 head별 색인 캐시(경로·blob oid·docId).
+//! HEAD 기준 `manifest`·`tree`·`files/batch` 끝점과 head별 색인 캐시(경로·blob oid·docId).
 //! 색인은 사용자와 무관하게 head마다 1번 만들고, 사용자별로는 거르기만 한다.
 
 use std::collections::{BTreeSet, HashMap, HashSet};
@@ -15,7 +15,7 @@ use serde::{Deserialize, Serialize};
 use spec_core::access::{Access, Grant, Role, access};
 use spec_core::collab;
 use spec_core::collab::codes::is_valid_doc_id;
-use spec_core::docs::{frontmatter, is_doc_file_name};
+use spec_core::docs::{DocStatus, frontmatter, is_doc_file_name};
 use spec_core::project::{Config as ProjectConfig, SPEC_DIR};
 use spec_core::relpath::RelPath;
 
@@ -34,6 +34,7 @@ pub const BATCH_MAX_BYTES: u64 = 16 * 1024 * 1024;
 pub fn routes() -> Router<AppState> {
     Router::new()
         .route("/projects/{id}/manifest", get(manifest))
+        .route("/projects/{id}/tree", get(tree))
         .route("/projects/{id}/files/batch", post(files_batch))
 }
 
@@ -65,6 +66,7 @@ pub struct DocEntry {
     pub rel: String,
     pub oid: Oid,
     pub title: String,
+    pub status: DocStatus,
     pub syncable: bool,
 }
 
@@ -73,6 +75,7 @@ pub struct DocEntry {
 struct DocInfo {
     doc_id: String,
     title: String,
+    status: DocStatus,
     body_supported: bool,
 }
 
@@ -118,6 +121,11 @@ impl HeadIndex {
         self.docs.values()
     }
 
+    // Why: 겹친 id·front matter 오류는 색인에서 이미 빠지므로, 이름으로 열 수 없는 형식의 id만 더 뺀다.
+    pub fn listed_docs(&self) -> impl Iterator<Item = &DocEntry> {
+        self.docs().filter(|d| is_valid_doc_id(&d.doc_id))
+    }
+
     pub fn entry(&self, path: &str) -> Option<&IndexEntry> {
         self.by_path.get(path).map(|i| &self.entries[*i])
     }
@@ -139,6 +147,7 @@ fn read_doc_info(repo: &Repository, oid: Oid) -> Option<DocInfo> {
         body_supported: collab::check(parsed.body).is_ok(),
         doc_id: parsed.meta.id,
         title: parsed.meta.title,
+        status: parsed.meta.status,
     })
 }
 
@@ -250,10 +259,9 @@ pub fn build_index(
             duplicates.entry(id).or_default().push(rel);
             continue;
         }
-        let title = parsed
-            .get(&e.oid)
-            .and_then(|i| i.as_ref().map(|i| i.title.clone()))
-            .unwrap_or_default();
+        let info = parsed.get(&e.oid).and_then(Option::as_ref);
+        let title = info.map(|i| i.title.clone()).unwrap_or_default();
+        let status = info.map_or(DocStatus::Draft, |i| i.status);
         docs.insert(
             id.clone(),
             DocEntry {
@@ -262,6 +270,7 @@ pub fn build_index(
                 rel,
                 oid: e.oid,
                 title,
+                status,
                 syncable,
             },
         );
@@ -548,6 +557,59 @@ async fn manifest(
     serde_json::to_value(&body)
         .map(Json)
         .map_err(|e| internal("manifest 직렬화 실패", e))
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct TreeDoc<'a> {
+    doc_id: &'a str,
+    path: &'a str,
+    title: &'a str,
+    status: &'static str,
+}
+
+#[derive(Serialize)]
+struct TreeBody<'a> {
+    head: String,
+    docs: Vec<TreeDoc<'a>>,
+}
+
+async fn tree(
+    State(state): State<AppState>,
+    user: CurrentUser,
+    UrlPath(id): UrlPath<String>,
+) -> Result<Json<serde_json::Value>, ApiError> {
+    let m = member_or_404(&state, &id, user.user_id).await?;
+    let index = state
+        .heads
+        .get(&state.config, &id)
+        .await
+        // Why: 색인을 못 만드는 것은 저장소를 잠시 읽을 수 없는 경우라 다시 시도할 수 있는 503으로 알린다.
+        .map_err(|e| match e.code {
+            ErrorCode::Internal => ApiError::new(ErrorCode::Unavailable),
+            _ => e,
+        })?;
+    // Why: live join과 같은 판정이어야 트리에 보이는 문서를 열 때 hidden이 나오지 않는다.
+    let mut docs: Vec<&DocEntry> = index
+        .listed_docs()
+        .filter(|d| access(m.role, &m.grants, &d.rel) >= Access::View)
+        .collect();
+    docs.sort_by(|a, b| a.rel.cmp(&b.rel));
+    let body = TreeBody {
+        head: index.head.to_string(),
+        docs: docs
+            .into_iter()
+            .map(|d| TreeDoc {
+                doc_id: &d.doc_id,
+                path: &d.rel,
+                title: &d.title,
+                status: d.status.as_str(),
+            })
+            .collect(),
+    };
+    serde_json::to_value(&body)
+        .map(Json)
+        .map_err(|e| internal("tree 직렬화 실패", e))
 }
 
 #[derive(Deserialize)]
