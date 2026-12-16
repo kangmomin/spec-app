@@ -253,10 +253,15 @@ impl ServerClient {
         self.get_json(&session, &members_path(&link)).await
     }
 
-    /// target = project.
-    pub async fn invite_member(&self, root: &Path, email: &str, role: Role) -> Result<Vec<Member>, AppError> {
+    pub async fn invite_member(&self, root: &Path, email: &str, role: Role, target: MemberTarget) -> Result<Vec<Member>, AppError> {
         let (link, session) = self.linked(root)?;
-        self.post_member(&link, &session, email, role).await
+        self.post_member(&link, &session, email, role, target).await
+    }
+
+    /// 연결된 프로젝트의 manifest(서버 응답 그대로).
+    pub async fn get_manifest(&self, root: &Path) -> Result<serde_json::Value, AppError> {
+        let (link, session) = self.linked(root)?;
+        self.get_json(&session, &format!("/api/projects/{}/manifest", link.project_id)).await
     }
 
     /// project 행만 바꾼다.
@@ -271,7 +276,8 @@ impl ServerClient {
         if member.target.object_type != ObjectType::Project {
             return Err(AppError::new(ErrorCode::InvalidInput, MEMBER_NOT_PROJECT_MESSAGE));
         }
-        self.post_member(&link, &session, &member.email, role).await
+        let target = MemberTarget { object_type: ObjectType::Project, path: String::new() };
+        self.post_member(&link, &session, &member.email, role, target).await
     }
 
     pub async fn remove_member(&self, root: &Path, member_id: &str) -> Result<Vec<Member>, AppError> {
@@ -284,8 +290,15 @@ impl ServerClient {
         read_json(self.send(&session, request).await?).await
     }
 
-    async fn post_member(&self, link: &ServerLink, session: &Session, email: &str, role: Role) -> Result<Vec<Member>, AppError> {
-        let body = MemberRequest { email, role, target: MemberTarget { object_type: ObjectType::Project, path: String::new() } };
+    async fn post_member(
+        &self,
+        link: &ServerLink,
+        session: &Session,
+        email: &str,
+        role: Role,
+        target: MemberTarget,
+    ) -> Result<Vec<Member>, AppError> {
+        let body = MemberRequest { email, role, target };
         let request = self
             .http()?
             .post(format!("{}{}", session.origin, members_path(link)))

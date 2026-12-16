@@ -24,7 +24,7 @@ use tokio::net::TcpListener;
 use tokio::sync::Notify;
 
 use super::transfer::{download_project, upload_project};
-use super::{LinkState, Member, ServerClient, ServerLink, ServerOptions, ServerProject, read_link};
+use super::{LinkState, Member, MemberTarget, ServerClient, ServerLink, ServerOptions, ServerProject, read_link};
 use crate::account::{AccountOptions, AccountState, MemoryStore, Opener, StoredToken, TokenStore};
 use crate::commands::ProjectState;
 use crate::mcp::tests::isolate_git;
@@ -41,6 +41,8 @@ const PROJECT_CHECK_EXISTING: &str = include_str!("../../../contract/http/projec
 const ACCESS: &str = include_str!("../../../contract/http/access.json");
 const FILES: &str = include_str!("../../../contract/http/files.json");
 const MEMBERS: &str = include_str!("../../../contract/http/members.json");
+const MEMBERS_INVITE_FOLDER: &str = include_str!("../../../contract/http/members_invite_folder.json");
+const MANIFEST: &str = include_str!("../../../contract/http/manifest.json");
 
 const PROJECT_ID: &str = "Ab3dEf6hIj9kLm2nOp5qRs";
 const PROJECT_NAME: &str = "수강 정책";
@@ -401,6 +403,10 @@ fn opened_root(project: &ProjectState) -> Option<PathBuf> {
 
 fn link_of(url: &str, role: Option<Role>, grants: Vec<Grant>, state: LinkState) -> ServerLink {
     ServerLink { server_url: url.to_string(), project_id: PROJECT_ID.to_string(), role, grants, state }
+}
+
+fn project_target() -> MemberTarget {
+    MemberTarget { object_type: ObjectType::Project, path: String::new() }
 }
 
 fn folder_grant(path: &str, relation: Relation) -> Grant {
@@ -1003,7 +1009,7 @@ async fn app_ipc_member_commands_use_link_project_and_return_members() {
     let listed = within(env.client.list_members(&env.root())).await.unwrap();
     assert_eq!(listed, serde_json::from_str::<Vec<Member>>(with_editor).unwrap());
 
-    let invited = within(env.client.invite_member(&env.root(), "new@example.com", Role::Editor)).await.unwrap();
+    let invited = within(env.client.invite_member(&env.root(), "new@example.com", Role::Editor, project_target())).await.unwrap();
     assert_eq!(invited, expected);
     assert_eq!(
         env.fake.one(&format!("POST {members_path}")).json(),
@@ -1021,4 +1027,53 @@ async fn app_ipc_member_commands_use_link_project_and_return_members() {
     let removed = within(env.client.remove_member(&env.root(), "2")).await.unwrap();
     assert_eq!(removed, expected);
     assert_eq!(env.fake.count(&format!("DELETE {members_path}/2")), 1);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn app_ipc_invite_member_posts_folder_and_doc_target_as_given() {
+    let env = Env::start(true, true).await;
+    env.link().await;
+    let post = format!("POST /api/projects/{PROJECT_ID}/members");
+    env.fake.route(&post, |_| Reply::json(201, MEMBERS));
+    let folder: Value = serde_json::from_str(MEMBERS_INVITE_FOLDER).unwrap();
+    let target: MemberTarget = serde_json::from_value(folder["target"].clone()).unwrap();
+    let role: Role = serde_json::from_value(folder["role"].clone()).unwrap();
+
+    let invited = within(env.client.invite_member(&env.root(), folder["email"].as_str().unwrap(), role, target)).await.unwrap();
+
+    assert_eq!(invited, serde_json::from_str::<Vec<Member>>(MEMBERS).unwrap());
+    assert_eq!(env.fake.one(&post).json(), folder);
+
+    let doc = MemberTarget { object_type: ObjectType::Doc, path: "결제/환불.md".into() };
+    within(env.client.invite_member(&env.root(), "doc@example.com", Role::Viewer, doc)).await.unwrap();
+    assert_eq!(
+        env.fake.all(&post).last().unwrap().json(),
+        json!({ "email": "doc@example.com", "role": "viewer", "target": { "type": "doc", "path": "결제/환불.md" } })
+    );
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn app_ipc_get_manifest_returns_server_body_as_is() {
+    let env = Env::start(true, true).await;
+    env.link().await;
+    let get = access_path("manifest");
+    env.fake.route(&get, |_| Reply::json(200, MANIFEST));
+
+    let manifest = within(env.client.get_manifest(&env.root())).await.unwrap();
+
+    assert_eq!(manifest, serde_json::from_str::<Value>(MANIFEST).unwrap());
+    assert_eq!(env.fake.one(&get).bearer(), Some(issued_token()));
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn app_ipc_invite_and_manifest_without_link_fail_without_requests() {
+    let env = Env::start(true, true).await;
+    let folder = MemberTarget { object_type: ObjectType::Folder, path: "결제".into() };
+
+    let invite = within(env.client.invite_member(&env.root(), "lee@example.com", Role::Editor, folder)).await;
+    let manifest = within(env.client.get_manifest(&env.root())).await;
+
+    assert_eq!(error_code(invite), ErrorCode::NotFound);
+    assert_eq!(error_code(manifest), ErrorCode::NotFound);
+    assert_eq!(env.fake.project_requests(), 0);
 }

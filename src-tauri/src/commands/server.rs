@@ -7,7 +7,7 @@ use tauri::{AppHandle, State};
 
 use super::sync::linked_manager;
 use super::{AppPaths, ProjectState, blocking, no_project};
-use crate::server::{self, Member, ServerClient, ServerLink, ServerProject, transfer};
+use crate::server::{self, Member, MemberTarget, ServerClient, ServerLink, ServerProject, transfer};
 
 // Why: 네트워크를 기다리는 동안 프로젝트 잠금을 쥐지 않는다. 경로만 읽고 바로 놓는다.
 async fn project_root(state: &ProjectState) -> Result<PathBuf, AppError> {
@@ -71,9 +71,19 @@ pub async fn invite_member(
     client: State<'_, ServerClient>,
     email: String,
     role: Role,
+    target: MemberTarget,
 ) -> Result<Vec<Member>, AppError> {
     let root = project_root(&state).await?;
-    client.invite_member(&root, &email, role).await
+    client.invite_member(&root, &email, role, target).await
+}
+
+#[tauri::command]
+pub async fn get_server_manifest(
+    state: State<'_, ProjectState>,
+    client: State<'_, ServerClient>,
+) -> Result<serde_json::Value, AppError> {
+    let root = project_root(&state).await?;
+    client.get_manifest(&root).await
 }
 
 #[tauri::command]
