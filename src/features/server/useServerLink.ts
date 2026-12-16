@@ -107,7 +107,7 @@ export function useAccountChangedRefresh() {
       // Why: 401로 토큰이 지워지면 받기 대화 상자가 로그인 단계를 보여야 한다. 계정 상태도 다시 읽는다.
       void queryClient.invalidateQueries({ queryKey: queryKeys.account });
       void queryClient.invalidateQueries({ queryKey: queryKeys.serverProjects });
-      void queryClient.invalidateQueries({ queryKey: queryKeys.members });
+      void queryClient.invalidateQueries({ queryKey: queryKeys.share });
       void (async () => {
         await queryClient.invalidateQueries({ queryKey: queryKeys.serverLink });
         if (queryClient.getQueryData(queryKeys.serverLink)) await refreshLink(queryClient);

@@ -21,6 +21,7 @@ import { UploadDialog } from "@/features/server/UploadDialog";
 import { useServerLink } from "@/features/server/useServerLink";
 import { DocTree } from "@/features/tree/DocTree";
 import type { ProjectInfo } from "@/lib/ipc";
+import { shareAccess } from "./shareAccess";
 
 const MAX_MENU_RECENT = 5;
 
@@ -29,13 +30,16 @@ function pathKey(path: string): string {
   return path.replaceAll("/", "\\").replace(/\\+$/, "").toLowerCase();
 }
 
+export type ShellView = "doc" | "settings" | "share";
+
 type SidebarProps = {
   project: ProjectInfo;
-  settingsOpen: boolean;
+  view: ShellView;
   onOpenSettings: () => void;
+  onOpenShare: () => void;
 };
 
-export function Sidebar({ project, settingsOpen, onOpenSettings }: SidebarProps) {
+export function Sidebar({ project, view, onOpenSettings, onOpenShare }: SidebarProps) {
   const docsHeadingId = useId();
   const presence = useOpenDocPresence();
   const [dialog, setDialog] = useState<"create" | "open" | "upload" | "download" | null>(null);
@@ -49,6 +53,7 @@ export function Sidebar({ project, settingsOpen, onOpenSettings }: SidebarProps)
   const link = useServerLink();
   // Why: 이미 올린 프로젝트(revoked 포함)는 다시 올리지 않는다. 링크를 읽지 못했으면 메뉴를 보이지 않는다.
   const canUpload = link.isSuccess && link.data === null;
+  const canShare = shareAccess(link.isSuccess ? link.data : undefined) !== null;
 
   return (
     <aside className="flex w-64 shrink-0 flex-col border-r bg-sidebar text-sidebar-foreground">
@@ -100,11 +105,21 @@ export function Sidebar({ project, settingsOpen, onOpenSettings }: SidebarProps)
         </h2>
         <DocTree />
       </section>
-      <nav aria-label="메뉴" className="border-t p-2">
+      <nav aria-label="메뉴" className="grid gap-1 border-t p-2">
+        {canShare && (
+          <Button
+            variant={view === "share" ? "secondary" : "ghost"}
+            className="w-full justify-start"
+            aria-current={view === "share" ? "page" : undefined}
+            onClick={onOpenShare}
+          >
+            공유·권한
+          </Button>
+        )}
         <Button
-          variant={settingsOpen ? "secondary" : "ghost"}
+          variant={view === "settings" ? "secondary" : "ghost"}
           className="w-full justify-start"
-          aria-current={settingsOpen ? "page" : undefined}
+          aria-current={view === "settings" ? "page" : undefined}
           onClick={onOpenSettings}
         >
           설정

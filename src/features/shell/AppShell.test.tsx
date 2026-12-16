@@ -2,7 +2,7 @@ import { act, screen, waitFor, within } from "@testing-library/react";
 import userEvent, { type UserEvent } from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import App from "@/App";
-import type { Author, DocFile, ProjectInfo, StatusInfo, TreeNode } from "@/lib/ipc";
+import type { Author, DocFile, ProjectInfo, ServerLink, StatusInfo, TreeNode } from "@/lib/ipc";
 import { registerSaveGuard, type FlushResult } from "@/lib/saveGuard";
 import { appError, callsOf, mockCommands, serverHandlers, type IpcHandler } from "@/test/ipcMock";
 import { renderWithClient } from "@/test/render";
@@ -59,6 +59,7 @@ vi.mock("@/features/editor/DocEditor", () => ({
 vi.mock("@/features/properties/PropertiesPanel", () => ({ PropertiesPanel: () => null }));
 vi.mock("@/features/record/RecordDialog", () => ({ RecordDialog: () => null }));
 vi.mock("@/features/settings/SettingsView", () => ({ SettingsView: () => <h2>가짜 설정 화면</h2> }));
+vi.mock("@/features/shell/ShareView", () => ({ ShareView: () => <h2>가짜 공유·권한 화면</h2> }));
 
 const project: ProjectInfo = { path: "C:\\specs\\naesin", name: "내신인강", prefix: "NSI", docsRoot: "docs" };
 const otherProject: ProjectInfo = { path: "C:\\specs\\other", name: "다른 프로젝트", prefix: "OTH", docsRoot: "docs" };
@@ -243,6 +244,27 @@ describe("AppShell 내용 영역 전환", () => {
 
     await act(async () => gate.resolve({ ok: true }));
     expect(await screen.findByRole("heading", { name: "가짜 설정 화면" })).toBeInTheDocument();
+  });
+
+  it("CT-04 공유·권한 화면을 열기 전에 flush가 끝날 때까지 기다린다", async () => {
+    const owner: ServerLink = {
+      serverUrl: "https://spec.example.com",
+      projectId: "Ab3dEf6hIj9kLm2nOp5qRs",
+      role: "owner",
+      grants: [],
+      state: "fresh",
+    };
+    const { user } = await renderMain(serverHandlers(owner));
+    await openFakeDoc(user, "수강권", PATH_A);
+    const gate = deferred<FlushResult>();
+    const guard = installFakeGuard([], () => gate.promise);
+
+    await user.click(await screen.findByRole("button", { name: "공유·권한" }));
+    await waitFor(() => expect(guard.flush).toHaveBeenCalledTimes(1));
+    expect(screen.queryByRole("heading", { name: "가짜 공유·권한 화면" })).not.toBeInTheDocument();
+
+    await act(async () => gate.resolve({ ok: true }));
+    expect(await screen.findByRole("heading", { name: "가짜 공유·권한 화면" })).toBeInTheDocument();
   });
 });
 

@@ -1,0 +1,45 @@
+import { ShareError } from "./types";
+
+export type ShareOp = "invite" | "change" | "remove";
+
+const UNREACHABLE = "서버에 연결할 수 없습니다";
+
+// Why: 앱과 웹이 같은 문구를 보인다. 서버 문구는 언어·표현이 화면과 달라서 쓰지 않는다.
+export function shareErrorMessage(code: string, op: ShareOp): string {
+  switch (code) {
+    case "INVALID_INPUT":
+      return "이메일 형식이 올바르지 않습니다";
+    case "FORBIDDEN":
+      return op === "invite" ? "관리자·소유자의 권한은 소유자만 바꿀 수 있습니다" : "이 작업을 할 권한이 없습니다";
+    case "NOT_FOUND":
+      return op === "invite"
+        ? "대상을 찾을 수 없습니다. 목록을 다시 읽었습니다"
+        : "이미 바뀐 항목입니다. 목록을 다시 읽었습니다";
+    case "OWNER_REQUIRED":
+      return "소유자는 바꿀 수 없습니다";
+    case "RATE_LIMITED":
+      return "요청이 너무 많습니다. 잠시 뒤 다시 시도하십시오";
+    case "UNAVAILABLE":
+    case "SERVER_UNREACHABLE":
+      return UNREACHABLE;
+    case "NOT_SIGNED_IN":
+      return "서버 로그인이 끝났습니다. 다시 로그인하십시오";
+    case "UNAUTHENTICATED":
+      return "로그인이 필요합니다";
+    default:
+      return "작업하지 못했습니다";
+  }
+}
+
+// Why: 목록 읽기 실패는 연결·로그인 문제일 때만 원인을 덧붙인다. 그 밖의 원인은 다시 시도 말고 할 일이 없다.
+export function shareReadErrorDetail(code: string): string | null {
+  return ["UNAVAILABLE", "SERVER_UNREACHABLE", "RATE_LIMITED", "NOT_SIGNED_IN"].includes(code)
+    ? shareErrorMessage(code, "change")
+    : null;
+}
+
+export function shareErrorCode(e: unknown): string {
+  if (e instanceof ShareError) return e.code;
+  if (typeof e === "object" && e !== null && "code" in e && typeof e.code === "string") return e.code;
+  return "SERVER_UNREACHABLE";
+}
