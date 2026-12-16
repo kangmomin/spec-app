@@ -1,4 +1,12 @@
-import { ShareError, type ServerManifest, type ShareApi } from "@/features/share/types";
+import {
+  ShareError,
+  type CreatedLink,
+  type LinkExpiry,
+  type LinkTarget,
+  type ServerManifest,
+  type ShareApi,
+  type ShareLink,
+} from "@/features/share/types";
 
 export type Me = { email: string; name: string };
 
@@ -106,4 +114,16 @@ export function inviteMember(projectId: string, email: string, role: MemberRole,
 
 export function removeMember(projectId: string, memberId: string): Promise<Member[]> {
   return shareRequest("DELETE", `${projectUrl(projectId)}/members/${encodeURIComponent(memberId)}`);
+}
+
+export function listLinks(projectId: string): Promise<ShareLink[]> {
+  return shareRequest("GET", `${projectUrl(projectId)}/links`);
+}
+
+export function createLink(projectId: string, target: LinkTarget, expires: LinkExpiry): Promise<CreatedLink> {
+  return shareRequest("POST", `${projectUrl(projectId)}/links`, { target, expires });
+}
+
+export function revokeLink(projectId: string, linkId: string): Promise<ShareLink[]> {
+  return shareRequest("DELETE", `${projectUrl(projectId)}/links/${encodeURIComponent(linkId)}`);
 }

@@ -38,6 +38,7 @@ function renderSection(members: Member[], overrides: Record<string, IpcHandler> 
     get_server_manifest: () => manifest,
     invite_member: () => members,
     remove_member: () => members,
+    list_share_links: () => [],
     ...overrides,
   });
   const user = userEvent.setup();
@@ -65,7 +66,8 @@ describe("ShareView 사람 변경", () => {
   it("목록을 읽는 중이면 role=status로 알린다", async () => {
     renderSection([owner], { list_members: () => new Promise(() => {}) });
 
-    expect(await screen.findByRole("status")).toHaveTextContent("사람 목록을 읽는 중입니다");
+    // Why: owner 화면에는 공유 링크 절의 status도 있다. 사람 절의 status를 본다.
+    await waitFor(() => expect(statusOf()).toHaveTextContent("사람 목록을 읽는 중입니다"));
   });
 
   it("변경이 성공한 뒤 내 권한 확인(refresh_server_link)이 실패해도 변경 실패로 알리지 않는다", async () => {

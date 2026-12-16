@@ -1,11 +1,33 @@
 import { ShareError } from "./types";
 
-export type ShareOp = "invite" | "change" | "remove";
+export type ShareOp = "invite" | "change" | "remove" | "linkCreate" | "linkRevoke";
 
 const UNREACHABLE = "서버에 연결할 수 없습니다";
 
+// Why: 링크 절에는 이메일·역할 문구가 맞지 않는다. 링크 전용 문구가 없는 코드(연결·로그인 등)만 공용 표를 쓴다.
+function linkErrorMessage(code: string, op: "linkCreate" | "linkRevoke"): string | null {
+  switch (code) {
+    case "QUOTA":
+      return "링크가 너무 많습니다. 쓰지 않는 링크를 취소하십시오";
+    case "INVALID_INPUT":
+      return "링크를 만들 수 없는 대상입니다";
+    case "NOT_FOUND":
+      return op === "linkCreate"
+        ? "대상을 찾을 수 없습니다. 목록을 다시 읽었습니다"
+        : "이미 취소된 링크입니다. 목록을 다시 읽었습니다";
+    case "FORBIDDEN":
+      return "링크는 소유자만 관리할 수 있습니다";
+    default:
+      return null;
+  }
+}
+
 // Why: 앱과 웹이 같은 문구를 보인다. 서버 문구는 언어·표현이 화면과 달라서 쓰지 않는다.
 export function shareErrorMessage(code: string, op: ShareOp): string {
+  if (op === "linkCreate" || op === "linkRevoke") {
+    const message = linkErrorMessage(code, op);
+    if (message) return message;
+  }
   switch (code) {
     case "INVALID_INPUT":
       return "이메일 형식이 올바르지 않습니다";

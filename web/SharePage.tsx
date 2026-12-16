@@ -2,6 +2,7 @@ import { useQuery } from "@tanstack/react-query";
 import { useEffect, useMemo, useRef, type MouseEvent } from "react";
 import { Button } from "@/components/ui/button";
 import { isManager } from "@/features/share/roles";
+import { ShareLinks } from "@/features/share/ShareLinks";
 import { SharePeople } from "@/features/share/SharePeople";
 import { queryKeys } from "@/lib/queryKeys";
 import { listProjects } from "./api";
@@ -72,13 +73,24 @@ export function SharePage({ projectId, navigate }: SharePageProps) {
       )}
       {project &&
         (isManager(project.role) ? (
-          <SharePeople
-            api={api}
-            myRole={project.role}
-            onMyAccessChanged={() => void projects.refetch()}
-            queryScope={projectId}
-            headingLevel={2}
-          />
+          <>
+            <SharePeople
+              api={api}
+              myRole={project.role}
+              onMyAccessChanged={() => void projects.refetch()}
+              queryScope={projectId}
+              headingLevel={2}
+            />
+            {/* Why: 링크는 서버가 소유자에게만 허락한다. 관리자에게는 절을 그리지 않고 목록도 읽지 않는다. */}
+            {project.role === "owner" && (
+              <ShareLinks
+                api={api}
+                onMyAccessChanged={() => void projects.refetch()}
+                queryScope={projectId}
+                headingLevel={2}
+              />
+            )}
+          </>
         ) : (
           <p className="text-sm text-muted-foreground">이 프로젝트의 사람을 관리할 권한이 없습니다</p>
         ))}
