@@ -21,6 +21,7 @@ use crate::error::{ApiError, ErrorCode, bytes_rejection};
 use crate::google::{ClaimsError, VerifiedIdentity, verify_claims};
 use crate::invites::apply_invites;
 use crate::limit::ClientKey;
+use crate::projects::is_project_id;
 use crate::session::{
     Credential, SessionKind, create_session, credential, delete_session, hash_token, new_token,
     read_cookie,
@@ -33,9 +34,11 @@ pub const APP_CODE_TTL_SECS: i64 = 300;
 const MIN_PORT: u16 = 1024;
 const MAX_CODE_LEN: usize = 128;
 // Why: 정상 쿠키는 수백 바이트라, 큰 값은 디코딩하기 전에 버린다.
-const MAX_TX_COOKIE_LEN: usize = 2048;
+pub const MAX_TX_COOKIE_LEN: usize = 2048;
 const APP_FAILURE_TEXT: &str = "로그인하지 못했습니다. 앱에서 취소를 누르고 다시 시도하십시오";
 const BAD_START_TEXT: &str = "로그인 요청이 올바르지 않습니다";
+const WEB_HOME: &str = "/projects";
+const MAX_NEXT_DOC_ID_LEN: usize = 64;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
@@ -54,6 +57,8 @@ pub struct OAuthTx {
     pub challenge: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub app_state: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub next: Option<String>,
 }
 
 impl OAuthTx {
@@ -77,10 +82,14 @@ impl OAuthTx {
         }
         match self.client {
             ClientKind::Web => {
-                self.port.is_none() && self.challenge.is_none() && self.app_state.is_none()
+                self.port.is_none()
+                    && self.challenge.is_none()
+                    && self.app_state.is_none()
+                    && self.next.as_deref().is_none_or(is_safe_next)
             }
             ClientKind::App => {
-                self.port.is_some_and(|p| p >= MIN_PORT)
+                self.next.is_none()
+                    && self.port.is_some_and(|p| p >= MIN_PORT)
                     && self.challenge.as_deref().is_some_and(is_valid_challenge)
                     && self.app_state.as_deref().is_some_and(is_valid_app_state)
             }
@@ -121,6 +130,38 @@ impl LoginFailure {
 
 fn web_failure_location(failure: LoginFailure) -> String {
     format!("/login?error={}", failure.as_str())
+}
+
+// Why: 열린 이동(open redirect)을 막으려고 웹 화면 주소 몇 가지만 정확히 받는다.
+// `^/projects$` 또는 `^/p/{22자 id}(/share)?(\?doc={docId})?$`, docId는 `[A-Za-z0-9][A-Za-z0-9_-]{0,63}`.
+pub fn is_safe_next(next: &str) -> bool {
+    if next == WEB_HOME {
+        return true;
+    }
+    let Some(rest) = next.strip_prefix("/p/") else {
+        return false;
+    };
+    let (Some(id), Some(rest)) = (rest.get(..22), rest.get(22..)) else {
+        return false;
+    };
+    if !is_project_id(id) {
+        return false;
+    }
+    let rest = rest.strip_prefix("/share").unwrap_or(rest);
+    if rest.is_empty() {
+        return true;
+    }
+    let Some(doc) = rest.strip_prefix("?doc=") else {
+        return false;
+    };
+    doc.len() <= MAX_NEXT_DOC_ID_LEN
+        && doc
+            .bytes()
+            .next()
+            .is_some_and(|b| b.is_ascii_alphanumeric())
+        && doc
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_')
 }
 
 fn is_base64url(s: &str, min: usize, max: usize) -> bool {
@@ -271,6 +312,8 @@ async fn start(State(state): State<AppState>, ClientKey(key): ClientKey, uri: Ur
             port: None,
             challenge: None,
             app_state: None,
+            // Why: 맞지 않는 값은 오류로 막지 않고 버린다. 로그인은 기본 화면으로 끝난다.
+            next: params.get("next").filter(|n| is_safe_next(n)).cloned(),
         },
         Some("app") => {
             let port = params.get("port").and_then(|p| parse_port(p));
@@ -286,6 +329,7 @@ async fn start(State(state): State<AppState>, ClientKey(key): ClientKey, uri: Ur
                 port: Some(port),
                 challenge: Some(challenge.clone()),
                 app_state: Some(app_state.clone()),
+                next: None,
             }
         }
         _ => return error_page(BAD_START_TEXT),
@@ -381,10 +425,8 @@ async fn finish_login(
             let token = create_session(pool, user_id, SessionKind::Web)
                 .await
                 .map_err(db_failure)?;
-            Ok((
-                "/projects".to_string(),
-                Some(session_cookie(config, &token)),
-            ))
+            let location = tx.next.clone().unwrap_or_else(|| WEB_HOME.to_string());
+            Ok((location, Some(session_cookie(config, &token))))
         }
         ClientKind::App => {
             let (Some(port), Some(challenge), Some(app_state)) =
@@ -615,6 +657,7 @@ mod tests {
             port: Some(53123),
             challenge: Some(RFC_CHALLENGE.into()),
             app_state: Some("YXBwLXN0YXRlLTE2Ynl0ZXM".into()),
+            next: None,
         }
     }
 
@@ -625,6 +668,7 @@ mod tests {
             port: None,
             challenge: None,
             app_state: None,
+            next: None,
         }
     }
 

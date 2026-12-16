@@ -2,7 +2,7 @@ mod common;
 
 use axum::http::{StatusCode, header};
 use common::*;
-use spec_app_server::auth::{ClientKind, OAuthTx};
+use spec_app_server::auth::{ClientKind, MAX_TX_COOKIE_LEN, OAuthTx};
 use spec_app_server::{ExchangeError, IdTokenClaims};
 
 const APP_PAGE_TEXT: &str = "로그인하지 못했습니다. 앱에서 취소를 누르고 다시 시도하십시오";
@@ -407,4 +407,271 @@ async fn ct14_callback_responses_are_not_cached() {
     )
     .await;
     assert_eq!(resp.header("cache-control").as_deref(), Some("no-store"));
+}
+
+const PROJECT: &str = "AbCdEfGhIjKlMnOpQr_-12";
+
+// Why: 쿼리 값으로 넣을 때 영숫자 밖의 모든 바이트를 %XX로 바꿔, 서버가 디코딩한 값이 원래 글자가 되게 한다.
+fn enc(s: &str) -> String {
+    s.bytes()
+        .map(|b| {
+            if b.is_ascii_alphanumeric() {
+                (b as char).to_string()
+            } else {
+                format!("%{b:02X}")
+            }
+        })
+        .collect()
+}
+
+fn accepted_next() -> Vec<String> {
+    vec![
+        "/projects".to_string(),
+        format!("/p/{PROJECT}"),
+        format!("/p/{PROJECT}/share"),
+        format!("/p/{PROJECT}?doc=PAY-1"),
+        format!("/p/{PROJECT}/share?doc=A{}", "b_-".repeat(21)),
+    ]
+}
+
+fn rejected_next() -> Vec<String> {
+    vec![
+        "//evil.example".to_string(),
+        "https://evil.example/projects".to_string(),
+        "/\\evil.example".to_string(),
+        "\\\\evil.example".to_string(),
+        "/auth/google/start?client=web".to_string(),
+        "/auth/logout".to_string(),
+        format!("/s/{}", "A".repeat(43)),
+        format!("/p/{}가", &PROJECT[..21]),
+        format!("/p/{PROJECT}?doc=환불"),
+        format!("/p/{PROJECT}/../../auth/logout"),
+        format!("/p/{PROJECT}?doc={}", "A".repeat(600)),
+        format!("/p/{PROJECT}?doc=A{}", "b".repeat(64)),
+        format!("/p/{PROJECT}?doc=-PAY"),
+        format!("/p/{PROJECT}?doc="),
+        format!("/p/{PROJECT}?doc=PAY-1&x=1"),
+        format!("/p/{PROJECT}#x"),
+        format!("/p/{PROJECT}/share/x"),
+        format!("/p/{}", &PROJECT[..21]),
+        format!("/p/{PROJECT}A"),
+        "/projects/".to_string(),
+        "/projects?x=1".to_string(),
+        "/PROJECTS".to_string(),
+        "projects".to_string(),
+        "/".to_string(),
+        String::new(),
+    ]
+}
+
+// Why: 디코딩을 한 번만 하는지 보려고 이미 인코딩된 글자를 그대로 쿼리에 넣는다.
+fn rejected_raw_queries() -> Vec<String> {
+    vec![
+        "%2Fp%2F%2e%2e%2Fauth%2Flogout".to_string(),
+        format!("/p/{PROJECT}/%2e%2e/%2e%2e/auth/logout"),
+        "%252Fprojects".to_string(),
+        format!("%252Fp%252F{PROJECT}"),
+        format!("/p/{PROJECT}%253Fdoc%253DPAY-1"),
+        "%2F%2Fevil.example".to_string(),
+        "%5Cevil.example".to_string(),
+    ]
+}
+
+async fn start_web_raw(app: &TestApp, raw_next: &str) -> Started {
+    let resp = send(
+        &app.router,
+        get(&format!("/auth/google/start?client=web&next={raw_next}")),
+    )
+    .await;
+    assert_eq!(
+        resp.status,
+        StatusCode::FOUND,
+        "{raw_next}: {}",
+        resp.text()
+    );
+    let state = query_param(&resp.location(), "state").expect("Google 주소에 state 없음");
+    let tx_cookie = resp.set_cookie(TX).expect("oauth_tx 쿠키 없음");
+    Started {
+        resp,
+        state,
+        tx_cookie,
+    }
+}
+
+fn tx_of(started: &Started) -> OAuthTx {
+    OAuthTx::decode(&cookie_value(&started.tx_cookie)).expect("쿠키 형식")
+}
+
+#[tokio::test]
+async fn ct02_start_keeps_only_exact_next_paths() {
+    let app = app_without_db(|c| c.auth_rate_limit = 10_000);
+    for next in accepted_next() {
+        let tx = tx_of(&start_web_raw(&app, &enc(&next)).await);
+        assert_eq!(tx.next.as_deref(), Some(next.as_str()), "{next}");
+    }
+    for next in rejected_next() {
+        let started = start_web_raw(&app, &enc(&next)).await;
+        assert_eq!(tx_of(&started).next, None, "{next:?}는 무시해야 함");
+    }
+    for raw in rejected_raw_queries() {
+        let started = start_web_raw(&app, &raw).await;
+        assert_eq!(tx_of(&started).next, None, "{raw}는 무시해야 함");
+    }
+}
+
+#[tokio::test]
+async fn ct02_tx_cookie_with_longest_next_fits_cookie_limit() {
+    let app = app_without_db(|_| {});
+    let longest = accepted_next().into_iter().max_by_key(String::len).unwrap();
+    let started = start_web_raw(&app, &enc(&longest)).await;
+    let value = cookie_value(&started.tx_cookie);
+    assert!(
+        value.len() <= MAX_TX_COOKIE_LEN,
+        "{} > {MAX_TX_COOKIE_LEN}",
+        value.len()
+    );
+    assert_eq!(tx_of(&started).next.as_deref(), Some(longest.as_str()));
+}
+
+#[tokio::test]
+async fn ct02_app_start_ignores_next() {
+    let app = app_without_db(|_| {});
+    let resp = send(
+        &app.router,
+        get(&format!(
+            "/auth/google/start?client=app&port={APP_PORT}&challenge={CHALLENGE}&state={APP_STATE}&next=%2Fprojects"
+        )),
+    )
+    .await;
+    assert_eq!(resp.status, StatusCode::FOUND, "{}", resp.text());
+    let tx = OAuthTx::decode(&cookie_value(&resp.set_cookie(TX).expect("쿠키"))).expect("형식");
+    assert_eq!(tx.client, ClientKind::App);
+    assert_eq!(tx.next, None);
+}
+
+fn forged(client: ClientKind, next: &str) -> OAuthTx {
+    let app = client == ClientKind::App;
+    OAuthTx {
+        state: "Zm9yZ2VkLXN0YXRlLXZhbHVlLTEyMzQ1Njc4".into(),
+        client,
+        port: app.then_some(APP_PORT),
+        challenge: app.then(|| CHALLENGE.to_string()),
+        app_state: app.then(|| APP_STATE.to_string()),
+        next: Some(next.to_string()),
+    }
+}
+
+#[tokio::test]
+async fn ct02_tx_decode_rechecks_next() {
+    for next in accepted_next() {
+        let tx = forged(ClientKind::Web, &next);
+        assert_eq!(OAuthTx::decode(&tx.encode()), Some(tx), "{next}");
+    }
+    for next in rejected_next() {
+        let tx = forged(ClientKind::Web, &next);
+        assert_eq!(OAuthTx::decode(&tx.encode()), None, "{next:?}");
+    }
+    let app_tx = forged(ClientKind::App, "/projects");
+    assert_eq!(OAuthTx::decode(&app_tx.encode()), None, "앱 tx에 next");
+}
+
+#[tokio::test]
+async fn ct02_callback_with_forged_next_cookie_redirects_state() {
+    let app = app_without_db(|_| {});
+    let tx = forged(ClientKind::Web, "//evil.example");
+    let resp = send(
+        &app.router,
+        get_with_cookie(
+            &format!("/auth/google/callback?code=c&state={}", tx.state),
+            &format!("{TX}={}", tx.encode()),
+        ),
+    )
+    .await;
+    assert_web_failure(&resp, "state");
+    assert_eq!(app.google.exchange_count(), 0);
+}
+
+async fn web_login_location(app: &TestApp, raw_next: &str, n: usize) -> String {
+    let started = start_web_raw(app, raw_next).await;
+    let code = format!("code-next-{n}");
+    app.google
+        .set(&code, Ok(claims("sub-next", "next@example.com", None)));
+    let resp = callback(
+        app,
+        &started,
+        &format!("code={code}&state={}", started.state),
+    )
+    .await;
+    assert_eq!(resp.status, StatusCode::FOUND, "{}", resp.text());
+    assert!(resp.set_cookie(SID).is_some(), "{raw_next}: 세션 쿠키 없음");
+    resp.location()
+}
+
+#[tokio::test]
+#[ignore = "TEST_DATABASE_URL 필요"]
+async fn ct02_web_callback_redirects_to_next_or_projects() {
+    let app = project_app(|_| {}).await;
+    let mut n = 0;
+    for next in accepted_next() {
+        n += 1;
+        assert_eq!(web_login_location(&app, &enc(&next), n).await, next);
+    }
+    for next in rejected_next() {
+        n += 1;
+        assert_eq!(
+            web_login_location(&app, &enc(&next), n).await,
+            "/projects",
+            "{next:?}"
+        );
+    }
+    for raw in rejected_raw_queries() {
+        n += 1;
+        assert_eq!(
+            web_login_location(&app, &raw, n).await,
+            "/projects",
+            "{raw}"
+        );
+    }
+}
+
+#[tokio::test]
+#[ignore = "TEST_DATABASE_URL 필요"]
+async fn ct02_app_login_with_next_param_is_unchanged() {
+    let app = project_app(|_| {}).await;
+    let resp = send(
+        &app.router,
+        get(&format!(
+            "/auth/google/start?client=app&port={APP_PORT}&challenge={CHALLENGE}&state={APP_STATE}&next=%2Fprojects"
+        )),
+    )
+    .await;
+    let state = query_param(&resp.location(), "state").expect("state");
+    let started = Started {
+        tx_cookie: resp.set_cookie(TX).expect("쿠키"),
+        resp,
+        state,
+    };
+    app.google.set(
+        "code-app-next",
+        Ok(claims("sub-app-next", "a@example.com", None)),
+    );
+    let resp = callback(
+        &app,
+        &started,
+        &format!("code=code-app-next&state={}", started.state),
+    )
+    .await;
+    assert_eq!(resp.status, StatusCode::FOUND, "{}", resp.text());
+    let loc = resp.location();
+    assert_eq!(
+        url_base(&loc),
+        format!("http://127.0.0.1:{APP_PORT}/callback")
+    );
+    assert!(query_param(&loc, "code").is_some(), "{loc}");
+    assert_eq!(
+        query_param(&loc, "state").as_deref(),
+        Some(APP_STATE),
+        "{loc}"
+    );
+    assert!(resp.set_cookie(SID).is_none(), "앱은 웹 세션 쿠키 없음");
 }
