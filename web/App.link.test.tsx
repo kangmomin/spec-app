@@ -21,7 +21,7 @@ async function findTitle(name: string): Promise<HTMLElement> {
   return waitFor(() => {
     const found = screen
       .getAllByRole("heading", { level: 1, name })
-      .find((heading) => !heading.closest("[role='textbox']"));
+      .find((heading) => !heading.closest("[role='document']"));
     if (!found) throw new Error(`화면 제목을 찾지 못했습니다: ${name}`);
     return found;
   });
@@ -59,7 +59,7 @@ describe("web /s/{token} 라우트", () => {
     renderAt(LINK_PATH);
 
     expect(await findTitle("결제 흐름")).toBeInTheDocument();
-    await waitFor(() => expect(document.title).toBe("공유 문서 — spec-app"));
+    await waitFor(() => expect(document.title).toBe("결제 흐름 — 공유 문서 — spec-app"));
     expect(window.location.pathname).toBe(LINK_PATH);
     expect(screen.getByRole("main")).toHaveClass("max-w-5xl");
     expect(requestsTo(fetchMock, "GET /api/me")).toBe(0);

@@ -23,6 +23,7 @@ const docLink = {
 afterEach(() => {
   vi.unstubAllGlobals();
   window.history.replaceState(null, "", "/");
+  document.title = "";
 });
 
 // Why: 본문(Markdown)에도 같은 이름의 h1이 있을 수 있다. 화면 제목은 본문 밖의 h1이다.
@@ -30,7 +31,7 @@ async function findTitle(name: string): Promise<HTMLElement> {
   return waitFor(() => {
     const found = screen
       .getAllByRole("heading", { level: 1, name })
-      .find((heading) => !heading.closest("[role='textbox']"));
+      .find((heading) => !heading.closest("[role='document']"));
     if (!found) throw new Error(`화면 제목을 찾지 못했습니다: ${name}`);
     return found;
   });
@@ -49,8 +50,8 @@ function renderPage(search = "", overrides: Record<string, () => Response | Prom
   const fetchMock = mockFetch(routes(overrides));
   window.history.replaceState(null, "", `${PATH}${search}`);
   const user = userEvent.setup();
-  renderWithClient(<LinkPage token={TOKEN} />);
-  return { user, fetchMock };
+  const { container } = renderWithClient(<LinkPage token={TOKEN} />);
+  return { user, fetchMock, container };
 }
 
 function localStamp(iso: string): string {
@@ -60,7 +61,8 @@ function localStamp(iso: string): string {
 }
 
 const docList = () => screen.getByRole("navigation", { name: "문서 목록" });
-const body = () => screen.getByRole("textbox", { name: "문서 본문" });
+const body = () => screen.getByRole("document", { name: "문서 본문" });
+const editableBody = () => document.querySelector("[contenteditable]");
 
 describe("공개 읽기 api (CT-07)", () => {
   it("쿠키 없이 GET /api/s/{token}·/docs/{docId}를 부르고 응답(contract)을 그대로 돌려준다", async () => {
@@ -91,7 +93,9 @@ describe("LinkPage 폴더 링크", () => {
 
     await waitFor(() => expect(body()).toHaveTextContent("결제는 3단계입니다."));
     expect(body()).toHaveAttribute("contenteditable", "false");
-    expect(body()).toHaveAttribute("aria-readonly", "true");
+    expect(body()).not.toHaveAttribute("aria-multiline");
+    expect(body()).not.toHaveAttribute("aria-readonly");
+    expect(body()).toHaveAttribute("tabindex", "0");
     expect(document.querySelector("style[data-tiptap-style]")).toBeNull();
     expect(document.querySelectorAll("style")).toHaveLength(0);
   });
@@ -114,8 +118,9 @@ describe("LinkPage 폴더 링크", () => {
 
     act(() => window.history.back());
 
-    expect(await findTitle("결제 흐름")).toBeInTheDocument();
+    const back = await findTitle("결제 흐름");
     await waitFor(() => expect(window.location.search).toBe(""));
+    await waitFor(() => expect(back).toHaveFocus());
     expect(within(docList()).getByRole("link", { name: /결제 흐름/ })).toHaveAttribute("aria-current", "page");
   });
 
@@ -130,14 +135,14 @@ describe("LinkPage 폴더 링크", () => {
     renderPage("", { [`GET ${API}`]: () => jsonResponse(200, { ...shareLink, docs: [] }) });
 
     expect(await screen.findByText("볼 수 있는 문서가 없습니다")).toBeInTheDocument();
-    expect(screen.queryByRole("textbox", { name: "문서 본문" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("document", { name: "문서 본문" })).not.toBeInTheDocument();
   });
 
   it("문서가 404이면 이 링크로 볼 수 없는 문서라고 알린다", async () => {
     renderPage("?doc=OUT-1", { [`GET ${API}/docs/OUT-1`]: () => jsonResponse(404, NOT_FOUND) });
 
     await waitFor(() => expect(screen.getByRole("alert")).toHaveTextContent("이 링크로 볼 수 없는 문서입니다"));
-    expect(screen.queryByRole("textbox", { name: "문서 본문" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("document", { name: "문서 본문" })).not.toBeInTheDocument();
   });
 });
 
@@ -164,7 +169,8 @@ describe("LinkPage 문서 링크", () => {
       return found as HTMLElement;
     });
     expect(pre.textContent).toBe(raw);
-    expect(screen.queryByRole("textbox", { name: "문서 본문" })).not.toBeInTheDocument();
+    expect(body()).toBe(pre);
+    expect(editableBody()).toBeNull();
   });
 });
 
@@ -180,7 +186,7 @@ describe("LinkPage 상태·오류", () => {
 
     await waitFor(() => expect(screen.getByRole("alert")).toHaveTextContent("링크가 유효하지 않습니다"));
     expect(screen.queryByRole("navigation", { name: "문서 목록" })).not.toBeInTheDocument();
-    expect(screen.queryByRole("textbox", { name: "문서 본문" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("document", { name: "문서 본문" })).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "다시 시도" })).not.toBeInTheDocument();
   });
 
@@ -202,5 +208,62 @@ describe("LinkPage 상태·오류", () => {
 
     expect(await findTitle("결제 흐름")).toBeInTheDocument();
     await waitFor(() => expect(screen.queryByRole("button", { name: "다시 시도" })).not.toBeInTheDocument());
+  });
+});
+
+describe("LinkPage 본문 렌더 (CSP)", () => {
+  it("표·체크 목록을 그려도 style 속성이 없고 정렬은 data-align, 체크 상자는 고칠 수 없다", async () => {
+    const markdown = "| 이름 | 값 |\n|:---|---:|\n| 가 | 1 |\n\n- [x] 끝낸 일\n- [ ] 남은 일\n";
+    const { container } = renderPage("", {
+      [`GET ${API}`]: () => jsonResponse(200, docLink),
+      [`GET ${API}/docs/PAY-001`]: () => jsonResponse(200, { ...shareLinkDoc, body: markdown }),
+    });
+
+    await waitFor(() => expect(within(body()).getByRole("table")).toBeInTheDocument());
+    expect(container.querySelectorAll("[style]")).toHaveLength(0);
+    expect(document.querySelectorAll("style")).toHaveLength(0);
+    expect(within(body()).getByRole("columnheader", { name: "값" })).toHaveAttribute("data-align", "right");
+    const boxes = within(body()).getAllByRole("checkbox");
+    expect(boxes).toHaveLength(2);
+    for (const box of boxes) expect(box).toBeDisabled();
+    expect(boxes[0]).toBeChecked();
+    expect(boxes[0]).toHaveAccessibleName("체크 항목: 끝낸 일");
+  });
+});
+
+describe("LinkPage 문서 단위 오류", () => {
+  it("문서가 429이면 잠시 뒤 다시 시도하라고 알린다", async () => {
+    renderPage("?doc=PAY-002", { [`GET ${API}/docs/PAY-002`]: () => jsonResponse(429, rateLimited) });
+
+    await waitFor(() => expect(screen.getByRole("alert")).toHaveTextContent("요청이 너무 많습니다. 잠시 뒤 다시 시도하십시오"));
+    expect(screen.queryByRole("button", { name: "다시 시도" })).not.toBeInTheDocument();
+  });
+
+  it("문서를 불러오지 못하면 다시 시도가 그 문서만 다시 읽고, 성공하면 본문을 보이고 h1으로 포커스한다", async () => {
+    let fail = true;
+    const { fetchMock, user } = renderPage("", {
+      [`GET ${API}/docs/PAY-001`]: () =>
+        fail ? jsonResponse(500, { code: "INTERNAL", message: "x" }) : jsonResponse(200, shareLinkDoc),
+    });
+
+    await waitFor(() => expect(screen.getByRole("alert")).toHaveTextContent("문서를 불러오지 못했습니다"));
+    const retry = screen.getByRole("button", { name: "다시 시도" });
+    expect(retry).toHaveAccessibleDescription("문서를 불러오지 못했습니다");
+    fail = false;
+    await user.click(retry);
+
+    await waitFor(() => expect(body()).toHaveTextContent("결제는 3단계입니다."));
+    const heading = await findTitle("결제 흐름");
+    await waitFor(() => expect(heading).toHaveFocus());
+    expect(requestsTo(fetchMock, `GET ${API}`)).toBe(1);
+    expect(requestsTo(fetchMock, `GET ${API}/docs/PAY-001`)).toBe(2);
+  });
+});
+
+describe("LinkPage 탭 제목", () => {
+  it("문서를 보이면 문서 제목을 탭 제목에 넣는다", async () => {
+    renderPage();
+
+    await waitFor(() => expect(document.title).toBe("결제 흐름 — 공유 문서 — spec-app"));
   });
 });

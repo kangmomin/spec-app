@@ -1,10 +1,10 @@
 import { useQuery } from "@tanstack/react-query";
-import { useEffect, useRef, useState, type MouseEvent } from "react";
+import { useEffect, useId, useRef, useState, type MouseEvent } from "react";
 import { Button } from "@/components/ui/button";
 import { ReadOnlyDoc } from "@/features/editor/ReadOnlyDoc";
 import { STATUS_LABELS, type DocStatus } from "@/lib/docStatus";
 import { queryKeys } from "@/lib/queryKeys";
-import { getSharedDoc, getSharedLink, HttpError } from "./api";
+import { getSharedDoc, getSharedLink, HttpError, type SharedLink } from "./api";
 
 type LinkPageProps = { token: string };
 
@@ -33,6 +33,12 @@ function statusLabel(status: string): string {
   return Object.hasOwn(STATUS_LABELS, status) ? STATUS_LABELS[status as DocStatus] : status;
 }
 
+// Why: 문서 링크는 문서 1개다. 폴더 링크는 `?doc`이 없으면 목록의 첫 문서를 연다.
+function resolveDocId(data: SharedLink | undefined, requested: string | null): string | null {
+  if (!data) return null;
+  return (data.target.type === "folder" ? requested : null) ?? data.docs[0]?.docId ?? null;
+}
+
 function plainClick(event: MouseEvent<HTMLAnchorElement>): boolean {
   return event.button === 0 && !event.metaKey && !event.ctrlKey && !event.shiftKey && !event.altKey;
 }
@@ -43,22 +49,30 @@ export function LinkPage({ token }: LinkPageProps) {
   const headingRef = useRef<HTMLHeadingElement>(null);
   // Why: 문서를 바꾸면 화면 읽기 프로그램이 알 수 있게 제목으로 포커스를 옮긴다. 처음 열 때는 옮기지 않는다.
   const focusHeading = useRef(false);
+  const errorId = useId();
   const link = useQuery({ queryKey: [...queryKeys.sharedLink, token], queryFn: () => getSharedLink(token) });
+  const data = link.data;
+  const docs = data?.docs ?? [];
+  const isFolder = data?.target.type === "folder";
+  const docId = resolveDocId(data, requested);
+  const shownRef = useRef({ data, docId });
+
+  useEffect(() => {
+    shownRef.current = { data, docId };
+  });
 
   useEffect(() => {
     const onPopState = () => {
-      focusHeading.current = true;
-      setRequested(docParam());
+      const next = docParam();
+      const current = shownRef.current;
+      // Why: 보이는 문서가 그대로면 포커스를 옮기지 않는다.
+      if (resolveDocId(current.data, next) !== current.docId) focusHeading.current = true;
+      setRequested(next);
     };
     window.addEventListener("popstate", onPopState);
     return () => window.removeEventListener("popstate", onPopState);
   }, []);
 
-  const data = link.data;
-  const docs = data?.docs ?? [];
-  const isFolder = data?.target.type === "folder";
-  // Why: 문서 링크는 문서 1개다. 폴더 링크는 `?doc`이 없으면 목록의 첫 문서를 연다.
-  const docId = data ? ((isFolder ? requested : null) ?? docs[0]?.docId ?? null) : null;
   const entry = docs.find((d) => d.docId === docId) ?? null;
   const doc = useQuery({
     queryKey: [...queryKeys.sharedLink, token, "doc", docId],
@@ -110,6 +124,12 @@ export function LinkPage({ token }: LinkPageProps) {
   const shown = doc.isSuccess ? doc.data : null;
   const title = shown?.title ?? entry?.title ?? "공유 문서";
   const hasList = isFolder && docs.length > 0;
+  const shownTitle = shown?.title ?? null;
+
+  // Why: 탭·기록 목록에서 어느 문서인지 알 수 있게 한다. 경로 제목(공유 문서)은 App이 정한다.
+  useEffect(() => {
+    if (shownTitle !== null) document.title = `${shownTitle} — 공유 문서 — spec-app`;
+  }, [shownTitle]);
 
   return (
     <div className="grid gap-6">
@@ -165,11 +185,17 @@ export function LinkPage({ token }: LinkPageProps) {
             {statusLine}
           </p>
           <div role="alert" className="text-sm text-destructive">
-            {error && <p>{error}</p>}
+            {error && <p id={errorId}>{error}</p>}
           </div>
           {canRetry && (
             <div>
-              <Button type="button" variant="outline" aria-disabled={link.isFetching || doc.isFetching || undefined} onClick={retry}>
+              <Button
+                type="button"
+                variant="outline"
+                aria-disabled={link.isFetching || doc.isFetching || undefined}
+                aria-describedby={errorId}
+                onClick={retry}
+              >
                 다시 시도
               </Button>
             </div>

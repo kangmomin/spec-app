@@ -32,6 +32,7 @@ export default tseslint.config(
     files: [
       "src/features/share/**/*.{ts,tsx}",
       "src/features/editor/ReadOnlyDoc.tsx",
+      "src/features/editor/editorProps.ts",
       "src/lib/markdown.ts",
       "src/lib/editorExtensions.ts",
       "src/lib/docStatus.ts",

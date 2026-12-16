@@ -198,6 +198,19 @@ img.ProseMirror-separator {
   text-align: left;
 }
 
+/* Why: 읽기 전용 본문은 CSP 때문에 칸 정렬을 style 대신 data-align으로 그린다. */
+.doc-editor .ProseMirror [data-align="left"] {
+  text-align: left;
+}
+
+.doc-editor .ProseMirror [data-align="center"] {
+  text-align: center;
+}
+
+.doc-editor .ProseMirror [data-align="right"] {
+  text-align: right;
+}
+
 .doc-editor .ProseMirror .selectedCell::after {
   position: absolute;
   inset: 0;
