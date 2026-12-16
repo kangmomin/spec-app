@@ -46,6 +46,10 @@ pub struct Config {
     pub key_max_per_project: u32,
     pub key_fail_limit: u32,
     pub mcp_rate_limit: u32,
+    /// `/mcp` 요청의 IP별 1분 상한(key 확인 전에 센다). 기본값은 `api_rate_limit`.
+    pub mcp_ip_rate_limit: u32,
+    /// 소유자 1명이 하루에 만들 수 있는 access key 수.
+    pub key_create_daily_limit: u32,
     /// 테스트 전용 실패 주입 지점. 환경 변수로는 켤 수 없다.
     pub fault_point: Option<FaultPoint>,
 }
@@ -129,6 +133,12 @@ impl Config {
             parse_or(&get, "KEY_MAX_PER_PROJECT", 20u32, &mut bad, |n| *n > 0);
         let key_fail_limit = parse_or(&get, "KEY_FAIL_LIMIT", 30u32, &mut bad, |n| *n > 0);
         let mcp_rate_limit = parse_or(&get, "MCP_RATE_LIMIT", 120u32, &mut bad, |n| *n > 0);
+        let mcp_ip_rate_limit =
+            parse_or(&get, "MCP_IP_RATE_LIMIT", api_rate_limit, &mut bad, |n| {
+                *n > 0
+            });
+        let key_create_daily_limit =
+            parse_or(&get, "KEY_CREATE_DAILY_LIMIT", 50u32, &mut bad, |n| *n > 0);
 
         if !bad.is_empty() {
             return Err(bad);
@@ -160,6 +170,8 @@ impl Config {
             key_max_per_project,
             key_fail_limit,
             mcp_rate_limit,
+            mcp_ip_rate_limit,
+            key_create_daily_limit,
             fault_point: None,
         })
     }
@@ -366,6 +378,30 @@ mod tests {
             bad,
             vec!["KEY_MAX_PER_PROJECT", "KEY_FAIL_LIMIT", "MCP_RATE_LIMIT"]
         );
+    }
+
+    #[test]
+    fn mcp_ip_limit_follows_api_limit_and_daily_key_limit_defaults() {
+        let cfg = Config::from_lookup(lookup_from(REQUIRED)).expect("필수 값이 모두 있음");
+        assert_eq!(cfg.mcp_ip_rate_limit, cfg.api_rate_limit);
+        assert_eq!(cfg.key_create_daily_limit, 50);
+
+        let mut pairs = REQUIRED.to_vec();
+        pairs.push(("API_RATE_LIMIT", "77"));
+        let cfg = Config::from_lookup(lookup_from(&pairs)).expect("API 상한");
+        assert_eq!(cfg.mcp_ip_rate_limit, 77);
+        pairs.push(("MCP_IP_RATE_LIMIT", "9"));
+        pairs.push(("KEY_CREATE_DAILY_LIMIT", "3"));
+        let cfg = Config::from_lookup(lookup_from(&pairs)).expect("따로 준 값");
+        assert_eq!((cfg.mcp_ip_rate_limit, cfg.key_create_daily_limit), (9, 3));
+
+        let mut pairs = REQUIRED.to_vec();
+        pairs.push(("MCP_IP_RATE_LIMIT", "0"));
+        pairs.push(("KEY_CREATE_DAILY_LIMIT", "x"));
+        let bad = Config::from_lookup(lookup_from(&pairs))
+            .err()
+            .expect("0·숫자 아님은 실패");
+        assert_eq!(bad, vec!["MCP_IP_RATE_LIMIT", "KEY_CREATE_DAILY_LIMIT"]);
     }
 
     #[test]

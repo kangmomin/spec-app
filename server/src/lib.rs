@@ -58,6 +58,8 @@ pub struct AppState {
     pub link_limiter: Arc<RateLimiter>,
     pub key_fail_limiter: Arc<RateLimiter>,
     pub mcp_limiter: Arc<RateLimiter<i64>>,
+    pub mcp_ip_limiter: Arc<RateLimiter>,
+    pub key_create_limiter: Arc<RateLimiter<i64>>,
     pub transfers: Arc<projects::Transfers>,
     /// 실시간 연결·문서 방.
     pub hub: Arc<live::Hub>,
@@ -112,6 +114,16 @@ impl AppState {
             limit::WINDOW,
             limit::MAX_ENTRIES,
         ));
+        let mcp_ip_limiter = Arc::new(RateLimiter::new(
+            config.mcp_ip_rate_limit,
+            limit::WINDOW,
+            limit::MAX_ENTRIES,
+        ));
+        let key_create_limiter = Arc::new(RateLimiter::new(
+            config.key_create_daily_limit,
+            limit::DAY,
+            limit::MAX_ENTRIES,
+        ));
         Self {
             config,
             pool,
@@ -121,6 +133,8 @@ impl AppState {
             link_limiter,
             key_fail_limiter,
             mcp_limiter,
+            mcp_ip_limiter,
+            key_create_limiter,
             transfers: Arc::new(projects::Transfers::new()),
             hub,
             writes,

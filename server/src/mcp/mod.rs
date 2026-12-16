@@ -1,5 +1,7 @@
 mod tools;
 
+use std::time::Instant;
+
 use axum::body::Bytes;
 use axum::extract::{DefaultBodyLimit, FromRequest, Path as UrlPath, Request, State};
 use axum::http::{StatusCode, header};
@@ -76,6 +78,10 @@ async fn handle(
     UrlPath(project_id): UrlPath<String>,
     request: Request,
 ) -> Response {
+    // Why: key 없는 요청도 key 조회로 DB 연결을 쓰므로 조회 전에 IP별로 센다.
+    if !state.mcp_ip_limiter.check(ip, Instant::now()) {
+        return ApiError::new(ErrorCode::RateLimited).into_response();
+    }
     // Why: AI 도구는 Origin을 보내지 않는다. 브라우저 요청이 key를 써서 문서를 바꾸지 못하게 모두 거부한다.
     if request.headers().contains_key(header::ORIGIN) {
         return ApiError::with_message(ErrorCode::Forbidden, "브라우저 요청은 받지 않습니다")

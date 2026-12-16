@@ -635,6 +635,8 @@ mod tests {
             key_max_per_project: 20,
             key_fail_limit: 30,
             mcp_rate_limit: 120,
+            mcp_ip_rate_limit: 300,
+            key_create_daily_limit: 50,
             fault_point: None,
         }
     }

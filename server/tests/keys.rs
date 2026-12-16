@@ -1,5 +1,3 @@
-//! access key 관리 끝점(`/api/projects/{id}/keys`) 통합 테스트.
-
 mod common;
 
 use axum::body::Body;
@@ -235,6 +233,23 @@ async fn ct01_key_count_is_capped_per_project() {
         .await
         .unwrap();
     assert_eq!(n, 2);
+}
+
+#[tokio::test]
+#[ignore = "TEST_DATABASE_URL 필요"]
+async fn ct01_key_creation_is_capped_per_owner_per_day() {
+    let p = live_setup(|c| c.key_create_daily_limit = 2).await;
+    for n in 0..2 {
+        let r = create(&p, &p.owner, &key_body(&format!("k{n}"), "read", "7d")).await;
+        assert_eq!(r.status, StatusCode::CREATED, "{}", r.text());
+        let id = r.json()["key"]["id"].as_str().unwrap().to_string();
+        assert_eq!(revoke(&p, &p.owner, &id).await.status, StatusCode::OK);
+    }
+    assert_api_error(
+        &create(&p, &p.owner, &key_body("세 번째", "read", "7d")).await,
+        StatusCode::CONFLICT,
+        "QUOTA",
+    );
 }
 
 #[tokio::test]

@@ -172,6 +172,14 @@ async fn create(
             format!("access key는 프로젝트마다 {max}개까지 만들 수 있습니다"),
         ));
     }
+    // Why: key를 지워도 내부 사용자 행은 기록 이력 때문에 남으므로, 만들고 지우기를 되풀이해 행을 늘리지 못하게 한다.
+    if !state.key_create_limiter.check(user.user_id, Instant::now()) {
+        let daily = state.config.key_create_daily_limit;
+        return Err(ApiError::with_message(
+            ErrorCode::Quota,
+            format!("access key는 하루에 {daily}개까지 만들 수 있습니다"),
+        ));
+    }
     let (key_user,): (i64,) = sqlx::query_as(
         "INSERT INTO users (google_sub, email, name, kind) VALUES ($1, $2, $3, 'key') RETURNING id",
     )
@@ -307,10 +315,13 @@ pub(crate) async fn authenticate(
         return Err(ApiError::new(ErrorCode::RateLimited));
     }
     if stale
-        && let Err(e) = sqlx::query("UPDATE access_keys SET last_used_at = now() WHERE id = $1")
-            .bind(key_id)
-            .execute(&state.pool)
-            .await
+        && let Err(e) = sqlx::query(
+            "UPDATE access_keys SET last_used_at = now() WHERE id = $1 \
+             AND (last_used_at IS NULL OR last_used_at < now() - interval '1 minute')",
+        )
+        .bind(key_id)
+        .execute(&state.pool)
+        .await
     {
         eprintln!("key 마지막 사용 시각 갱신 실패: {e}");
     }

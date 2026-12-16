@@ -15,6 +15,7 @@ use crate::AppState;
 use crate::error::{ApiError, ErrorCode};
 
 pub const WINDOW: Duration = Duration::from_secs(60);
+pub const DAY: Duration = Duration::from_secs(24 * 60 * 60);
 pub const MAX_ENTRIES: usize = 10_000;
 
 struct Slot {

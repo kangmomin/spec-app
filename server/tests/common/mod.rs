@@ -72,6 +72,8 @@ pub fn test_config(web_dir: &TempDir) -> Config {
         key_max_per_project: 20,
         key_fail_limit: 10_000,
         mcp_rate_limit: 10_000,
+        mcp_ip_rate_limit: 10_000,
+        key_create_daily_limit: 10_000,
         fault_point: None,
     }
 }
