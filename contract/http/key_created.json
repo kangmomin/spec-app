@@ -1,0 +1,13 @@
+{
+  "key": {
+    "id": "3",
+    "name": "내 노트북 Claude",
+    "scope": "full",
+    "createdAt": "2026-12-17T03:00:00Z",
+    "expiresAt": "2027-01-16T03:00:00Z",
+    "expired": false,
+    "lastUsedAt": null
+  },
+  "secret": "spk_QQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQ",
+  "mcpUrl": "https://spec.example.com/mcp/AbCdEfGhIjKlMnOpQrStUv"
+}
