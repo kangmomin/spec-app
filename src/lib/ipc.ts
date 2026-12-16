@@ -1,12 +1,12 @@
 import type { CreatedLink, LinkExpiry, LinkTarget, ServerManifest, ShareLink } from "@/features/share/types";
 import { Channel, invoke } from "@tauri-apps/api/core";
 import { decodeFrame, encodeFrame } from "@/features/collab/frame";
+import type { DocStatus } from "./docStatus";
 
 // Why: Rust serde 구조체와 필드 이름을 맞춘다. Rust는 없는 값을 null로 보내고 필드를 생략하지 않는다.
 
-export type DocStatus = "draft" | "review" | "approved" | "undecided";
-
-export const DOC_STATUSES: readonly DocStatus[] = ["draft", "review", "approved", "undecided"];
+// Why: 웹 번들도 상태 값을 쓴다. IPC를 끌어오지 않는 순수 모듈에 두고, 기존 import가 깨지지 않게 다시 내보낸다.
+export { DOC_STATUSES, type DocStatus } from "./docStatus";
 
 export type ProjectInfo = { path: string; name: string; prefix: string; docsRoot: string };
 export type RecentProject = { path: string; name: string; openedAt: string };

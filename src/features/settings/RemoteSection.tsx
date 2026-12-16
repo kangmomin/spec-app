@@ -1,5 +1,6 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { useEffect, useId, useRef, useState, type FormEvent, type RefObject } from "react";
+import { useId, useRef, useState, type FormEvent, type RefObject } from "react";
+import { SecretField } from "@/components/SecretField";
 import {
   AlertDialog,
   AlertDialogCancel,
@@ -21,7 +22,6 @@ import {
 } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { Textarea } from "@/components/ui/textarea";
 import {
   createAccessKey,
   deleteAccessKey,
@@ -449,7 +449,7 @@ function CreatedKeyView({ created }: { created: Created }) {
           &quot;{created.name}&quot; key의 연결 문자열은 지금 1번만 보입니다. 닫으면 다시 볼 수 없습니다.
         </DialogDescription>
       </DialogHeader>
-      <SecretField text={created.connectionString} />
+      <SecretField label="연결 문자열" text={created.connectionString} />
       <CopyBlock label="다른 PC의 등록 명령" text={command} />
       <p className="text-sm text-muted-foreground">
         {EXE_PLACEHOLDER}는 다른 PC에 내려받은 연결 프로그램의 경로로 바꾸세요. Windows는 spec-app-connect.exe, Linux는
@@ -460,53 +460,5 @@ function CreatedKeyView({ created }: { created: Created }) {
         <DialogClose render={<Button type="button" />}>닫기</DialogClose>
       </DialogFooter>
     </>
-  );
-}
-
-function SecretField({ text }: { text: string }) {
-  const id = useId();
-  const fieldRef = useRef<HTMLTextAreaElement>(null);
-  const [copied, setCopied] = useState<"done" | "failed" | null>(null);
-
-  // Why: 만들기 버튼이 사라져 포커스를 잃는다. 연결 문자열 칸으로 옮겨서 화면 읽기 프로그램이 바로 읽게 한다.
-  useEffect(() => {
-    fieldRef.current?.focus();
-  }, []);
-
-  async function copy() {
-    setCopied(null);
-    try {
-      await navigator.clipboard.writeText(text);
-      setCopied("done");
-    } catch {
-      setCopied("failed");
-    }
-  }
-
-  return (
-    <div role="group" aria-labelledby={`${id}-label`} className="grid gap-1.5">
-      <Label id={`${id}-label`} htmlFor={id}>
-        연결 문자열
-      </Label>
-      <div className="flex items-start gap-2">
-        <Textarea
-          ref={fieldRef}
-          id={id}
-          value={text}
-          readOnly
-          rows={3}
-          spellCheck={false}
-          autoComplete="off"
-          onFocus={(e) => e.currentTarget.select()}
-          className="min-w-0 flex-1 resize-none font-mono break-all"
-        />
-        <Button type="button" variant="outline" onClick={() => void copy()}>
-          복사
-        </Button>
-      </div>
-      <p role="status" className="min-h-5 text-sm text-muted-foreground">
-        {copied === "done" ? "복사했습니다" : copied === "failed" ? "복사하지 못했습니다" : ""}
-      </p>
-    </div>
   );
 }

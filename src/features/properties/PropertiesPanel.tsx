@@ -4,7 +4,8 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { useTree } from "@/features/tree/useTree";
-import { DOC_STATUSES, type DocMeta, type DocStatus, type TreeNode } from "@/lib/ipc";
+import { DOC_STATUSES, STATUS_LABELS } from "@/lib/docStatus";
+import type { DocMeta, DocStatus, TreeNode } from "@/lib/ipc";
 
 export type PropertiesPanelProps = {
   meta: DocMeta;
@@ -12,13 +13,6 @@ export type PropertiesPanelProps = {
 };
 
 type ListKey = "features" | "related" | "qa";
-
-const STATUS_LABELS: Record<DocStatus, string> = {
-  draft: "초안",
-  review: "검토 중",
-  approved: "확정",
-  undecided: "미확정",
-};
 
 const STATUS_ITEMS = DOC_STATUSES.map((value) => ({ value, label: STATUS_LABELS[value] }));
 
