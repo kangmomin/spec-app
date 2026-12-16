@@ -41,6 +41,8 @@ pub struct Config {
     pub auto_record_scan_secs: u64,
     /// 연결이 없는 문서 방을 메모리에서 내리기까지의 초.
     pub live_room_idle_secs: u64,
+    pub link_max_per_project: u32,
+    pub link_fail_limit: u32,
     /// 테스트 전용 실패 주입 지점. 환경 변수로는 켤 수 없다.
     pub fault_point: Option<FaultPoint>,
 }
@@ -117,6 +119,9 @@ impl Config {
             parse_or(&get, "AUTO_RECORD_SCAN_SECS", 30u64, &mut bad, |n| *n > 0);
         let live_room_idle_secs =
             parse_or(&get, "LIVE_ROOM_IDLE_SECS", 60u64, &mut bad, |n| *n > 0);
+        let link_max_per_project =
+            parse_or(&get, "LINK_MAX_PER_PROJECT", 100u32, &mut bad, |n| *n > 0);
+        let link_fail_limit = parse_or(&get, "LINK_FAIL_LIMIT", 30u32, &mut bad, |n| *n > 0);
 
         if !bad.is_empty() {
             return Err(bad);
@@ -143,6 +148,8 @@ impl Config {
             auto_record_idle_secs,
             auto_record_scan_secs,
             live_room_idle_secs,
+            link_max_per_project,
+            link_fail_limit,
             fault_point: None,
         })
     }
@@ -314,6 +321,21 @@ mod tests {
             .err()
             .expect("0·숫자 아님은 실패");
         assert_eq!(bad, vec!["TREE_MAX_ENTRIES", "PACK_MAX_OBJECTS"]);
+    }
+
+    #[test]
+    fn link_limits_default_and_reject_zero() {
+        let cfg = Config::from_lookup(lookup_from(REQUIRED)).expect("필수 값이 모두 있음");
+        assert_eq!(cfg.link_max_per_project, 100);
+        assert_eq!(cfg.link_fail_limit, 30);
+
+        let mut pairs = REQUIRED.to_vec();
+        pairs.push(("LINK_MAX_PER_PROJECT", "0"));
+        pairs.push(("LINK_FAIL_LIMIT", "x"));
+        let bad = Config::from_lookup(lookup_from(&pairs))
+            .err()
+            .expect("0·숫자 아님은 실패");
+        assert_eq!(bad, vec!["LINK_MAX_PER_PROJECT", "LINK_FAIL_LIMIT"]);
     }
 
     #[test]

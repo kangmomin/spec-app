@@ -1077,3 +1077,59 @@ async fn app_ipc_invite_and_manifest_without_link_fail_without_requests() {
     assert_eq!(error_code(manifest), ErrorCode::NotFound);
     assert_eq!(env.fake.project_requests(), 0);
 }
+
+// ---------- 앱 IPC: 공유 링크 ----------
+
+const LINKS: &str = include_str!("../../../contract/http/links.json");
+const LINK_CREATE_REQUEST: &str = include_str!("../../../contract/http/link_create_request.json");
+const LINK_CREATED: &str = include_str!("../../../contract/http/link_created.json");
+
+#[tokio::test(flavor = "multi_thread")]
+async fn app_ipc_share_link_commands_send_method_path_body_and_return_server_body() {
+    let env = Env::start(true, true).await;
+    env.link().await;
+    let links_path = format!("/api/projects/{PROJECT_ID}/links");
+    env.fake.route(&format!("GET {links_path}"), |_| Reply::json(200, LINKS));
+    env.fake.route(&format!("POST {links_path}"), |_| Reply::json(201, LINK_CREATED));
+    env.fake.route(&format!("DELETE {links_path}/1"), |_| Reply::json(200, LINKS));
+
+    let listed = within(env.client.list_share_links(&env.root())).await.unwrap();
+    assert_eq!(listed, serde_json::from_str::<Value>(LINKS).unwrap());
+    assert_eq!(env.fake.one(&format!("GET {links_path}")).bearer(), Some(issued_token()));
+
+    let request: Value = serde_json::from_str(LINK_CREATE_REQUEST).unwrap();
+    let target: MemberTarget = serde_json::from_value(request["target"].clone()).unwrap();
+    let created = within(env.client.create_share_link(&env.root(), target, request["expires"].as_str().unwrap())).await.unwrap();
+    assert_eq!(created, serde_json::from_str::<Value>(LINK_CREATED).unwrap());
+    assert_eq!(env.fake.one(&format!("POST {links_path}")).json(), request);
+
+    let revoked = within(env.client.revoke_share_link(&env.root(), "1")).await.unwrap();
+    assert_eq!(revoked, serde_json::from_str::<Value>(LINKS).unwrap());
+    assert_eq!(env.fake.count(&format!("DELETE {links_path}/1")), 1);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn app_ipc_create_share_link_maps_quota_error() {
+    let env = Env::start(true, true).await;
+    env.link().await;
+    env.fake.route(&format!("POST /api/projects/{PROJECT_ID}/links"), |_| Reply::json(409, ERROR_QUOTA));
+    let target = MemberTarget { object_type: ObjectType::Folder, path: "결제".into() };
+
+    let created = within(env.client.create_share_link(&env.root(), target, "7d")).await;
+
+    assert_eq!(error_code(created), ErrorCode::Quota);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn app_ipc_share_links_without_link_or_bad_id_fail_without_requests() {
+    let env = Env::start(true, true).await;
+    let target = MemberTarget { object_type: ObjectType::Folder, path: "결제".into() };
+    assert_eq!(error_code(within(env.client.list_share_links(&env.root())).await), ErrorCode::NotFound);
+    assert_eq!(error_code(within(env.client.create_share_link(&env.root(), target, "7d")).await), ErrorCode::NotFound);
+    assert_eq!(error_code(within(env.client.revoke_share_link(&env.root(), "1")).await), ErrorCode::NotFound);
+
+    env.link().await;
+    let before = env.fake.project_requests();
+    assert_eq!(error_code(within(env.client.revoke_share_link(&env.root(), "../x")).await), ErrorCode::NotFound);
+    assert_eq!(env.fake.project_requests(), before);
+}

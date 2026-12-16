@@ -85,6 +85,7 @@ pub enum DocLookup<'a> {
 
 pub struct HeadIndex {
     pub head: Oid,
+    pub commit_seconds: i64,
     pub config: ProjectConfig,
     pub entries: Vec<IndexEntry>,
     /// HEAD 트리 blob 크기 합.
@@ -148,10 +149,9 @@ pub fn build_index(
     max_entries: u64,
     prev: Option<&HeadIndex>,
 ) -> Result<HeadIndex, StoreError> {
-    let tree = repo
-        .find_commit(head)
-        .and_then(|c| c.tree())
-        .map_err(store::io_error)?;
+    let commit = repo.find_commit(head).map_err(store::io_error)?;
+    let commit_seconds = commit.time().seconds();
+    let tree = commit.tree().map_err(store::io_error)?;
     let config = store::read_config_at(repo, &tree)?;
     let odb = repo.odb().map_err(store::io_error)?;
     let mut entries = Vec::new();
@@ -273,6 +273,7 @@ pub fn build_index(
         .collect();
     Ok(HeadIndex {
         head,
+        commit_seconds,
         config,
         entries,
         size,

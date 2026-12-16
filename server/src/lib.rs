@@ -6,6 +6,7 @@ pub mod error;
 pub mod google;
 pub mod invites;
 pub mod limit;
+pub mod links;
 pub mod live;
 pub mod manifest;
 pub mod members;
@@ -52,6 +53,7 @@ pub struct AppState {
     pub google: Arc<dyn IdentityProvider>,
     pub auth_limiter: Arc<RateLimiter>,
     pub api_limiter: Arc<RateLimiter>,
+    pub link_limiter: Arc<RateLimiter>,
     pub transfers: Arc<projects::Transfers>,
     /// 실시간 연결·문서 방.
     pub hub: Arc<live::Hub>,
@@ -91,12 +93,18 @@ impl AppState {
             limit::WINDOW,
             limit::MAX_ENTRIES,
         ));
+        let link_limiter = Arc::new(RateLimiter::new(
+            config.link_fail_limit,
+            limit::WINDOW,
+            limit::MAX_ENTRIES,
+        ));
         Self {
             config,
             pool,
             google,
             auth_limiter,
             api_limiter,
+            link_limiter,
             transfers: Arc::new(projects::Transfers::new()),
             hub,
             writes,
@@ -113,6 +121,7 @@ pub fn router(state: AppState) -> Router {
         .merge(manifest::routes())
         .merge(tree_ops::routes())
         .merge(records::routes())
+        .merge(links::routes())
         .merge(live::socket::routes())
         .fallback(error::not_found)
         .layer(middleware::from_fn_with_state(

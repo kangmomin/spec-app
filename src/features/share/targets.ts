@@ -1,4 +1,4 @@
-import type { ServerManifest, ShareTarget, ShareTargetOption } from "./types";
+import type { LinkTarget, ServerManifest, ShareTarget, ShareTargetOption } from "./types";
 
 export const PROJECT_LABEL = "프로젝트 전체";
 
@@ -41,4 +41,11 @@ export function shareTargets(manifest: ServerManifest): ShareTargetOption[] {
   }
   options.sort((a, b) => (a.path < b.path ? -1 : a.path > b.path ? 1 : 0));
   return [PROJECT_TARGET, ...options];
+}
+
+export type LinkTargetOption = LinkTarget & { label: string };
+
+// Why: 링크는 폴더·문서에만 만든다. 사람 절과 같은 대상 목록에서 프로젝트 전체를 뺀다.
+export function linkTargets(options: ShareTargetOption[]): LinkTargetOption[] {
+  return options.filter((o): o is LinkTargetOption => o.type !== "project");
 }

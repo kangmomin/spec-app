@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from "react";
+import { LinkPage } from "./LinkPage";
 import { LoginPage } from "./LoginPage";
 import { ProjectsPage } from "./ProjectsPage";
-import { pathOf, shareProjectId, titleOf, type Path } from "./routes";
+import { linkToken, pathOf, shareProjectId, titleOf, type Path } from "./routes";
 import { SharePage } from "./SharePage";
 
 export type { Path };
@@ -29,8 +30,10 @@ export function App() {
     return () => window.removeEventListener("popstate", onPopState);
   }, []);
 
+  // Why: 경로만 비교하고 경로가 다를 때만 바꾼다. 링크 화면의 `?doc`(search)은 그 화면이 다루므로 지우지 않는다.
   useEffect(() => {
-    if (window.location.pathname !== path) window.history.replaceState(null, "", path);
+    if (window.location.pathname === path) return;
+    window.history.replaceState(null, "", path);
   }, [path]);
 
   // Why: 화면이 바뀐 것을 화면 읽기 프로그램이 알 수 있게 새 화면의 제목으로 포커스를 옮긴다. 처음 열 때는 옮기지 않는다.
@@ -42,11 +45,16 @@ export function App() {
   }, [path]);
 
   const projectId = shareProjectId(path);
+  const token = linkToken(path);
+  // Why: 공유·권한 표는 열이 많아 다른 화면보다 넓게 둔다. 링크 화면은 왼쪽 목록과 본문을 나란히 둔다.
+  const width = token ? "max-w-5xl" : projectId ? "max-w-3xl" : "max-w-2xl";
   return (
-    // Why: 공유·권한 표는 열이 많아 다른 화면보다 넓게 둔다.
-    <main ref={mainRef} className={`mx-auto grid gap-6 px-6 py-12 ${projectId ? "max-w-3xl" : "max-w-2xl"}`}>
+    <main ref={mainRef} className={`mx-auto grid gap-6 px-6 py-12 ${width}`}>
       {path === "/login" ? (
         <LoginPage />
+      ) : token ? (
+        // Why: 링크 방문자는 로그인하지 않는다. 계정 확인(/api/me)을 하는 화면을 거치지 않는다.
+        <LinkPage key={token} token={token} />
       ) : projectId ? (
         <SharePage key={projectId} projectId={projectId} navigate={navigate} />
       ) : (

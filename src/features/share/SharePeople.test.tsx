@@ -50,6 +50,11 @@ function renderPeople({ myRole = "owner", members = [owner, folderEditor], api: 
     invite: vi.fn(async () => members),
     remove: vi.fn(async () => members),
     listTargets: vi.fn(async () => manifest),
+    listLinks: vi.fn(async () => []),
+    createLink: vi.fn(async () => {
+      throw new ShareError("UNAVAILABLE", "not used");
+    }),
+    revokeLink: vi.fn(async () => []),
     ...overrides,
   };
   const onMyAccessChanged = vi.fn();
@@ -398,6 +403,11 @@ describe("SharePeople 경합과 접근성", () => {
       invite: vi.fn(async () => [owner, folderEditor]),
       remove: vi.fn(async () => [owner, folderEditor]),
       listTargets: vi.fn(async () => manifest),
+      listLinks: vi.fn(async () => []),
+      createLink: vi.fn(async () => {
+        throw new ShareError("UNAVAILABLE", "not used");
+      }),
+      revokeLink: vi.fn(async () => []),
     };
     const user = userEvent.setup();
     const view = (role: "owner" | "admin") => (

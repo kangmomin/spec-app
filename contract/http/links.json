@@ -1,0 +1,22 @@
+[
+  {
+    "id": "1",
+    "target": {
+      "type": "folder",
+      "path": "결제"
+    },
+    "createdAt": "2026-12-16T03:00:00Z",
+    "expiresAt": "2026-12-23T03:00:00Z",
+    "expired": false
+  },
+  {
+    "id": "2",
+    "target": {
+      "type": "doc",
+      "path": "회원/로그인.md"
+    },
+    "createdAt": "2026-12-01T03:00:00Z",
+    "expiresAt": null,
+    "expired": false
+  }
+]

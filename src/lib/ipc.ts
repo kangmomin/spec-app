@@ -1,12 +1,12 @@
-import type { ServerManifest } from "@/features/share/types";
+import type { CreatedLink, LinkExpiry, LinkTarget, ServerManifest, ShareLink } from "@/features/share/types";
 import { Channel, invoke } from "@tauri-apps/api/core";
 import { decodeFrame, encodeFrame } from "@/features/collab/frame";
+import type { DocStatus } from "./docStatus";
 
 // Why: Rust serde 구조체와 필드 이름을 맞춘다. Rust는 없는 값을 null로 보내고 필드를 생략하지 않는다.
 
-export type DocStatus = "draft" | "review" | "approved" | "undecided";
-
-export const DOC_STATUSES: readonly DocStatus[] = ["draft", "review", "approved", "undecided"];
+// Why: 웹 번들도 상태 값을 쓴다. IPC를 끌어오지 않는 순수 모듈에 두고, 기존 import가 깨지지 않게 다시 내보낸다.
+export { DOC_STATUSES, type DocStatus } from "./docStatus";
 
 export type ProjectInfo = { path: string; name: string; prefix: string; docsRoot: string };
 export type RecentProject = { path: string; name: string; openedAt: string };
@@ -228,6 +228,10 @@ export const listMembers = () => invoke<Member[]>("list_members");
 export const inviteMember = (email: string, role: Role, target: { type: GrantType; path: string }) =>
   invoke<Member[]>("invite_member", { email, role, target });
 export const getServerManifest = () => invoke<ServerManifest>("get_server_manifest");
+export const listShareLinks = () => invoke<ShareLink[]>("list_share_links");
+export const createShareLink = (target: LinkTarget, expires: LinkExpiry) =>
+  invoke<CreatedLink>("create_share_link", { target, expires });
+export const revokeShareLink = (linkId: string) => invoke<ShareLink[]>("revoke_share_link", { linkId });
 export const setMemberRole = (memberId: string, role: Role) => invoke<Member[]>("set_member_role", { memberId, role });
 export const removeMember = (memberId: string) => invoke<Member[]>("remove_member", { memberId });
 

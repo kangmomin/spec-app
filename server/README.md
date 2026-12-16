@@ -21,6 +21,8 @@
 | `LIVE_ROOM_IDLE_SECS` | 아니요 | `60` | 연결이 없는 문서 방을 메모리에서 내리기까지의 시간(초) |
 | `LIVE_MAX_ROOMS` | 아니요 | `500` | 메모리에 둘 문서 방 수 상한. 넘으면 join이 `error RATE_LIMITED` |
 | `LIVE_MAX_BYTES` | 아니요 | `536870912` (512 MiB) | 모든 문서 방 상태의 바이트 합 상한. 넘으면 join이 `error RATE_LIMITED` |
+| `LINK_MAX_PER_PROJECT` | 아니요 | `100` | 프로젝트당 공유 링크 수 상한(만료된 링크 포함). 넘으면 409 `QUOTA` |
+| `LINK_FAIL_LIMIT` | 아니요 | `30` | IP별 1분 동안 허용하는 공유 링크 토큰 실패(형식 오류·없음·만료) 수. 넘으면 그 IP의 `/api/s/*`가 1분 창이 끝날 때까지 429 `RATE_LIMITED` |
 
 경로 1개의 길이는 4096 bytes(UTF-8)까지입니다. 넘으면 409 `QUOTA`입니다.
 

@@ -1,0 +1,20 @@
+{
+  "projectName": "결제 시스템",
+  "target": {
+    "type": "folder",
+    "name": "결제"
+  },
+  "recordedAt": "2026-12-16T02:55:10Z",
+  "docs": [
+    {
+      "docId": "PAY-001",
+      "path": "결제 흐름.md",
+      "title": "결제 흐름"
+    },
+    {
+      "docId": "PAY-002",
+      "path": "환불/환불 규칙.md",
+      "title": "환불 규칙"
+    }
+  ]
+}

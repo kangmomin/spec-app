@@ -43,6 +43,11 @@
 | `tree_op.json` | `POST /api/projects/{id}/tree/ops` — 본문 `{"op":"createDoc",...}`, 경로는 문서 폴더 기준 |
 | `status.json` | `GET /api/projects/{id}/status` |
 | `record_created.json`, `record_skipped.json` | `POST /api/projects/{id}/records` 201 — 빈 `skipped`는 뺀다 |
+| `link_create_request.json` | `POST /api/projects/{id}/links` 요청 본문(`expires`: `7d`·`30d`·`never`) |
+| `link_created.json` | 같은 요청 201 — `url`의 토큰 원문은 이 응답에서만 |
+| `links.json` | `GET /api/projects/{id}/links` 200, `DELETE …/links/{linkId}` 200 — 만든 순, 시각은 RFC 3339 UTC |
+| `share_link.json` | `GET /api/s/{token}` 200(로그인 없음) — `path`는 링크 대상 기준 상대 경로, `target.name`은 대상의 마지막 이름 |
+| `share_link_doc.json` | `GET /api/s/{token}/docs/{docId}` 200 — `body`는 front matter를 뺀 Markdown, `version`은 없으면 null |
 
 ## 오류 코드
 

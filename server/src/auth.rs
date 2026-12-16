@@ -588,6 +588,8 @@ mod tests {
             auto_record_idle_secs: 300,
             auto_record_scan_secs: 30,
             live_room_idle_secs: 60,
+            link_max_per_project: 100,
+            link_fail_limit: 30,
             fault_point: None,
         }
     }

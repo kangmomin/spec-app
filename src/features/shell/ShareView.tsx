@@ -1,6 +1,7 @@
 import { useId, useRef } from "react";
 import { Button } from "@/components/ui/button";
 import { useApplyServerLink, useServerLink } from "@/features/server/useServerLink";
+import { ShareLinks } from "@/features/share/ShareLinks";
 import { SharePeople } from "@/features/share/SharePeople";
 import { appShareApi } from "./appShareApi";
 import { shareAccess } from "./shareAccess";
@@ -37,12 +38,23 @@ export function ShareView() {
           </Button>
         </div>
       ) : access ? (
-        <SharePeople
-          api={appShareApi}
-          myRole={access.role}
-          onMyAccessChanged={() => void refresh()}
-          queryScope={access.projectId}
-        />
+        <>
+          <SharePeople
+            api={appShareApi}
+            myRole={access.role}
+            onMyAccessChanged={() => void refresh()}
+            queryScope={access.projectId}
+          />
+          {/* Why: 링크는 서버가 소유자에게만 허락한다. 관리자에게는 절을 그리지 않고 목록도 읽지 않는다. */}
+          {access.role === "owner" && (
+            <ShareLinks
+              key={access.projectId}
+              api={appShareApi}
+              onMyAccessChanged={() => void refresh()}
+              queryScope={access.projectId}
+            />
+          )}
+        </>
       ) : (
         <p className="text-sm text-muted-foreground">이 프로젝트의 사람을 관리할 권한이 없습니다</p>
       )}

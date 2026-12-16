@@ -28,7 +28,16 @@ export default tseslint.config(
   },
   {
     // Why: 공유·권한 화면은 앱과 웹이 같이 쓴다. 앱 전용 런타임이 들어가면 웹 번들이 깨진다. 타입만은 허용한다.
-    files: ["src/features/share/**/*.{ts,tsx}"],
+    // Why: 웹 링크 화면이 쓰는 읽기 전용 본문·Markdown 변환기·상태 상수·값 칸도 같은 이유로 막는다.
+    files: [
+      "src/features/share/**/*.{ts,tsx}",
+      "src/features/editor/ReadOnlyDoc.tsx",
+      "src/features/editor/editorProps.ts",
+      "src/lib/markdown.ts",
+      "src/lib/editorExtensions.ts",
+      "src/lib/docStatus.ts",
+      "src/components/SecretField.tsx",
+    ],
     rules: {
       "@typescript-eslint/no-restricted-imports": [
         "error",

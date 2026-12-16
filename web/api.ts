@@ -1,4 +1,12 @@
-import { ShareError, type ServerManifest, type ShareApi } from "@/features/share/types";
+import {
+  ShareError,
+  type CreatedLink,
+  type LinkExpiry,
+  type LinkTarget,
+  type ServerManifest,
+  type ShareApi,
+  type ShareLink,
+} from "@/features/share/types";
 
 export type Me = { email: string; name: string };
 
@@ -106,4 +114,61 @@ export function inviteMember(projectId: string, email: string, role: MemberRole,
 
 export function removeMember(projectId: string, memberId: string): Promise<Member[]> {
   return shareRequest("DELETE", `${projectUrl(projectId)}/members/${encodeURIComponent(memberId)}`);
+}
+
+export function listLinks(projectId: string): Promise<ShareLink[]> {
+  return shareRequest("GET", `${projectUrl(projectId)}/links`);
+}
+
+export function createLink(projectId: string, target: LinkTarget, expires: LinkExpiry): Promise<CreatedLink> {
+  return shareRequest("POST", `${projectUrl(projectId)}/links`, { target, expires });
+}
+
+export function revokeLink(projectId: string, linkId: string): Promise<ShareLink[]> {
+  return shareRequest("DELETE", `${projectUrl(projectId)}/links/${encodeURIComponent(linkId)}`);
+}
+
+export type SharedLink = {
+  projectName: string;
+  target: { type: "folder" | "doc"; name: string };
+  recordedAt: string;
+  docs: { docId: string; path: string; title: string }[];
+};
+
+export type SharedDoc = {
+  docId: string;
+  path: string;
+  title: string;
+  status: string;
+  version: string | null;
+  body: string;
+  recordedAt: string;
+};
+
+// Why: 링크 방문자는 로그인하지 않는다. 세션 쿠키를 보내지 않고, 오류 문구에 토큰을 남기지 않는다.
+async function publicRequest<T>(url: string, label: string): Promise<T> {
+  let response: Response;
+  try {
+    response = await fetch(url, { credentials: "omit", headers: { Accept: "application/json" } });
+  } catch {
+    throw new HttpError(label, 0);
+  }
+  if (!response.ok) throw new HttpError(label, response.status);
+  try {
+    return (await response.json()) as T;
+  } catch {
+    throw new HttpError(label, 0);
+  }
+}
+
+function sharedUrl(token: string): string {
+  return `/api/s/${encodeURIComponent(token)}`;
+}
+
+export function getSharedLink(token: string): Promise<SharedLink> {
+  return publicRequest(sharedUrl(token), "GET /api/s/***");
+}
+
+export function getSharedDoc(token: string, docId: string): Promise<SharedDoc> {
+  return publicRequest(`${sharedUrl(token)}/docs/${encodeURIComponent(docId)}`, "GET /api/s/***/docs");
 }

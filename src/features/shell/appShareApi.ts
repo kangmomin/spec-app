@@ -1,5 +1,14 @@
 import { ShareError, type ShareApi } from "@/features/share/types";
-import { getServerManifest, inviteMember, listMembers, removeMember, toAppError } from "@/lib/ipc";
+import {
+  createShareLink,
+  getServerManifest,
+  inviteMember,
+  listMembers,
+  listShareLinks,
+  removeMember,
+  revokeShareLink,
+  toAppError,
+} from "@/lib/ipc";
 
 async function call<T>(run: () => Promise<T>): Promise<T> {
   try {
@@ -16,4 +25,7 @@ export const appShareApi: ShareApi = {
   invite: (email, role, target) => call(() => inviteMember(email, role, target)),
   remove: (memberId) => call(() => removeMember(memberId)),
   listTargets: () => call(getServerManifest),
+  listLinks: () => call(listShareLinks),
+  createLink: (target, expires) => call(() => createShareLink(target, expires)),
+  revokeLink: (linkId) => call(() => revokeShareLink(linkId)),
 };
