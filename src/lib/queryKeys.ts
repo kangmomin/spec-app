@@ -12,5 +12,6 @@ export const queryKeys = {
   serverLink: ["serverLink"] as const,
   serverProjects: ["serverProjects"] as const,
   members: ["members"] as const,
+  share: ["share"] as const,
   sync: ["sync"] as const,
 };

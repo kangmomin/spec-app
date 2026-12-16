@@ -26,4 +26,20 @@ export default tseslint.config(
       ],
     },
   },
+  {
+    // Why: 공유·권한 화면은 앱과 웹이 같이 쓴다. 앱 전용 런타임이 들어가면 웹 번들이 깨진다. 타입만은 허용한다.
+    files: ["src/features/share/**/*.{ts,tsx}"],
+    rules: {
+      "@typescript-eslint/no-restricted-imports": [
+        "error",
+        {
+          paths: [{ name: "@/lib/ipc", allowTypeImports: true }],
+          patterns: [
+            { group: ["@tauri-apps/*"], allowTypeImports: true },
+            { group: ["@/features/server/*"], allowTypeImports: true },
+          ],
+        },
+      ],
+    },
+  },
 );

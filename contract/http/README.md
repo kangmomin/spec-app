@@ -15,6 +15,8 @@
 | `access.json` | `GET /api/projects/{id}/access` | 200 |
 | `files.json` | `GET /api/projects/{id}/files` | 200 |
 | `members.json` | `GET·POST·DELETE /api/projects/{id}/members` | 200 / 201 |
+| `members_invite_folder.json` | `POST /api/projects/{id}/members` 요청 본문 (폴더 대상) | - |
+| `error_bad_request.json` | `POST /api/projects/{id}/members` 등 형식 오류 | 400 |
 | `error_quota.json` | `POST /api/projects/check`, `POST /api/projects` | 409 |
 
 앱 loopback 콜백 쿼리: 성공 `code`, `state` / 실패 `error`(`cancelled`·`email`·`google`·`rate`), `state`.
