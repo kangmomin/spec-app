@@ -5,7 +5,7 @@ type KeyOp = "keyList" | "keyCreate" | "keyRevoke";
 
 const UNREACHABLE = "서버에 연결할 수 없습니다";
 // Why: 서버의 이름 검사(1~40자, 제어 문자 금지)와 같은 규칙이다. 보내기 전 검사와 서버 거절이 같은 문구로 보인다.
-export const KEY_NAME_MESSAGE = "이름은 1~40자로 쓰세요. 줄바꿈·탭은 쓸 수 없습니다";
+export const KEY_NAME_MESSAGE = "이름은 1~40자로 쓰십시오. 줄바꿈·탭은 쓸 수 없습니다";
 
 function isKeyOp(op: ShareOp): op is KeyOp {
   return op === "keyList" || op === "keyCreate" || op === "keyRevoke";

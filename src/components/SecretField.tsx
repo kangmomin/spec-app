@@ -44,7 +44,8 @@ export function SecretField({ label, text, autoFocus = true }: SecretFieldProps)
           onFocus={(e) => e.currentTarget.select()}
           className="min-w-0 flex-1 resize-none font-mono break-all"
         />
-        <Button type="button" variant="outline" onClick={() => void copy()}>
+        {/* Why: 칸마다 같은 `복사` 이름이다. 어느 칸을 복사하는지 칸 이름으로 설명한다. */}
+        <Button type="button" variant="outline" aria-describedby={`${id}-label`} onClick={() => void copy()}>
           복사
         </Button>
       </div>

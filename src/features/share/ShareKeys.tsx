@@ -1,9 +1,8 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { useId, useRef, useState, type FormEvent, type RefObject } from "react";
+import { useEffect, useId, useRef, useState, type FormEvent, type RefObject } from "react";
 import { SecretField } from "@/components/SecretField";
 import {
   AlertDialog,
-  AlertDialogCancel,
   AlertDialogContent,
   AlertDialogDescription,
   AlertDialogFooter,
@@ -98,6 +97,8 @@ export function ShareKeys({ api, queryScope, onMyAccessChanged, headingLevel = 3
   // Why: 닫히는 동안에도 확인 대화상자가 key 이름을 그려야 하므로 open과 key를 따로 둔다.
   const [deleting, setDeleting] = useState<{ key: ShareKey; open: boolean } | null>(null);
   const [deleteBusy, setDeleteBusy] = useState(false);
+  // Why: 확인 대화상자가 열린 동안 뒤의 절은 화면 읽기 프로그램에서 숨는다. 결과는 닫힌 뒤에 절에 넣는다.
+  const deleteResultRef = useRef<{ notice: string; error: string } | null>(null);
 
   async function addCreated(key: ShareKey) {
     // Why: 앞선 오류 뒤 다시 읽기가 진행 중이면, 늦게 끝난 옛 목록이 이 결과를 덮는다.
@@ -125,19 +126,19 @@ export function ShareKeys({ api, queryScope, onMyAccessChanged, headingLevel = 3
     if (deleteBusy) return;
     setDeleteBusy(true);
     setError("");
-    setNotice("access key를 삭제하는 중입니다");
+    setNotice("");
+    deleteResultRef.current = null;
     const before = keys.data ?? [];
     let after: ShareKey[] | null = null;
     try {
       const next = await api.revokeKey(key.id);
       await queryClient.cancelQueries({ queryKey: keysKey });
       queryClient.setQueryData(keysKey, next);
-      setNotice(`${key.name} key를 삭제했습니다`);
+      deleteResultRef.current = { notice: `${key.name} key를 삭제했습니다`, error: "" };
       after = next;
     } catch (e) {
       const code = shareErrorCode(e);
-      setNotice("");
-      setError(shareErrorMessage(code, "keyRevoke"));
+      deleteResultRef.current = { notice: "", error: shareErrorMessage(code, "keyRevoke") };
       if (code === "FORBIDDEN") onMyAccessChanged?.();
       if (code === "NOT_FOUND" || code === "FORBIDDEN") {
         const result = await keys.refetch();
@@ -152,6 +153,18 @@ export function ShareKeys({ api, queryScope, onMyAccessChanged, headingLevel = 3
       afterDeleteRef.current = (nextId ? deleteButtons.current.get(nextId) : undefined) ?? createRef.current;
     }
     setDeleting((d) => d && { ...d, open: false });
+  }
+
+  function closeDelete() {
+    if (!deleteBusy) setDeleting((d) => d && { ...d, open: false });
+  }
+
+  function showDeleteResult(open: boolean) {
+    const result = deleteResultRef.current;
+    if (open || !result) return;
+    deleteResultRef.current = null;
+    setNotice(result.notice);
+    setError(result.error);
   }
 
   function retryKeys() {
@@ -229,8 +242,9 @@ export function ShareKeys({ api, queryScope, onMyAccessChanged, headingLevel = 3
       <AlertDialog
         open={deleting?.open ?? false}
         onOpenChange={(next) => {
-          if (!next && !deleteBusy) setDeleting((d) => d && { ...d, open: false });
+          if (!next) closeDelete();
         }}
+        onOpenChangeComplete={showDeleteResult}
       >
         <AlertDialogContent finalFocus={() => afterDeleteRef.current ?? openerRef.current ?? true}>
           {deleting && (
@@ -241,12 +255,19 @@ export function ShareKeys({ api, queryScope, onMyAccessChanged, headingLevel = 3
                   &quot;{deleting.key.name}&quot; key를 삭제합니다. 이 key를 쓰는 AI 도구는 바로 연결이 끊깁니다
                 </AlertDialogDescription>
               </AlertDialogHeader>
+              <p role="status" className="min-h-5 text-sm text-muted-foreground">
+                {deleteBusy ? "access key를 삭제하는 중입니다" : ""}
+              </p>
               <AlertDialogFooter>
-                <AlertDialogCancel disabled={deleteBusy}>취소</AlertDialogCancel>
+                {/* Why: 누른 버튼이 사용 불가로 바뀌어도 포커스를 지킨다. Close는 이 속성이 없어 일반 버튼으로 닫는다. */}
+                <Button type="button" variant="outline" disabled={deleteBusy} focusableWhenDisabled onClick={closeDelete}>
+                  취소
+                </Button>
                 <Button
                   variant="destructive"
                   className="bg-red-700 text-white hover:bg-red-800 focus-visible:border-ring focus-visible:ring-ring/50"
                   disabled={deleteBusy}
+                  focusableWhenDisabled
                   onClick={() => void confirmDelete(deleting.key)}
                 >
                   삭제
@@ -270,58 +291,60 @@ type KeyTableProps = {
 
 function KeyTable({ idPrefix, headingId, keys, deleteButtons, onDelete }: KeyTableProps) {
   return (
-    <table aria-labelledby={headingId} className="w-full text-sm">
-      <thead className="text-left text-muted-foreground">
-        <tr>
-          <th scope="col" className="py-1 font-medium">
-            이름
-          </th>
-          <th scope="col" className="py-1 font-medium">
-            권한
-          </th>
-          <th scope="col" className="py-1 font-medium">
-            만료
-          </th>
-          <th scope="col" className="py-1 font-medium">
-            마지막 사용
-          </th>
-          <th scope="col" className="py-1 font-medium">
-            <span className="sr-only">작업</span>
-          </th>
-        </tr>
-      </thead>
-      <tbody>
-        {keys.map((key) => {
-          const nameId = `${idPrefix}-key-${key.id}`;
-          return (
-            <tr key={key.id} className="border-t align-middle">
-              <th id={nameId} scope="row" className="py-2 pr-2 text-left font-normal break-all">
-                {key.name}
-              </th>
-              <td className="py-2 pr-2">{SCOPE_LABEL[key.scope]}</td>
-              <td className="py-2 pr-2">{expiryText(key)}</td>
-              <td className="py-2 pr-2">{key.lastUsedAt ? localDate(key.lastUsedAt) : "사용 기록 없음"}</td>
-              <td className="py-2 text-right">
-                <Button
-                  ref={(el: HTMLButtonElement | null) => {
-                    if (el) deleteButtons.set(key.id, el);
-                    else deleteButtons.delete(key.id);
-                  }}
-                  type="button"
-                  variant="outline"
-                  size="sm"
-                  // Why: 행마다 같은 `삭제` 이름이다. 어느 key를 삭제하는지 행의 이름 칸으로 설명한다.
-                  aria-describedby={nameId}
-                  onClick={(e) => onDelete(key, e.currentTarget)}
-                >
-                  삭제
-                </Button>
-              </td>
-            </tr>
-          );
-        })}
-      </tbody>
-    </table>
+    <div className="overflow-x-auto">
+      <table aria-labelledby={headingId} className="w-full text-sm">
+        <thead className="text-left text-muted-foreground">
+          <tr>
+            <th scope="col" className="py-1 font-medium">
+              이름
+            </th>
+            <th scope="col" className="py-1 font-medium">
+              권한
+            </th>
+            <th scope="col" className="py-1 font-medium">
+              만료
+            </th>
+            <th scope="col" className="py-1 font-medium">
+              마지막 사용
+            </th>
+            <th scope="col" className="py-1 font-medium">
+              <span className="sr-only">작업</span>
+            </th>
+          </tr>
+        </thead>
+        <tbody>
+          {keys.map((key) => {
+            const nameId = `${idPrefix}-key-${key.id}`;
+            return (
+              <tr key={key.id} className="border-t align-middle">
+                <th id={nameId} scope="row" className="py-2 pr-2 text-left font-normal break-all">
+                  {key.name}
+                </th>
+                <td className="py-2 pr-2">{SCOPE_LABEL[key.scope]}</td>
+                <td className="py-2 pr-2">{expiryText(key)}</td>
+                <td className="py-2 pr-2">{key.lastUsedAt ? localDate(key.lastUsedAt) : "사용 기록 없음"}</td>
+                <td className="py-2 text-right">
+                  <Button
+                    ref={(el: HTMLButtonElement | null) => {
+                      if (el) deleteButtons.set(key.id, el);
+                      else deleteButtons.delete(key.id);
+                    }}
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    // Why: 행마다 같은 `삭제` 이름이다. 어느 key를 삭제하는지 행의 이름 칸으로 설명한다.
+                    aria-describedby={nameId}
+                    onClick={(e) => onDelete(key, e.currentTarget)}
+                  >
+                    삭제
+                  </Button>
+                </td>
+              </tr>
+            );
+          })}
+        </tbody>
+      </table>
+    </div>
   );
 }
 
@@ -350,7 +373,11 @@ function CreateKeyDialog({ api, triggerRef, onCreated, onForbidden }: CreateKeyD
         // Why: key는 다시 볼 수 없다. 바깥을 잘못 눌러 닫히지 않게 한다.
         disablePointerDismissal
       >
-        <DialogContent showCloseButton={false} className="sm:max-w-lg" finalFocus={() => triggerRef.current ?? true}>
+        <DialogContent
+          showCloseButton={false}
+          className="max-h-[calc(100dvh-2rem)] overflow-y-auto sm:max-w-lg"
+          finalFocus={() => triggerRef.current ?? true}
+        >
           <CreateKeyBody api={api} busy={busy} setBusy={setBusy} onCreated={onCreated} onForbidden={onForbidden} />
         </DialogContent>
       </Dialog>
@@ -392,13 +419,19 @@ function CreateKeyForm({ api, busy, setBusy, onForbidden, onDone }: CreateKeyFor
   const nameId = `${id}-name`;
   const hintId = `${id}-hint`;
   const invalidId = `${id}-invalid`;
+  const nameRef = useRef<HTMLInputElement>(null);
+
+  function showInvalid(message: string) {
+    setInvalid(message);
+    nameRef.current?.focus();
+  }
 
   async function submit(event: FormEvent) {
     event.preventDefault();
     if (busy) return;
     const problem = nameProblem(name);
     if (problem) {
-      setInvalid(problem);
+      showInvalid(problem);
       return;
     }
     setBusy(true);
@@ -409,7 +442,9 @@ function CreateKeyForm({ api, busy, setBusy, onForbidden, onDone }: CreateKeyFor
       created = await api.createKey(name.trim(), scope, expires);
     } catch (e) {
       const code = shareErrorCode(e);
-      setError(shareErrorMessage(code, "keyCreate"));
+      // Why: 서버가 이름을 거절하면 보내기 전 검사와 같이 이름 칸의 오류로 보인다.
+      if (code === "INVALID_INPUT") showInvalid(KEY_NAME_MESSAGE);
+      else setError(shareErrorMessage(code, "keyCreate"));
       if (code === "FORBIDDEN") onForbidden();
       return;
     } finally {
@@ -427,6 +462,7 @@ function CreateKeyForm({ api, busy, setBusy, onForbidden, onDone }: CreateKeyFor
       <div className="grid gap-2">
         <Label htmlFor={nameId}>이름</Label>
         <Input
+          ref={nameRef}
           id={nameId}
           value={name}
           onChange={(e) => {
@@ -439,7 +475,7 @@ function CreateKeyForm({ api, busy, setBusy, onForbidden, onDone }: CreateKeyFor
           aria-describedby={invalid ? `${invalidId} ${hintId}` : hintId}
         />
         <p id={hintId} className="text-sm text-muted-foreground">
-          1~40자. key를 쓸 AI 도구를 알아보기 쉬운 이름을 쓰세요 (예: 내 노트북 Claude).
+          1~40자. key를 쓸 AI 도구를 알아보기 쉬운 이름을 쓰십시오 (예: 내 노트북 Claude).
         </p>
         {invalid && (
           <p id={invalidId} role="alert" className="text-sm text-destructive">
@@ -459,7 +495,7 @@ function CreateKeyForm({ api, busy, setBusy, onForbidden, onDone }: CreateKeyFor
               checked={scope === option.value}
               onChange={() => setScope(option.value)}
               aria-describedby={`${id}-${option.value}-description`}
-              className="mt-0.5 size-4 accent-primary outline-none focus-visible:ring-3 focus-visible:ring-ring/50"
+              className="mt-0.5 size-4 accent-primary focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
             />
             <div className="grid gap-1">
               <Label htmlFor={`${id}-${option.value}`}>{SCOPE_LABEL[option.value]}</Label>
@@ -482,7 +518,7 @@ function CreateKeyForm({ api, busy, setBusy, onForbidden, onDone }: CreateKeyFor
                 value={option.value}
                 checked={expires === option.value}
                 onChange={() => setExpires(option.value)}
-                className="size-4 accent-primary outline-none focus-visible:ring-3 focus-visible:ring-ring/50"
+                className="size-4 accent-primary focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
               />
               <Label htmlFor={`${id}-expires-${option.value}`}>{option.label}</Label>
             </div>
@@ -494,6 +530,9 @@ function CreateKeyForm({ api, busy, setBusy, onForbidden, onDone }: CreateKeyFor
           {error}
         </p>
       )}
+      <p role="status" className="text-sm text-muted-foreground">
+        {busy ? "access key를 만드는 중입니다" : ""}
+      </p>
       <DialogFooter>
         <DialogClose render={<Button type="button" variant="outline" disabled={busy} />}>취소</DialogClose>
         <Button type="submit" disabled={busy} focusableWhenDisabled className="data-disabled:opacity-50">
@@ -505,15 +544,23 @@ function CreateKeyForm({ api, busy, setBusy, onForbidden, onDone }: CreateKeyFor
 }
 
 function CreatedKeyView({ created }: { created: CreatedKey }) {
+  const titleRef = useRef<HTMLHeadingElement>(null);
   const command = `claude mcp add --transport http spec-app ${created.mcpUrl} --header "Authorization: Bearer ${created.secret}"`;
+
+  // Why: 만들기 버튼이 사라져 포커스를 잃는다. 제목으로 옮겨서 제목과 경고부터 읽게 한다.
+  useEffect(() => {
+    titleRef.current?.focus();
+  }, []);
 
   return (
     <>
       <DialogHeader>
-        <DialogTitle>access key를 만들었습니다</DialogTitle>
+        <DialogTitle ref={titleRef} tabIndex={-1} className="outline-none">
+          access key를 만들었습니다
+        </DialogTitle>
         <DialogDescription>이 창을 닫으면 key를 다시 볼 수 없습니다</DialogDescription>
       </DialogHeader>
-      <SecretField label="주소" text={created.mcpUrl} />
+      <SecretField label="주소" text={created.mcpUrl} autoFocus={false} />
       <SecretField label="key" text={created.secret} autoFocus={false} />
       <SecretField label="연결 예시" text={command} autoFocus={false} />
       <p className="rounded-lg border border-amber-600/40 bg-amber-500/5 p-3 text-sm">

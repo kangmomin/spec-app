@@ -11,7 +11,7 @@ import { ShareError, type CreatedKey, type ShareApi, type ShareKey } from "./typ
 const keys = keysCase as ShareKey[];
 const created = keyCreated as CreatedKey;
 const COMMAND = `claude mcp add --transport http spec-app ${created.mcpUrl} --header "Authorization: Bearer ${created.secret}"`;
-const NAME_MESSAGE = "이름은 1~40자로 쓰세요. 줄바꿈·탭은 쓸 수 없습니다";
+const NAME_MESSAGE = "이름은 1~40자로 쓰십시오. 줄바꿈·탭은 쓸 수 없습니다";
 
 const expiredKey: ShareKey = {
   id: "5",
@@ -135,6 +135,12 @@ describe("ShareKeys 절", () => {
     expect(rowOf("검토용")).toBeInTheDocument();
   });
 
+  it("목록 표는 가로로 넘치면 스크롤하는 영역 안에 있다", async () => {
+    renderKeys();
+
+    expect((await screen.findByRole("table")).parentElement).toHaveClass("overflow-x-auto");
+  });
+
   it("상태·오류 영역은 처음부터 그려 둔다", async () => {
     renderKeys();
     await screen.findByRole("table");
@@ -183,7 +189,7 @@ describe("ShareKeys 만들기", () => {
     expect(within(shown).getByRole("textbox", { name: "key" })).toHaveValue(created.secret);
     expect(within(shown).getByRole("textbox", { name: "연결 예시" })).toHaveValue(COMMAND);
     expect(within(shown).getByText("이 명령을 실행하면 key가 명령 기록과 AI 도구 설정 파일에 남습니다")).toBeInTheDocument();
-    await waitFor(() => expect(address).toHaveFocus());
+    await waitFor(() => expect(within(shown).getByRole("heading", { name: "access key를 만들었습니다" })).toHaveFocus());
     // Why: 대화상자가 열려 있는 동안 뒤의 절은 접근성 트리에서 숨는다.
     const table = screen.getByRole("table", { hidden: true });
     await waitFor(() => expect(within(table).getAllByRole("row", { hidden: true })).toHaveLength(3));
@@ -203,6 +209,25 @@ describe("ShareKeys 만들기", () => {
     const command = within(shown).getByRole("group", { name: "연결 예시" });
     await user.click(within(command).getByRole("button", { name: "복사" }));
     expect(await navigator.clipboard.readText()).toBe(COMMAND);
+  });
+
+  it("복사 버튼은 칸 이름을 설명으로 갖는다", async () => {
+    const { user } = renderKeys();
+    await submitName(user, await openForm(user), "노트북");
+    const shown = await screen.findByRole("dialog", { name: "access key를 만들었습니다" });
+
+    const copyOf = (label: string) =>
+      within(within(shown).getByRole("group", { name: label })).getByRole("button", { name: "복사" });
+    expect(copyOf("key")).toHaveAccessibleDescription("key");
+    expect(copyOf("연결 예시")).toHaveAccessibleDescription("연결 예시");
+  });
+
+  it("결과 대화상자는 화면 높이를 넘으면 안에서 스크롤한다", async () => {
+    const { user } = renderKeys();
+    await submitName(user, await openForm(user), "노트북");
+    const shown = await screen.findByRole("dialog", { name: "access key를 만들었습니다" });
+
+    expect(shown).toHaveClass("max-h-[calc(100dvh-2rem)]", "overflow-y-auto");
   });
 
   it("결과를 닫으면 key 만들기로 포커스하고 key는 화면·Query 캐시에 남지 않는다", async () => {
@@ -256,6 +281,45 @@ describe("ShareKeys 만들기", () => {
     await user.clear(name);
     await user.type(name, "노트북");
     expect(name).not.toHaveAttribute("aria-invalid");
+  });
+
+  it("이름 오류이면 이름 칸으로 포커스한다", async () => {
+    const { user } = renderKeys();
+    const form = await openForm(user);
+
+    await user.click(within(form).getByRole("button", { name: "만들기" }));
+
+    expect(within(form).getByRole("textbox", { name: "이름" })).toHaveFocus();
+  });
+
+  it("서버가 이름을 거절하면 이름 칸에 오류를 연결하고 포커스한다", async () => {
+    const { user } = renderKeys({
+      createKey: vi.fn(async () => {
+        throw new ShareError("INVALID_INPUT", "x");
+      }),
+    });
+    const form = await openForm(user);
+    const name = within(form).getByRole("textbox", { name: "이름" });
+
+    await submitName(user, form, "노트북");
+
+    await waitFor(() => expect(name).toHaveAttribute("aria-invalid", "true"));
+    expect(name).toHaveAccessibleDescription(new RegExp(NAME_MESSAGE));
+    expect(name).toHaveFocus();
+  });
+
+  it("만드는 중이면 대화상자 안 status로 알린다", async () => {
+    const pending = deferred<CreatedKey>();
+    const { user } = renderKeys({ createKey: vi.fn(() => pending.promise) });
+    const form = await openForm(user);
+    const status = within(form).getByRole("status");
+    expect(status).toBeEmptyDOMElement();
+
+    await submitName(user, form, "노트북");
+    expect(status).toHaveTextContent("access key를 만드는 중입니다");
+
+    await act(async () => pending.resolve(created));
+    expect(await screen.findByRole("dialog", { name: "access key를 만들었습니다" })).toBeInTheDocument();
   });
 
   it("만드는 중에는 다시 눌러도 1번만 보낸다", async () => {
@@ -358,6 +422,29 @@ describe("ShareKeys 삭제", () => {
 
     await waitFor(() => expect(createButton()).toHaveFocus());
     expect(await screen.findByText("만든 access key가 없습니다")).toBeInTheDocument();
+  });
+
+  it("삭제 중 문구는 확인 대화상자 안에, 결과는 닫힌 뒤 절의 status에 보이고 버튼은 포커스를 잃지 않는다", async () => {
+    const pending = deferred<ShareKey[]>();
+    const { user } = renderKeys({ revokeKey: vi.fn(() => pending.promise) });
+    await screen.findByRole("table");
+
+    await user.click(deleteOf("검토용"));
+    const confirm = await screen.findByRole("alertdialog", { name: "access key를 삭제하시겠습니까?" });
+    const remove = within(confirm).getByRole("button", { name: "삭제" });
+    await user.click(remove);
+
+    expect(within(confirm).getByRole("status")).toHaveTextContent("access key를 삭제하는 중입니다");
+    expect(screen.getByRole("region", { name: "access key (AI 도구)", hidden: true })).not.toHaveTextContent(
+      "access key를 삭제하는 중입니다",
+    );
+    expect(remove).toHaveFocus();
+    expect(remove).toHaveAttribute("aria-disabled", "true");
+    expect(within(confirm).getByRole("button", { name: "취소" })).toHaveAttribute("aria-disabled", "true");
+
+    await act(async () => pending.resolve([keys[1]]));
+    await waitFor(() => expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument());
+    await waitFor(() => expect(statusRegion()).toHaveTextContent("검토용 key를 삭제했습니다"));
   });
 
   it("삭제 NOT_FOUND이면 이미 삭제된 key라고 알리고 다시 읽은 목록의 다음 삭제 버튼으로 포커스한다", async () => {
