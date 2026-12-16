@@ -6,6 +6,8 @@ use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 
 use axum::extract::{Path as UrlPath, State};
+use axum::http::header;
+use axum::response::IntoResponse;
 use axum::routing::{get, post};
 use axum::{Json, Router};
 use base64::Engine;
@@ -400,6 +402,21 @@ impl HeadCache {
 
     /// 지금 `main`의 색인. head가 바뀌었으면 새로 만든다.
     pub async fn get(&self, config: &Config, project_id: &str) -> Result<Arc<HeadIndex>, ApiError> {
+        // Why: 다른 끝점은 색인 실패를 계속 500으로 두고, 상한 초과를 구분하는 쪽은 `get_classified`만 쓴다.
+        self.get_classified(config, project_id)
+            .await
+            .map_err(|e| match e.code {
+                ErrorCode::Quota => internal("HEAD 색인을 만들지 못했습니다", "상한 초과"),
+                _ => e,
+            })
+    }
+
+    /// `get`과 같지만 상한 초과(`StoreError::Quota`)를 `QUOTA` 응답으로 그대로 돌려준다.
+    pub async fn get_classified(
+        &self,
+        config: &Config,
+        project_id: &str,
+    ) -> Result<Arc<HeadIndex>, ApiError> {
         let dir = repo_dir(config, project_id);
         let prev = self.cached(project_id);
         let max = config.tree_max_entries;
@@ -422,7 +439,10 @@ impl HeadCache {
             })
             .await
             .map_err(|e| internal("색인 작업 실패", e))?
-            .map_err(|e| internal("HEAD 색인을 만들지 못했습니다", format!("{e:?}")))?;
+            .map_err(|e| match e {
+                StoreError::Quota(m) => ApiError::with_message(ErrorCode::Quota, m),
+                e => internal("HEAD 색인을 만들지 못했습니다", format!("{e:?}")),
+            })?;
         let (index, read) = built;
         self.map
             .lock()
@@ -578,13 +598,13 @@ async fn tree(
     State(state): State<AppState>,
     user: CurrentUser,
     UrlPath(id): UrlPath<String>,
-) -> Result<Json<serde_json::Value>, ApiError> {
+) -> Result<impl IntoResponse, ApiError> {
     let m = member_or_404(&state, &id, user.user_id).await?;
     let index = state
         .heads
-        .get(&state.config, &id)
+        .get_classified(&state.config, &id)
         .await
-        // Why: 색인을 못 만드는 것은 저장소를 잠시 읽을 수 없는 경우라 다시 시도할 수 있는 503으로 알린다.
+        // Why: 입출력 실패는 다시 시도할 수 있는 503, 상한 초과(QUOTA)는 영구 오류라 그대로 둔다.
         .map_err(|e| match e.code {
             ErrorCode::Internal => ApiError::new(ErrorCode::Unavailable),
             _ => e,
@@ -607,9 +627,9 @@ async fn tree(
             })
             .collect(),
     };
-    serde_json::to_value(&body)
-        .map(Json)
-        .map_err(|e| internal("tree 직렬화 실패", e))
+    // Why: 빌려 온 문서 목록을 Value로 한 번 더 복사하지 않고 바이트로 바로 직렬화한다.
+    let bytes = serde_json::to_vec(&body).map_err(|e| internal("tree 직렬화 실패", e))?;
+    Ok(([(header::CONTENT_TYPE, "application/json")], bytes))
 }
 
 #[derive(Deserialize)]
