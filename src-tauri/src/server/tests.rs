@@ -1133,3 +1133,64 @@ async fn app_ipc_share_links_without_link_or_bad_id_fail_without_requests() {
     assert_eq!(error_code(within(env.client.revoke_share_link(&env.root(), "../x")).await), ErrorCode::NotFound);
     assert_eq!(env.fake.project_requests(), before);
 }
+
+// ---------- 앱 IPC: access key ----------
+
+const KEYS: &str = include_str!("../../../contract/http/keys.json");
+const KEY_CREATE_REQUEST: &str = include_str!("../../../contract/http/key_create_request.json");
+const KEY_CREATED: &str = include_str!("../../../contract/http/key_created.json");
+
+#[tokio::test(flavor = "multi_thread")]
+async fn app_ipc_share_key_commands_send_method_path_body_and_return_server_body() {
+    let env = Env::start(true, true).await;
+    env.link().await;
+    let keys_path = format!("/api/projects/{PROJECT_ID}/keys");
+    env.fake.route(&format!("GET {keys_path}"), |_| Reply::json(200, KEYS));
+    env.fake.route(&format!("POST {keys_path}"), |_| Reply::json(201, KEY_CREATED));
+    env.fake.route(&format!("DELETE {keys_path}/1"), |_| Reply::json(200, KEYS));
+
+    let listed = within(env.client.list_share_keys(&env.root())).await.unwrap();
+    assert_eq!(listed, serde_json::from_str::<Value>(KEYS).unwrap());
+    assert_eq!(env.fake.one(&format!("GET {keys_path}")).bearer(), Some(issued_token()));
+
+    let request: Value = serde_json::from_str(KEY_CREATE_REQUEST).unwrap();
+    let name = request["name"].as_str().unwrap();
+    let scope = request["scope"].as_str().unwrap();
+    let expires = request["expires"].as_str().unwrap();
+    let created = within(env.client.create_share_key(&env.root(), name, scope, expires)).await.unwrap();
+    assert_eq!(created, serde_json::from_str::<Value>(KEY_CREATED).unwrap());
+    assert_eq!(env.fake.one(&format!("POST {keys_path}")).json(), request);
+
+    let revoked = within(env.client.revoke_share_key(&env.root(), "1")).await.unwrap();
+    assert_eq!(revoked, serde_json::from_str::<Value>(KEYS).unwrap());
+    assert_eq!(env.fake.count(&format!("DELETE {keys_path}/1")), 1);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn app_ipc_create_share_key_maps_quota_and_bad_request_errors() {
+    let env = Env::start(true, true).await;
+    env.link().await;
+    let post = format!("POST /api/projects/{PROJECT_ID}/keys");
+    env.fake.route(&post, |_| Reply::json(409, ERROR_QUOTA));
+    let quota = within(env.client.create_share_key(&env.root(), "노트북", "read", "7d")).await;
+    assert_eq!(error_code(quota), ErrorCode::Quota);
+
+    env.fake.route(&post, |_| Reply::json(400, r#"{"code":"BAD_REQUEST","message":"이름이 올바르지 않습니다"}"#));
+    let bad = within(env.client.create_share_key(&env.root(), "노트북", "read", "7d")).await;
+    assert_eq!(error_code(bad), ErrorCode::InvalidInput);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn app_ipc_share_keys_without_link_or_bad_id_fail_without_requests() {
+    let env = Env::start(true, true).await;
+    assert_eq!(error_code(within(env.client.list_share_keys(&env.root())).await), ErrorCode::NotFound);
+    assert_eq!(error_code(within(env.client.create_share_key(&env.root(), "노트북", "read", "7d")).await), ErrorCode::NotFound);
+    assert_eq!(error_code(within(env.client.revoke_share_key(&env.root(), "1")).await), ErrorCode::NotFound);
+
+    env.link().await;
+    let before = env.fake.project_requests();
+    for bad in ["", "../x", "1/2", "a"] {
+        assert_eq!(error_code(within(env.client.revoke_share_key(&env.root(), bad)).await), ErrorCode::NotFound);
+    }
+    assert_eq!(env.fake.project_requests(), before);
+}

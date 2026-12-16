@@ -136,3 +136,34 @@ pub async fn revoke_share_link(
     let root = project_root(&state).await?;
     client.revoke_share_link(&root, &link_id).await
 }
+
+#[tauri::command]
+pub async fn list_share_keys(
+    state: State<'_, ProjectState>,
+    client: State<'_, ServerClient>,
+) -> Result<serde_json::Value, AppError> {
+    let root = project_root(&state).await?;
+    client.list_share_keys(&root).await
+}
+
+#[tauri::command]
+pub async fn create_share_key(
+    state: State<'_, ProjectState>,
+    client: State<'_, ServerClient>,
+    name: String,
+    scope: String,
+    expires: String,
+) -> Result<serde_json::Value, AppError> {
+    let root = project_root(&state).await?;
+    client.create_share_key(&root, &name, &scope, &expires).await
+}
+
+#[tauri::command]
+pub async fn revoke_share_key(
+    state: State<'_, ProjectState>,
+    client: State<'_, ServerClient>,
+    key_id: String,
+) -> Result<serde_json::Value, AppError> {
+    let root = project_root(&state).await?;
+    client.revoke_share_key(&root, &key_id).await
+}

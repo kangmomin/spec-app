@@ -32,6 +32,7 @@ const LINK_INVALID_MESSAGE: &str = "서버 연결 정보 파일(.spec/server.jso
 const NOT_LINKED_MESSAGE: &str = "서버에 올린 프로젝트가 아닙니다";
 const MEMBER_NOT_FOUND_MESSAGE: &str = "멤버를 찾을 수 없습니다";
 const SHARE_LINK_NOT_FOUND_MESSAGE: &str = "공유 링크를 찾을 수 없습니다";
+const SHARE_KEY_NOT_FOUND_MESSAGE: &str = "access key를 찾을 수 없습니다";
 const MEMBER_NOT_PROJECT_MESSAGE: &str = "프로젝트 전체 대상 멤버만 역할을 바꿀 수 있습니다";
 
 // Why: 화면 `src/lib/ipc.ts`의 ServerLinkState와 글자가 같아야 한다.
@@ -290,6 +291,35 @@ impl ServerClient {
         }
         let (link, session) = self.linked(root)?;
         let url = format!("{}/api/projects/{}/links/{link_id}", session.origin, link.project_id);
+        let request = self.http()?.delete(url).timeout(self.options.request_timeout);
+        read_json(self.send(&session, request).await?).await
+    }
+
+    /// 연결된 프로젝트의 access key 목록(서버 응답 그대로).
+    pub async fn list_share_keys(&self, root: &Path) -> Result<serde_json::Value, AppError> {
+        let (link, session) = self.linked(root)?;
+        self.get_json(&session, &format!("/api/projects/{}/keys", link.project_id)).await
+    }
+
+    /// access key를 만든다. 응답의 secret에만 key 원문이 있다.
+    pub async fn create_share_key(&self, root: &Path, name: &str, scope: &str, expires: &str) -> Result<serde_json::Value, AppError> {
+        let (link, session) = self.linked(root)?;
+        let request = self
+            .http()?
+            .post(format!("{}/api/projects/{}/keys", session.origin, link.project_id))
+            .json(&serde_json::json!({ "name": name, "scope": scope, "expires": expires }))
+            .timeout(self.options.request_timeout);
+        read_json(self.send(&session, request).await?).await
+    }
+
+    /// key를 지우고 남은 목록을 돌려준다.
+    pub async fn revoke_share_key(&self, root: &Path, key_id: &str) -> Result<serde_json::Value, AppError> {
+        // Why: key_id를 URL 경로에 그대로 넣는다. 숫자가 아니면 요청하지 않는다.
+        if key_id.is_empty() || !key_id.bytes().all(|b| b.is_ascii_digit()) {
+            return Err(AppError::new(ErrorCode::NotFound, SHARE_KEY_NOT_FOUND_MESSAGE));
+        }
+        let (link, session) = self.linked(root)?;
+        let url = format!("{}/api/projects/{}/keys/{key_id}", session.origin, link.project_id);
         let request = self.http()?.delete(url).timeout(self.options.request_timeout);
         read_json(self.send(&session, request).await?).await
     }
