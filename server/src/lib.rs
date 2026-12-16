@@ -1,15 +1,21 @@
 pub mod auth;
+pub mod autorecord;
 pub mod cleanup;
 pub mod config;
 pub mod error;
 pub mod google;
 pub mod invites;
 pub mod limit;
+pub mod live;
+pub mod manifest;
 pub mod members;
 pub mod projects;
+pub mod records;
 pub mod session;
 pub mod store;
+pub mod tree_ops;
 pub mod web;
+pub mod worktree;
 
 use std::net::{Ipv4Addr, SocketAddr};
 use std::process::ExitCode;
@@ -24,7 +30,7 @@ use axum::{Json, Router, middleware};
 use sqlx::PgPool;
 use sqlx::postgres::PgPoolOptions;
 
-pub use config::Config;
+pub use config::{Config, LiveLimits};
 pub use error::{ApiError, ErrorCode};
 pub use google::{
     Audience, BoxFuture, ClaimsError, ExchangeError, GoogleProvider, IdTokenClaims,
@@ -47,10 +53,34 @@ pub struct AppState {
     pub auth_limiter: Arc<RateLimiter>,
     pub api_limiter: Arc<RateLimiter>,
     pub transfers: Arc<projects::Transfers>,
+    /// 실시간 연결·문서 방.
+    pub hub: Arc<live::Hub>,
+    /// 프로젝트별 서버 쓰기 잠금.
+    pub writes: Arc<worktree::Writes>,
+    /// 프로젝트별 HEAD 색인.
+    pub heads: Arc<manifest::HeadCache>,
 }
 
 impl AppState {
     pub fn new(config: Config, pool: PgPool, google: Arc<dyn IdentityProvider>) -> Self {
+        Self::with_live_limits(config, pool, google, LiveLimits::default())
+    }
+
+    pub fn with_live_limits(
+        config: Config,
+        pool: PgPool,
+        google: Arc<dyn IdentityProvider>,
+        limits: LiveLimits,
+    ) -> Self {
+        let config = Arc::new(config);
+        let heads = Arc::new(manifest::HeadCache::new());
+        let hub = Arc::new(live::Hub::new(
+            pool.clone(),
+            config.clone(),
+            heads.clone(),
+            limits,
+        ));
+        let writes = Arc::new(worktree::Writes::for_pool(&pool));
         let auth_limiter = Arc::new(RateLimiter::new(
             config.auth_rate_limit,
             limit::WINDOW,
@@ -62,12 +92,15 @@ impl AppState {
             limit::MAX_ENTRIES,
         ));
         Self {
-            config: Arc::new(config),
+            config,
             pool,
             google,
             auth_limiter,
             api_limiter,
             transfers: Arc::new(projects::Transfers::new()),
+            hub,
+            writes,
+            heads,
         }
     }
 }
@@ -77,6 +110,10 @@ pub fn router(state: AppState) -> Router {
         .route("/me", get(me))
         .merge(projects::routes())
         .merge(members::routes())
+        .merge(manifest::routes())
+        .merge(tree_ops::routes())
+        .merge(records::routes())
+        .merge(live::socket::routes())
         .fallback(error::not_found)
         .layer(middleware::from_fn_with_state(
             state.clone(),
@@ -105,6 +142,7 @@ async fn me(user: session::CurrentUser) -> Json<auth::UserBody> {
 }
 
 const HEALTH_TIMEOUT: Duration = Duration::from_secs(5);
+const LIVE_FLUSH_DEADLINE: Duration = Duration::from_secs(5);
 
 async fn healthz(State(state): State<AppState>) -> Response {
     let check = sqlx::query("SELECT 1").execute(&state.pool);
@@ -171,6 +209,13 @@ pub async fn run() -> ExitCode {
             return ExitCode::FAILURE;
         }
     };
+    let live_limits = match LiveLimits::from_env() {
+        Ok(l) => l,
+        Err(names) => {
+            eprintln!("환경 변수 값이 올바르지 않습니다: {}", names.join(", "));
+            return ExitCode::FAILURE;
+        }
+    };
 
     // Why: 시작하지 못할 배포가 DB를 먼저 마이그레이션하면 이전 바이너리로 되돌릴 때 SQL 정리가 필요해진다.
     if let Err(err) = config.check_data_dir() {
@@ -186,6 +231,10 @@ pub async fn run() -> ExitCode {
         eprintln!("마이그레이션 실패: {err}");
         return ExitCode::FAILURE;
     }
+    // Why: 중간에 멈춘 쓰기를 요청을 받기 전에 되돌린다. 실패해도 다음 쓰기 잠금 때 같은 규칙으로 다시 본다.
+    if let Err(err) = worktree::recover_markers(&pool, &config.data_dir).await {
+        eprintln!("중단된 쓰기 복구 실패: {err}");
+    }
     if let Err(err) = projects::sweep_data_dir(&pool, &config.data_dir).await {
         eprintln!("데이터 폴더 정리 실패: {err}");
     }
@@ -196,7 +245,10 @@ pub async fn run() -> ExitCode {
         config.google_client_secret.clone(),
     ));
     cleanup::spawn(pool.clone());
-    let app = router(AppState::new(config, pool, google));
+    let state = AppState::with_live_limits(config, pool, google, live_limits);
+    let hub = state.hub.clone();
+    autorecord::spawn(state.clone());
+    let app = router(state);
 
     let listener = match tokio::net::TcpListener::bind((Ipv4Addr::UNSPECIFIED, port)).await {
         Ok(l) => l,
@@ -210,8 +262,21 @@ pub async fn run() -> ExitCode {
         listener,
         app.into_make_service_with_connect_info::<SocketAddr>(),
     )
-    .with_graceful_shutdown(shutdown_signal())
+    .with_graceful_shutdown({
+        let hub = hub.clone();
+        async move {
+            shutdown_signal().await;
+            // Why: 업그레이드된 WebSocket은 graceful shutdown이 기다리지 않으므로 직접 1012로 닫는다.
+            hub.shutdown();
+        }
+    })
     .await;
+    if tokio::time::timeout(LIVE_FLUSH_DEADLINE, hub.flush_all())
+        .await
+        .is_err()
+    {
+        eprintln!("문서 상태 저장을 시간 안에 끝내지 못했습니다");
+    }
     match served {
         Ok(()) => ExitCode::SUCCESS,
         Err(err) => {

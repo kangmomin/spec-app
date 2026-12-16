@@ -50,6 +50,42 @@ pub struct DocMeta {
     pub qa: Vec<String>,
 }
 
+/// 문서 속성 중 사용자가 고치는 5개. id·title은 파일 이름·디스크 값을 따르므로 뺐다.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct EditableMeta {
+    pub status: DocStatus,
+    pub version: String,
+    pub features: Vec<String>,
+    pub related: Vec<String>,
+    pub qa: Vec<String>,
+}
+
+impl From<&DocMeta> for EditableMeta {
+    fn from(meta: &DocMeta) -> Self {
+        EditableMeta {
+            status: meta.status,
+            version: meta.version.clone(),
+            features: meta.features.clone(),
+            related: meta.related.clone(),
+            qa: meta.qa.clone(),
+        }
+    }
+}
+
+impl EditableMeta {
+    pub fn apply_to(&self, meta: &DocMeta) -> DocMeta {
+        DocMeta {
+            id: meta.id.clone(),
+            title: meta.title.clone(),
+            status: self.status,
+            version: self.version.clone(),
+            features: self.features.clone(),
+            related: self.related.clone(),
+            qa: self.qa.clone(),
+        }
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct DocFile {

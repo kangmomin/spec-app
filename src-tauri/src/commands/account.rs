@@ -8,6 +8,8 @@ pub const ACCOUNT_CHANGED_EVENT: &str = "account-changed";
 // Why: 설정 화면을 벗어났다 돌아온 경우에도 화면이 상태를 다시 읽게 한다. 성공·실패 모두 알린다.
 fn notify<T>(app: &AppHandle, result: Result<T, AppError>) -> Result<T, AppError> {
     let _ = app.emit(ACCOUNT_CHANGED_EVENT, ());
+    // Why: 로그인하면 sync가 다음 재연결 대기(최대 30초)를 기다리지 않고 바로 연결한다.
+    crate::sync::wake_active();
     result
 }
 

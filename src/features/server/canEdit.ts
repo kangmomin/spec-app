@@ -46,3 +46,13 @@ export function canEdit(link: ServerLink | null | undefined, path: string): bool
   if (link === undefined || link.state === "revoked") return false;
   return access(link.role, link.grants, path) === "edit";
 }
+
+/**
+ * 연결된 프로젝트에서 `변경 기록`을 할 수 있는지. 어느 곳이든 편집할 수 있으면 기록할 수 있다.
+ * Why: 폴더·문서 단위 편집 권한만 있어도 기록할 수 있다고 본다. 서버가 거부하면 그 오류를 보인다.
+ */
+export function canRecord(link: ServerLink | null | undefined): boolean {
+  if (link === null) return true;
+  if (link === undefined || link.state === "revoked") return false;
+  return roleAccess(link.role) === "edit" || link.grants.some((grant) => grant.relation === "editor");
+}

@@ -2,8 +2,10 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useId, useRef, useState, type KeyboardEvent } from "react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { useRecordGate, useServerActionGate } from "@/features/collab/useSync";
 import { RecordDialog } from "@/features/record/RecordDialog";
 import { useEditPermission, useServerLink } from "@/features/server/useServerLink";
+import { parentOf } from "@/features/tree/useTree";
 import { getTree, renameEntry, toAppError, type TreeNode } from "@/lib/ipc";
 import { queryKeys } from "@/lib/queryKeys";
 import { useSaveGuard } from "@/lib/saveGuard";
@@ -48,6 +50,8 @@ function RecordStatus({ onRecord }: { onRecord: () => void }) {
   const status = useStatus();
   const reasonId = useId();
   const data = status.data;
+  // Why: 연결된 프로젝트의 기록은 서버가 한다. 권한이 없거나 서버에 닿지 않으면 누를 수 없다.
+  const blocked = useRecordGate();
 
   let text: string | null = null;
   if (data) {
@@ -60,18 +64,19 @@ function RecordStatus({ onRecord }: { onRecord: () => void }) {
   }
   const noChanges = data !== undefined && !data.hasChanges;
   // Why: 상태를 읽지 못했을 때는 기록을 막지 않는다. 변경이 없으면 기록 명령이 NO_CHANGES로 거부한다.
-  const disabled = noChanges || status.isPending;
+  const disabled = noChanges || status.isPending || blocked !== null;
+  const reason = blocked ?? (noChanges ? "기록할 변경이 없습니다" : null);
 
   return (
     <div className="flex shrink-0 flex-col items-end gap-1">
       {text && <p className="text-sm text-muted-foreground">{text}</p>}
       <div className="flex items-center gap-2">
-        {noChanges && (
+        {reason && (
           <span id={reasonId} className="text-xs text-muted-foreground">
-            기록할 변경이 없습니다
+            {reason}
           </span>
         )}
-        <Button disabled={disabled} aria-describedby={noChanges ? reasonId : undefined} onClick={onRecord}>
+        <Button disabled={disabled} aria-describedby={reason ? reasonId : undefined} onClick={onRecord}>
           변경 기록
         </Button>
       </div>
@@ -99,7 +104,13 @@ function DocTitle({ path }: { path: string }) {
   const guard = useSaveGuard();
   const { replacePath } = useCurrentDoc();
   const { renaming, beginRename } = useDocRename();
-  const { writable, reason } = useEditPermission(path);
+  const permission = useEditPermission(path);
+  // Why: 연결된 프로젝트의 이름 변경은 서버가 한다. sync가 꺼졌거나 끊겼으면 바꿀 수 없다.
+  const gate = useServerActionGate();
+  // Why: 이름 변경은 상위 폴더를 바꾸는 일이다. 서버는 상위 폴더 편집 권한도 본다.
+  const blocked = gate(path) ?? gate(parentOf(path));
+  const writable = permission.writable && blocked === null;
+  const reason = blocked ?? permission.reason;
   const tree = useQuery({ queryKey: queryKeys.tree, queryFn: getTree });
   const errorId = useId();
   const reasonId = useId();

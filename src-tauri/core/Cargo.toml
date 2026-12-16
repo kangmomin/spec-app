@@ -7,11 +7,15 @@ description = "spec-app의 프로젝트·문서·변경 기록 로직 (tauri 의
 [dependencies]
 git2 = { version = "0.21.0", default-features = false, features = ["vendored-libgit2"] }
 hex = "0.4.3"
+# Why: 서버·앱이 같은 Markdown 해석(GFM 표·취소선·할 일 목록)을 쓴다. 정규 결과가 바뀌지 않도록 버전을 고정한다.
+pulldown-cmark = { version = "=0.13.6", default-features = false }
 serde = { version = "1.0.230", features = ["derive"] }
 serde_json = "1.0.157"
 serde_yaml_ng = "0.10.0"
 sha2 = "0.11.3"
 thiserror = "2.0.21"
+# Why: 편집기(Yjs)와 같은 문서 상태를 다룬다. 다른 버전과 섞이면 update 형식이 어긋날 수 있어 고정한다.
+yrs = "=0.28.2"
 
 [dev-dependencies]
 tempfile = "3.27.0"

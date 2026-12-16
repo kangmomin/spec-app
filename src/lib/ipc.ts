@@ -1,4 +1,5 @@
-import { invoke } from "@tauri-apps/api/core";
+import { Channel, invoke } from "@tauri-apps/api/core";
+import { decodeFrame, encodeFrame } from "@/features/collab/frame";
 
 // Why: Rust serde 구조체와 필드 이름을 맞춘다. Rust는 없는 값을 null로 보내고 필드를 생략하지 않는다.
 
@@ -41,7 +42,9 @@ export type TreeNode = {
 };
 
 export type StatusInfo = { changedDocs: string[]; hasChanges: boolean };
-export type RecordInfo = { commitId: string; fileCount: number };
+/** Why: 서버 기록에서 너무 커서 빠진 문서. 로컬 기록에는 없다 */
+export type RecordSkipped = { path: string; code: ErrorCode };
+export type RecordInfo = { commitId: string; fileCount: number; skipped?: RecordSkipped[] };
 export type Author = { name: string; email: string };
 export type CreatedDoc = { path: string; meta: DocMeta };
 export type WriteResult = { hash: string; written: boolean };
@@ -122,9 +125,41 @@ export type ErrorCode =
   | "ALREADY_UPLOADED"
   | "UNRECORDED_CHANGES"
   | "OWNER_REQUIRED"
-  | "INVALID_INPUT";
+  | "INVALID_INPUT"
+  | "SYNC_REQUIRED"
+  | "UNSUPPORTED";
 
 export type AppError = { code: ErrorCode; message: string };
+
+export type SyncState = "off" | "connecting" | "on" | "offline" | "signedOut" | "revoked" | "disabled";
+/** Why: `disabled`는 서버가 실시간 편집을 끈 상태다. 화면은 offline과 같게 보인다 */
+export type SyncStatus = { enabled: boolean; state: SyncState; pendingPaths: string[] };
+
+/** 공동 편집기로 편집할 수 없는 이유 */
+export type CollabReason = "unsupported" | "metaError" | "noLocalState" | "connecting" | "viewer" | "notInManifest" | "tooLarge";
+/** Why: update는 Y 문서 전체 상태(yrs v1 update)다. Rust가 raw 바이너리로 보내므로 ipc 쪽에서 풀어 넣는다 */
+export type CollabOpenResult = {
+  session: string;
+  docId: string;
+  gen: string;
+  path: string;
+  title: string;
+  editable: boolean;
+  reason?: CollabReason;
+  update: Uint8Array;
+};
+
+export type SyncNotice = {
+  kind: "merged" | "removed" | "backedUp";
+  reason?: "revoked" | "hidden" | "deleted";
+  count: number;
+  /** 백업을 둔 폴더 */
+  dir?: string;
+};
+
+export type DocMove = { from: string; to: string };
+/** Why: Rust는 무엇이 바뀌었는지 모르면 paths를 빈 배열로 보낸다. 이름 변경·이동은 moves에도 넣는다 */
+export type DocsChangedPayload = { paths: string[]; moves?: DocMove[] };
 
 export function toAppError(e: unknown): AppError {
   if (typeof e === "object" && e !== null && "code" in e && "message" in e) {
@@ -192,3 +227,39 @@ export const listMembers = () => invoke<Member[]>("list_members");
 export const inviteMember = (email: string, role: Role) => invoke<Member[]>("invite_member", { email, role });
 export const setMemberRole = (memberId: string, role: Role) => invoke<Member[]>("set_member_role", { memberId, role });
 export const removeMember = (memberId: string) => invoke<Member[]>("remove_member", { memberId });
+
+// Why: 연결된 프로젝트의 실시간 편집 명령이다. 서버 연결·토큰·로컬 Y 저장은 Rust가 맡고 화면은 세션 단위로 주고받는다.
+export const SYNC_STATUS_EVENT = "sync-status";
+export const SYNC_NOTICE_EVENT = "sync-notice";
+export const SERVER_LINK_CHANGED_EVENT = "server-link-changed";
+export const RECORDS_CHANGED_EVENT = "records-changed";
+
+/** 연결된 프로젝트가 아니면 null */
+export const getSyncStatus = () => invoke<SyncStatus | null>("get_sync_status");
+export const setSync = (enabled: boolean) => invoke<void>("set_sync", { enabled });
+/** Why: onMessage는 세션 channel의 raw 프레임(ArrayBuffer)을 받는다. 응답의 raw 바이너리는 여기서 풀어 넣는다 */
+export async function collabOpen(
+  path: string,
+  docId: string | null,
+  onMessage: (message: ArrayBuffer) => void,
+): Promise<CollabOpenResult> {
+  const channel = new Channel<unknown>((message) => onMessage(toArrayBuffer(message)));
+  const raw = await invoke<unknown>("collab_open", { path, docId, channel });
+  const frame = decodeFrame(toArrayBuffer(raw));
+  return { ...(frame.json as Omit<CollabOpenResult, "update">), update: frame.bin };
+}
+/** Why: raw body는 프레임(`update`) 1개다. JSON 칸에 {session, seq}, bin 칸에 편집기 update */
+export async function collabPush(session: string, seq: number, update: Uint8Array): Promise<void> {
+  const body = encodeFrame({ kind: "update", docId: "", json: { session, seq }, bin: update, sv: new Uint8Array() });
+  await invoke<void>("collab_push", body);
+}
+export const collabFlush = (session: string) => invoke<void>("collab_flush", { session });
+export const collabClose = (session: string) => invoke<void>("collab_close", { session });
+
+// Why: raw 응답은 보통 ArrayBuffer로 오지만, 작은 값은 typed array·숫자 배열로 올 수 있다.
+function toArrayBuffer(value: unknown): ArrayBuffer {
+  if (value instanceof ArrayBuffer) return value;
+  if (ArrayBuffer.isView(value)) return new Uint8Array(value.buffer, value.byteOffset, value.byteLength).slice().buffer;
+  if (Array.isArray(value)) return Uint8Array.from(value as number[]).buffer;
+  throw new Error("서버 응답을 읽을 수 없습니다");
+}

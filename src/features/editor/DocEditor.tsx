@@ -1,32 +1,30 @@
-import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useQuery, useQueryClient, type UseQueryResult } from "@tanstack/react-query";
 import { EditorContent, useEditor, type Editor } from "@tiptap/react";
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
+import { CollabEditor } from "@/features/collab/CollabEditor";
+import { useSyncStatus } from "@/features/collab/useSync";
 import { PropertiesPanel } from "@/features/properties/PropertiesPanel";
-import { useEditPermission } from "@/features/server/useServerLink";
+import { useEditPermission, useServerLink } from "@/features/server/useServerLink";
 import { useDocRename } from "@/features/shell/CurrentDocContext";
 import { useOpenDocChanged } from "@/features/shell/useDocsChanged";
-import { getProject, readDoc, toAppError, type AppError, type DocFile, type DocMeta } from "@/lib/ipc";
+import { getProject, toAppError, type AppError, type DocFile, type DocMeta } from "@/lib/ipc";
 import { editorExtensions, hasUnsupportedMarkdown, parseMarkdown, serializeMarkdown, toFileBody } from "@/lib/markdown";
 import { queryKeys } from "@/lib/queryKeys";
 import { EditorToolbar } from "./EditorToolbar";
+import { EDITOR_PROPS, readOnlyProps } from "./editorProps";
+import { RawDocView } from "./RawDocView";
 import { SaveConflictDialog } from "./SaveConflictDialog";
 import { useAutosave, type AutosaveView, type DocContent } from "./useAutosave";
 import { useDoc } from "./useDoc";
 import "./editor.css";
 
 export type DocEditorProps = {
-  /** Why: 편집기는 처음 그릴 때만 초기화한다. 부모가 key를 projectPath + path로 주어 문서마다 새로 그린다 */
+  /** Why: 편집기는 처음 그릴 때만 초기화한다. 부모가 key를 projectPath + path(연결된 프로젝트는 + docId)로 주어 문서마다 새로 그린다 */
   path: string;
+  /** 연결된 프로젝트에서 문서를 찾는 1차 키. 모르면 파일의 front matter id를 쓴다 */
+  docId?: string | null;
 };
-
-const EDITOR_ATTRIBUTES = { "aria-label": "문서 본문", role: "textbox", "aria-multiline": "true" };
-const EDITOR_PROPS = { attributes: EDITOR_ATTRIBUTES };
-
-// Why: 편집할 수 없는 본문도 키보드로 읽을 수 있어야 한다(RawDocView와 같음).
-function readOnlyProps(noticeId: string) {
-  return { attributes: { ...EDITOR_ATTRIBUTES, "aria-readonly": "true", "aria-describedby": noticeId, tabindex: "0" } };
-}
 
 function causeText(error: AppError): string {
   if (error.code === "NOT_FOUND") return "문서가 삭제되었습니다";
@@ -38,10 +36,27 @@ function bodyOf(editor: Editor): string {
   return toFileBody(serializeMarkdown(editor.getJSON()));
 }
 
-export function DocEditor({ path }: DocEditorProps) {
+export function DocEditor({ path, docId = null }: DocEditorProps) {
   const project = useQuery({ queryKey: queryKeys.project, queryFn: getProject });
+  const sync = useSyncStatus();
+  const link = useServerLink();
   const doc = useDoc(path);
 
+  if (sync.isPending) {
+    return (
+      <p role="status" className="px-6 py-4 text-sm text-muted-foreground">
+        문서를 읽는 중입니다
+      </p>
+    );
+  }
+  if (sync.isSuccess && sync.data !== null) {
+    return <LinkedDoc path={path} docId={docId} doc={doc} />;
+  }
+  // Why: 연결된 프로젝트인데 sync 상태를 읽지 못했다. 로컬 저장은 Rust가 거부하므로 오류와 다시 읽기를 함께 보인다.
+  const syncFailed =
+    sync.isError && link.isSuccess && link.data !== null ? (
+      <SyncReadFailed error={toAppError(sync.error)} onRetry={() => void sync.refetch()} />
+    ) : null;
   if (doc.isError) {
     return (
       <p role="alert" className="px-6 py-4 text-sm text-destructive">
@@ -50,9 +65,49 @@ export function DocEditor({ path }: DocEditorProps) {
     );
   }
   if (doc.isPending || project.isPending) {
-    return <p className="px-6 py-4 text-sm text-muted-foreground">문서를 읽는 중입니다</p>;
+    return (
+      <p role="status" className="px-6 py-4 text-sm text-muted-foreground">
+        문서를 읽는 중입니다
+      </p>
+    );
   }
-  return <DocView path={path} file={doc.data} />;
+  return (
+    <>
+      {syncFailed}
+      <DocView path={path} file={doc.data} />
+    </>
+  );
+}
+
+type LinkedDocProps = { path: string; docId: string | null; doc: UseQueryResult<DocFile> };
+
+// Why: 연결된 프로젝트의 본문 출처는 Y다. 로컬 파일은 docId를 모를 때와 읽기 전용 원문을 보일 때만 쓴다.
+function LinkedDoc({ path, docId, doc }: LinkedDocProps) {
+  // Why: 한 번 정한 docId는 바꾸지 않는다. 이름 변경 뒤 새 경로를 다시 읽는 동안 편집기가 내려가지 않게 한다.
+  const [resolved, setResolved] = useState<{ docId: string | null } | null>(docId ? { docId } : null);
+  if (resolved === null && !doc.isPending) setResolved({ docId: doc.data?.meta?.id ?? null });
+
+  if (resolved === null) {
+    return (
+      <p role="status" className="px-6 py-4 text-sm text-muted-foreground">
+        문서를 읽는 중입니다
+      </p>
+    );
+  }
+  return <CollabEditor path={path} docId={resolved.docId} file={doc.data ?? null} fileLoading={doc.isPending} />;
+}
+
+function SyncReadFailed({ error, onRetry }: { error: AppError; onRetry: () => void }) {
+  return (
+    <div className="flex flex-wrap items-center gap-3 px-6 pt-4">
+      <p role="alert" className="text-sm text-destructive">
+        sync 상태를 읽지 못했습니다. {error.message}
+      </p>
+      <Button type="button" variant="outline" size="sm" onClick={onRetry}>
+        다시 읽기
+      </Button>
+    </div>
+  );
 }
 
 function DocView({ path, file }: { path: string; file: DocFile }) {
@@ -68,40 +123,6 @@ function DocView({ path, file }: { path: string; file: DocFile }) {
     return <RawDocView path={path} file={file} notice="이 앱이 표시할 수 없는 내용이 있습니다. 읽기 전용입니다" />;
   }
   return <EditorBody path={path} file={file} meta={file.meta} onUnsupported={() => setUnsupported(true)} />;
-}
-
-type RawDocViewProps = { path: string; file: DocFile; notice: string; cause?: string | null };
-
-// Why: 앱은 이 파일을 수정하지 않는다. 저장 제어를 등록하지 않으면 flush가 파일에 쓰지 않는다.
-function RawDocView({ path, file, notice, cause }: RawDocViewProps) {
-  const noticeId = useId();
-  const queryClient = useQueryClient();
-
-  useOpenDocChanged(path, () => {
-    const reset = () => queryClient.resetQueries({ queryKey: queryKeys.doc(path), exact: true });
-    // Why: 입력이 없는 화면이라 새로 그려도 잃을 것이 없다. 처음부터 다시 그려야 표시 가능 여부를 새 내용으로 다시 판정한다.
-    void readDoc(path).then((next) => (next.hash === file.hash ? undefined : reset()), reset);
-  });
-
-  return (
-    <div className="grid gap-3 px-6 py-4">
-      <div id={noticeId} className="grid gap-1 rounded-lg border border-destructive/30 bg-destructive/5 p-3 text-sm">
-        <p className="font-medium">{notice}</p>
-        {cause && <p className="text-muted-foreground">원인: {cause}</p>}
-      </div>
-      <pre
-        role="textbox"
-        aria-label="문서 본문"
-        aria-readonly="true"
-        aria-multiline="true"
-        aria-describedby={noticeId}
-        tabIndex={0}
-        className="rounded-lg bg-muted p-4 font-mono text-sm whitespace-pre-wrap break-words outline-none focus-visible:ring-2 focus-visible:ring-ring"
-      >
-        {file.body}
-      </pre>
-    </div>
-  );
 }
 
 type EditorBodyProps = { path: string; file: DocFile; meta: DocMeta; onUnsupported: () => void };

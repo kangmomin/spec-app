@@ -9,6 +9,7 @@ import {
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
 import { Button } from "@/components/ui/button";
+import { useLinkedSync } from "@/features/collab/useSync";
 import { toAppError, type TreeNode } from "@/lib/ipc";
 import { displayName, useEntryActions, type EntryResult } from "./useTree";
 
@@ -56,6 +57,8 @@ type DeleteEntryBodyProps = {
 
 function DeleteEntryBody({ node, busy, setBusy, onDeleted, onDone }: DeleteEntryBodyProps) {
   const actions = useEntryActions();
+  // Why: 연결된 프로젝트에서 지우면 서버의 기록하지 않은 공동 편집 내용도 함께 사라진다.
+  const linked = useLinkedSync() !== null;
   const [error, setError] = useState<string | null>(null);
   const isFolder = node.kind === "folder";
   const name = displayName(node);
@@ -88,6 +91,7 @@ function DeleteEntryBody({ node, busy, setBusy, onDeleted, onDone }: DeleteEntry
         <AlertDialogTitle>{isFolder ? "폴더를 삭제하시겠습니까?" : "문서를 삭제하시겠습니까?"}</AlertDialogTitle>
         <AlertDialogDescription>
           {isFolder ? `"${name}" 폴더와 그 안의 문서를 모두 삭제합니다.` : `"${name}" 문서를 삭제합니다.`}
+          {linked && " 기록하지 않은 다른 사람의 변경도 사라집니다."}
         </AlertDialogDescription>
       </AlertDialogHeader>
       {error && (

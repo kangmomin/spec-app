@@ -1,0 +1,6223 @@
+[
+  {
+    "name": "빈 문서",
+    "markdown": "",
+    "json": {
+      "type": "doc",
+      "content": [
+        {
+          "type": "paragraph"
+        }
+      ]
+    },
+    "canonical": "",
+    "supported": true
+  },
+  {
+    "name": "빈 줄만 있는 문서",
+    "markdown": "\n\n\n",
+    "json": {
+      "type": "doc",
+      "content": [
+        {
+          "type": "paragraph"
+        }
+      ]
+    },
+    "canonical": "",
+    "supported": true
+  },
+  {
+    "name": "디스크 본문 형식",
+    "markdown": "\n# 수강권\n\n유예 기간 7일\n",
+    "json": {
+      "type": "doc",
+      "content": [
+        {
+          "type": "heading",
+          "attrs": {
+            "level": 1
+          },
+          "content": [
+            {
+              "type": "text",
+              "text": "수강권"
+            }
+          ]
+        },
+        {
+          "type": "paragraph",
+          "content": [
+            {
+              "type": "text",
+              "text": "유예 기간 7일"
+            }
+          ]
+        }
+      ]
+    },
+    "canonical": "# 수강권\n\n유예 기간 7일",
+    "supported": true
+  },
+  {
+    "name": "CRLF 줄바꿈",
+    "markdown": "# 제목\r\n\r\n본문 첫 줄\r\n둘째 줄\r\n",
+    "json": {
+      "type": "doc",
+      "content": [
+        {
+          "type": "heading",
+          "attrs": {
+            "level": 1
+          },
+          "content": [
+            {
+              "type": "text",
+              "text": "제목"
+            }
+          ]
+        },
+        {
+          "type": "paragraph",
+          "content": [
+            {
+              "type": "text",
+              "text": "본문 첫 줄\n둘째 줄"
+            }
+          ]
+        }
+      ]
+    },
+    "canonical": "# 제목\n\n본문 첫 줄\n둘째 줄",
+    "supported": true
+  },
+  {
+    "name": "문단",
+    "markdown": "수강 종료 후 14일간 유예 기간을 제공한다.\n\n과제 제출은 가능하다.\n",
+    "json": {
+      "type": "doc",
+      "content": [
+        {
+          "type": "paragraph",
+          "content": [
+            {
+              "type": "text",
+              "text": "수강 종료 후 14일간 유예 기간을 제공한다."
+            }
+          ]
+        },
+        {
+          "type": "paragraph",
+          "content": [
+            {
+              "type": "text",
+              "text": "과제 제출은 가능하다."
+            }
+          ]
+        }
+      ]
+    },
+    "canonical": "수강 종료 후 14일간 유예 기간을 제공한다.\n\n과제 제출은 가능하다.",
+    "supported": true
+  },
+  {
+    "name": "문단 안 줄바꿈",
+    "markdown": "첫 줄\n둘째 줄\n",
+    "json": {
+      "type": "doc",
+      "content": [
+        {
+          "type": "paragraph",
+          "content": [
+            {
+              "type": "text",
+              "text": "첫 줄\n둘째 줄"
+            }
+          ]
+        }
+      ]
+    },
+    "canonical": "첫 줄\n둘째 줄",
+    "supported": true
+  },
+  {
+    "name": "제목 1~6",
+    "markdown": "# 하나\n\n## 둘\n\n### 셋\n\n#### 넷\n\n##### 다섯\n\n###### 여섯\n",
+    "json": {
+      "type": "doc",
+      "content": [
+        {
+          "type": "heading",
+          "attrs": {
+            "level": 1
+          },
+          "content": [
+            {
+              "type": "text",
+              "text": "하나"
+            }
+          ]
+        },
+        {
+          "type": "heading",
+          "attrs": {
+            "level": 2
+          },
+          "content": [
+            {
+              "type": "text",
+              "text": "둘"
+            }
+          ]
+        },
+        {
+          "type": "heading",
+          "attrs": {
+            "level": 3
+          },
+          "content": [
+            {
+              "type": "text",
+              "text": "셋"
+            }
+          ]
+        },
+        {
+          "type": "heading",
+          "attrs": {
+            "level": 4
+          },
+          "content": [
+            {
+              "type": "text",
+              "text": "넷"
+            }
+          ]
+        },
+        {
+          "type": "heading",
+          "attrs": {
+            "level": 5
+          },
+          "content": [
+            {
+              "type": "text",
+              "text": "다섯"
+            }
+          ]
+        },
+        {
+          "type": "heading",
+          "attrs": {
+            "level": 6
+          },
+          "content": [
+            {
+              "type": "text",
+              "text": "여섯"
+            }
+          ]
+        }
+      ]
+    },
+    "canonical": "# 하나\n\n## 둘\n\n### 셋\n\n#### 넷\n\n##### 다섯\n\n###### 여섯",
+    "supported": true
+  },
+  {
+    "name": "밑줄 제목",
+    "markdown": "큰 제목\n===\n\n작은 제목\n---\n",
+    "json": {
+      "type": "doc",
+      "content": [
+        {
+          "type": "heading",
+          "attrs": {
+            "level": 1
+          },
+          "content": [
+            {
+              "type": "text",
+              "text": "큰 제목"
+            }
+          ]
+        },
+        {
+          "type": "heading",
+          "attrs": {
+            "level": 2
+          },
+          "content": [
+            {
+              "type": "text",
+              "text": "작은 제목"
+            }
+          ]
+        }
+      ]
+    },
+    "canonical": "# 큰 제목\n\n## 작은 제목",
+    "supported": true
+  },
+  {
+    "name": "굵게",
+    "markdown": "**굵게** 글\n",
+    "json": {
+      "type": "doc",
+      "content": [
+        {
+          "type": "paragraph",
+          "content": [
+            {
+              "type": "text",
+              "marks": [
+                {
+                  "type": "bold"
+                }
+              ],
+              "text": "굵게"
+            },
+            {
+              "type": "text",
+              "text": " 글"
+            }
+          ]
+        }
+      ]
+    },
+    "canonical": "**굵게** 글",
+    "supported": true
+  },
+  {
+    "name": "기울임",
+    "markdown": "*기울임* 과 _밑줄표 기울임_\n",
+    "json": {
+      "type": "doc",
+      "content": [
+        {
+          "type": "paragraph",
+          "content": [
+            {
+              "type": "text",
+              "marks": [
+                {
+                  "type": "italic"
+                }
+              ],
+              "text": "기울임"
+            },
+            {
+              "type": "text",
+              "text": " 과 "
+            },
+            {
+              "type": "text",
+              "marks": [
+                {
+                  "type": "italic"
+                }
+              ],
+              "text": "밑줄표 기울임"
+            }
+          ]
+        }
+      ]
+    },
+    "canonical": "*기울임* 과 *밑줄표 기울임*",
+    "supported": true
+  },
+  {
+    "name": "취소선",
+    "markdown": "~~취소~~ 글\n",
+    "json": {
+      "type": "doc",
+      "content": [
+        {
+          "type": "paragraph",
+          "content": [
+            {
+              "type": "text",
+              "marks": [
+                {
+                  "type": "strike"
+                }
+              ],
+              "text": "취소"
+            },
+            {
+              "type": "text",
+              "text": " 글"
+            }
+          ]
+        }
+      ]
+    },
+    "canonical": "~~취소~~ 글",
+    "supported": true
+  },
+  {
+    "name": "코드",
+    "markdown": "`const a = 1;` 코드\n",
+    "json": {
+      "type": "doc",
+      "content": [
+        {
+          "type": "paragraph",
+          "content": [
+            {
+              "type": "text",
+              "marks": [
+                {
+                  "type": "code"
+                }
+              ],
+              "text": "const a = 1;"
+            },
+            {
+              "type": "text",
+              "text": " 코드"
+            }
+          ]
+        }
+      ]
+    },
+    "canonical": "`const a = 1;` 코드",
+    "supported": true
+  },
+  {
+    "name": "역따옴표가 든 코드",
+    "markdown": "`` a`b `` 와 ` `c` `\n",
+    "json": null,
+    "canonical": null,
+    "supported": false
+  },
+  {
+    "name": "밑줄",
+    "markdown": "<u>밑줄</u> 글\n",
+    "json": {
+      "type": "doc",
+      "content": [
+        {
+          "type": "paragraph",
+          "content": [
+            {
+              "type": "text",
+              "marks": [
+                {
+                  "type": "underline"
+                }
+              ],
+              "text": "밑줄"
+            },
+            {
+              "type": "text",
+              "text": " 글"
+            }
+          ]
+        }
+      ]
+    },
+    "canonical": "<u>밑줄</u> 글",
+    "supported": true
+  },
+  {
+    "name": "밑줄 안 굵게",
+    "markdown": "<u>밑줄 **굵게**</u>\n",
+    "json": {
+      "type": "doc",
+      "content": [
+        {
+          "type": "paragraph",
+          "content": [
+            {
+              "type": "text",
+              "marks": [
+                {
+                  "type": "underline"
+                }
+              ],
+              "text": "밑줄 "
+            },
+            {
+              "type": "text",
+              "marks": [
+                {
+                  "type": "bold"
+                },
+                {
+                  "type": "underline"
+                }
+              ],
+              "text": "굵게"
+            }
+          ]
+        }
+      ]
+    },
+    "canonical": "<u>밑줄 **굵게**</u>",
+    "supported": true
+  },
+  {
+    "name": "링크",
+    "markdown": "[참고 글](https://example.com/guide)\n",
+    "json": {
+      "type": "doc",
+      "content": [
+        {
+          "type": "paragraph",
+          "content": [
+            {
+              "type": "text",
+              "marks": [
+                {
+                  "type": "link",
+                  "attrs": {
+                    "href": "https://example.com/guide",
+                    "target": "_blank",
+                    "rel": "noopener noreferrer nofollow",
+                    "class": null,
+                    "title": null
+                  }
+                }
+              ],
+              "text": "참고 글"
+            }
+          ]
+        }
+      ]
+    },
+    "canonical": "[참고 글](https://example.com/guide)",
+    "supported": true
+  },
+  {
+    "name": "제목 있는 링크",
+    "markdown": "[참고](https://example.com \"설명\")\n",
+    "json": {
+      "type": "doc",
+      "content": [
+        {
+          "type": "paragraph",
+          "content": [
+            {
+              "type": "text",
+              "marks": [
+                {
+                  "type": "link",
+                  "attrs": {
+                    "href": "https://example.com",
+                    "target": "_blank",
+                    "rel": "noopener noreferrer nofollow",
+                    "class": null,
+                    "title": "설명"
+                  }
+                }
+              ],
+              "text": "참고"
+            }
+          ]
+        }
+      ]
+    },
+    "canonical": "[참고](https://example.com \"설명\")",
+    "supported": true
+  },
+  {
+    "name": "꺾쇠 자동 링크",
+    "markdown": "<https://example.com/a>\n",
+    "json": {
+      "type": "doc",
+      "content": [
+        {
+          "type": "paragraph",
+          "content": [
+            {
+              "type": "text",
+              "marks": [
+                {
+                  "type": "link",
+                  "attrs": {
+                    "href": "https://example.com/a",
+                    "target": "_blank",
+                    "rel": "noopener noreferrer nofollow",
+                    "class": null,
+                    "title": null
+                  }
+                }
+              ],
+              "text": "https://example.com/a"
+            }
+          ]
+        }
+      ]
+    },
+    "canonical": "[https://example.com/a](https://example.com/a)",
+    "supported": true
+  },
+  {
+    "name": "맨 URL",
+    "markdown": "주소 https://example.com/a?b=1 와 www.example.com 와 user@example.com\n",
+    "json": {
+      "type": "doc",
+      "content": [
+        {
+          "type": "paragraph",
+          "content": [
+            {
+              "type": "text",
+              "text": "주소 https://example.com/a?b=1 와 www.example.com 와 user@example.com"
+            }
+          ]
+        }
+      ]
+    },
+    "canonical": "주소 https://example.com/a?b=1 와 www.example.com 와 user@example.com",
+    "supported": true
+  },
+  {
+    "name": "겹친 꾸밈",
+    "markdown": "***굵은 기울임*** **굵게 *안 기울임* 끝** [**굵은 링크**](https://x.y)\n",
+    "json": {
+      "type": "doc",
+      "content": [
+        {
+          "type": "paragraph",
+          "content": [
+            {
+              "type": "text",
+              "marks": [
+                {
+                  "type": "bold"
+                },
+                {
+                  "type": "italic"
+                }
+              ],
+              "text": "굵은 기울임"
+            },
+            {
+              "type": "text",
+              "text": " "
+            },
+            {
+              "type": "text",
+              "marks": [
+                {
+                  "type": "bold"
+                }
+              ],
+              "text": "굵게 "
+            },
+            {
+              "type": "text",
+              "marks": [
+                {
+                  "type": "bold"
+                },
+                {
+                  "type": "italic"
+                }
+              ],
+              "text": "안 기울임"
+            },
+            {
+              "type": "text",
+              "marks": [
+                {
+                  "type": "bold"
+                }
+              ],
+              "text": " 끝"
+            },
+            {
+              "type": "text",
+              "text": " "
+            },
+            {
+              "type": "text",
+              "marks": [
+                {
+                  "type": "link",
+                  "attrs": {
+                    "href": "https://x.y",
+                    "target": "_blank",
+                    "rel": "noopener noreferrer nofollow",
+                    "class": null,
+                    "title": null
+                  }
+                },
+                {
+                  "type": "bold"
+                }
+              ],
+              "text": "굵은 링크"
+            }
+          ]
+        }
+      ]
+    },
+    "canonical": "***굵은 기울임*** **굵게 *안 기울임* 끝** [**굵은 링크**](https://x.y)",
+    "supported": true
+  },
+  {
+    "name": "줄바꿈(hardBreak)",
+    "markdown": "첫 줄  \n둘째 줄\\\n셋째 줄\n",
+    "json": {
+      "type": "doc",
+      "content": [
+        {
+          "type": "paragraph",
+          "content": [
+            {
+              "type": "text",
+              "text": "첫 줄"
+            },
+            {
+              "type": "hardBreak"
+            },
+            {
+              "type": "text",
+              "text": "둘째 줄"
+            },
+            {
+              "type": "hardBreak"
+            },
+            {
+              "type": "text",
+              "text": "셋째 줄"
+            }
+          ]
+        }
+      ]
+    },
+    "canonical": "첫 줄  \n둘째 줄  \n셋째 줄",
+    "supported": true
+  },
+  {
+    "name": "가로줄",
+    "markdown": "위\n\n---\n\n아래\n",
+    "json": {
+      "type": "doc",
+      "content": [
+        {
+          "type": "paragraph",
+          "content": [
+            {
+              "type": "text",
+              "text": "위"
+            }
+          ]
+        },
+        {
+          "type": "horizontalRule"
+        },
+        {
+          "type": "paragraph",
+          "content": [
+            {
+              "type": "text",
+              "text": "아래"
+            }
+          ]
+        }
+      ]
+    },
+    "canonical": "위\n\n---\n\n아래",
+    "supported": true
+  },
+  {
+    "name": "별표 가로줄",
+    "markdown": "***\n",
+    "json": {
+      "type": "doc",
+      "content": [
+        {
+          "type": "horizontalRule"
+        }
+      ]
+    },
+    "canonical": "---",
+    "supported": true
+  },
+  {
+    "name": "인용",
+    "markdown": "> 참고 글의 추천안\n",
+    "json": {
+      "type": "doc",
+      "content": [
+        {
+          "type": "blockquote",
+          "content": [
+            {
+              "type": "paragraph",
+              "content": [
+                {
+                  "type": "text",
+                  "text": "참고 글의 추천안"
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    "canonical": "> 참고 글의 추천안",
+    "supported": true
+  },
+  {
+    "name": "인용 안 여러 블록",
+    "markdown": "> 첫 문단\n>\n> - 목록\n> - 둘째\n>\n> ```\n> 코드\n> ```\n",
+    "json": {
+      "type": "doc",
+      "content": [
+        {
+          "type": "blockquote",
+          "content": [
+            {
+              "type": "paragraph",
+              "content": [
+                {
+                  "type": "text",
+                  "text": "첫 문단"
+                }
+              ]
+            },
+            {
+              "type": "bulletList",
+              "content": [
+                {
+                  "type": "listItem",
+                  "content": [
+                    {
+                      "type": "paragraph",
+                      "content": [
+                        {
+                          "type": "text",
+                          "text": "목록"
+                        }
+                      ]
+                    }
+                  ]
+                },
+                {
+                  "type": "listItem",
+                  "content": [
+                    {
+                      "type": "paragraph",
+                      "content": [
+                        {
+                          "type": "text",
+                          "text": "둘째"
+                        }
+                      ]
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "type": "codeBlock",
+              "attrs": {
+                "language": null
+              },
+              "content": [
+                {
+                  "type": "text",
+                  "text": "코드"
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    "canonical": "> 첫 문단\n>\n> - 목록\n> - 둘째\n>\n> ```\n> 코드\n> ```",
+    "supported": true
+  },
+  {
+    "name": "중첩 인용",
+    "markdown": "> 바깥\n>\n> > 안쪽\n",
+    "json": {
+      "type": "doc",
+      "content": [
+        {
+          "type": "blockquote",
+          "content": [
+            {
+              "type": "paragraph",
+              "content": [
+                {
+                  "type": "text",
+                  "text": "바깥"
+                }
+              ]
+            },
+            {
+              "type": "blockquote",
+              "content": [
+                {
+                  "type": "paragraph",
+                  "content": [
+                    {
+                      "type": "text",
+                      "text": "안쪽"
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    "canonical": "> 바깥\n>\n> > 안쪽",
+    "supported": true
+  },
+  {
+    "name": "코드 블록",
+    "markdown": "```ts\nconst days = 14;\n\nreturn days;\n```\n",
+    "json": {
+      "type": "doc",
+      "content": [
+        {
+          "type": "codeBlock",
+          "attrs": {
+            "language": "ts"
+          },
+          "content": [
+            {
+              "type": "text",
+              "text": "const days = 14;\n\nreturn days;"
+            }
+          ]
+        }
+      ]
+    },
+    "canonical": "```ts\nconst days = 14;\n\nreturn days;\n```",
+    "supported": true
+  },
+  {
+    "name": "언어 없는 빈 코드 블록",
+    "markdown": "```\n\n```\n",
+    "json": {
+      "type": "doc",
+      "content": [
+        {
+          "type": "codeBlock",
+          "attrs": {
+            "language": null
+          }
+        }
+      ]
+    },
+    "canonical": "```\n\n```",
+    "supported": true
+  },
+  {
+    "name": "물결 코드 블록",
+    "markdown": "~~~\n코드\n~~~\n",
+    "json": {
+      "type": "doc",
+      "content": [
+        {
+          "type": "codeBlock",
+          "attrs": {
+            "language": null
+          },
+          "content": [
+            {
+              "type": "text",
+              "text": "코드"
+            }
+          ]
+        }
+      ]
+    },
+    "canonical": "```\n코드\n```",
+    "supported": true
+  },
+  {
+    "name": "들여쓴 코드 블록",
+    "markdown": "    들여쓴 코드\n",
+    "json": {
+      "type": "doc",
+      "content": [
+        {
+          "type": "codeBlock",
+          "attrs": {
+            "language": null
+          },
+          "content": [
+            {
+              "type": "text",
+              "text": "들여쓴 코드"
+            }
+          ]
+        }
+      ]
+    },
+    "canonical": "```\n들여쓴 코드\n```",
+    "supported": true
+  },
+  {
+    "name": "글머리 목록",
+    "markdown": "- 결제\n- 강의\n",
+    "json": {
+      "type": "doc",
+      "content": [
+        {
+          "type": "bulletList",
+          "content": [
+            {
+              "type": "listItem",
+              "content": [
+                {
+                  "type": "paragraph",
+                  "content": [
+                    {
+                      "type": "text",
+                      "text": "결제"
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "type": "listItem",
+              "content": [
+                {
+                  "type": "paragraph",
+                  "content": [
+                    {
+                      "type": "text",
+                      "text": "강의"
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    "canonical": "- 결제\n- 강의",
+    "supported": true
+  },
+  {
+    "name": "번호 목록",
+    "markdown": "1. 첫째\n2. 둘째\n",
+    "json": {
+      "type": "doc",
+      "content": [
+        {
+          "type": "orderedList",
+          "attrs": {
+            "start": 1,
+            "type": null
+          },
+          "content": [
+            {
+              "type": "listItem",
+              "content": [
+                {
+                  "type": "paragraph",
+                  "content": [
+                    {
+                      "type": "text",
+                      "text": "첫째"
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "type": "listItem",
+              "content": [
+                {
+                  "type": "paragraph",
+                  "content": [
+                    {
+                      "type": "text",
+                      "text": "둘째"
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    "canonical": "1. 첫째\n2. 둘째",
+    "supported": true
+  },
+  {
+    "name": "3부터 번호 목록",
+    "markdown": "3. 셋째\n4. 넷째\n",
+    "json": {
+      "type": "doc",
+      "content": [
+        {
+          "type": "orderedList",
+          "attrs": {
+            "start": 3,
+            "type": null
+          },
+          "content": [
+            {
+              "type": "listItem",
+              "content": [
+                {
+                  "type": "paragraph",
+                  "content": [
+                    {
+                      "type": "text",
+                      "text": "셋째"
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "type": "listItem",
+              "content": [
+                {
+                  "type": "paragraph",
+                  "content": [
+                    {
+                      "type": "text",
+                      "text": "넷째"
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    "canonical": "3. 셋째\n4. 넷째",
+    "supported": true
+  },
+  {
+    "name": "괄호 번호 목록",
+    "markdown": "1) 첫째\n2) 둘째\n",
+    "json": {
+      "type": "doc",
+      "content": [
+        {
+          "type": "orderedList",
+          "attrs": {
+            "start": 1,
+            "type": null
+          },
+          "content": [
+            {
+              "type": "listItem",
+              "content": [
+                {
+                  "type": "paragraph",
+                  "content": [
+                    {
+                      "type": "text",
+                      "text": "첫째"
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "type": "listItem",
+              "content": [
+                {
+                  "type": "paragraph",
+                  "content": [
+                    {
+                      "type": "text",
+                      "text": "둘째"
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    "canonical": "1. 첫째\n2. 둘째",
+    "supported": true
+  },
+  {
+    "name": "중첩 목록",
+    "markdown": "- 하나\n  - 둘\n    - 셋\n- 넷\n  1. 다섯\n  2. 여섯\n",
+    "json": {
+      "type": "doc",
+      "content": [
+        {
+          "type": "bulletList",
+          "content": [
+            {
+              "type": "listItem",
+              "content": [
+                {
+                  "type": "paragraph",
+                  "content": [
+                    {
+                      "type": "text",
+                      "text": "하나"
+                    }
+                  ]
+                },
+                {
+                  "type": "bulletList",
+                  "content": [
+                    {
+                      "type": "listItem",
+                      "content": [
+                        {
+                          "type": "paragraph",
+                          "content": [
+                            {
+                              "type": "text",
+                              "text": "둘"
+                            }
+                          ]
+                        },
+                        {
+                          "type": "bulletList",
+                          "content": [
+                            {
+                              "type": "listItem",
+                              "content": [
+                                {
+                                  "type": "paragraph",
+                                  "content": [
+                                    {
+                                      "type": "text",
+                                      "text": "셋"
+                                    }
+                                  ]
+                                }
+                              ]
+                            }
+                          ]
+                        }
+                      ]
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "type": "listItem",
+              "content": [
+                {
+                  "type": "paragraph",
+                  "content": [
+                    {
+                      "type": "text",
+                      "text": "넷"
+                    }
+                  ]
+                },
+                {
+                  "type": "orderedList",
+                  "attrs": {
+                    "start": 1,
+                    "type": null
+                  },
+                  "content": [
+                    {
+                      "type": "listItem",
+                      "content": [
+                        {
+                          "type": "paragraph",
+                          "content": [
+                            {
+                              "type": "text",
+                              "text": "다섯"
+                            }
+                          ]
+                        }
+                      ]
+                    },
+                    {
+                      "type": "listItem",
+                      "content": [
+                        {
+                          "type": "paragraph",
+                          "content": [
+                            {
+                              "type": "text",
+                              "text": "여섯"
+                            }
+                          ]
+                        }
+                      ]
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    "canonical": "- 하나\n  - 둘\n    - 셋\n- 넷\n  1. 다섯\n  2. 여섯",
+    "supported": true
+  },
+  {
+    "name": "번호 목록 안 중첩",
+    "markdown": "1. 하나\n   - 둘\n2. 셋\n",
+    "json": {
+      "type": "doc",
+      "content": [
+        {
+          "type": "orderedList",
+          "attrs": {
+            "start": 1,
+            "type": null
+          },
+          "content": [
+            {
+              "type": "listItem",
+              "content": [
+                {
+                  "type": "paragraph",
+                  "content": [
+                    {
+                      "type": "text",
+                      "text": "하나"
+                    }
+                  ]
+                },
+                {
+                  "type": "bulletList",
+                  "content": [
+                    {
+                      "type": "listItem",
+                      "content": [
+                        {
+                          "type": "paragraph",
+                          "content": [
+                            {
+                              "type": "text",
+                              "text": "둘"
+                            }
+                          ]
+                        }
+                      ]
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "type": "listItem",
+              "content": [
+                {
+                  "type": "paragraph",
+                  "content": [
+                    {
+                      "type": "text",
+                      "text": "셋"
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    "canonical": "1. 하나\n   - 둘\n2. 셋",
+    "supported": true
+  },
+  {
+    "name": "목록 항목 안 여러 문단",
+    "markdown": "- 첫 문단\n\n  둘째 문단\n- 다음\n",
+    "json": {
+      "type": "doc",
+      "content": [
+        {
+          "type": "bulletList",
+          "content": [
+            {
+              "type": "listItem",
+              "content": [
+                {
+                  "type": "paragraph",
+                  "content": [
+                    {
+                      "type": "text",
+                      "text": "첫 문단"
+                    }
+                  ]
+                },
+                {
+                  "type": "paragraph",
+                  "content": [
+                    {
+                      "type": "text",
+                      "text": "둘째 문단"
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "type": "listItem",
+              "content": [
+                {
+                  "type": "paragraph",
+                  "content": [
+                    {
+                      "type": "text",
+                      "text": "다음"
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    "canonical": "- 첫 문단\n\n  둘째 문단\n- 다음",
+    "supported": true
+  },
+  {
+    "name": "할 일 목록",
+    "markdown": "- [ ] 정책 확인\n- [x] 초안 작성\n",
+    "json": {
+      "type": "doc",
+      "content": [
+        {
+          "type": "taskList",
+          "content": [
+            {
+              "type": "taskItem",
+              "attrs": {
+                "checked": false
+              },
+              "content": [
+                {
+                  "type": "paragraph",
+                  "content": [
+                    {
+                      "type": "text",
+                      "text": "정책 확인"
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "type": "taskItem",
+              "attrs": {
+                "checked": true
+              },
+              "content": [
+                {
+                  "type": "paragraph",
+                  "content": [
+                    {
+                      "type": "text",
+                      "text": "초안 작성"
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    "canonical": "- [ ] 정책 확인\n- [x] 초안 작성",
+    "supported": true
+  },
+  {
+    "name": "중첩 할 일 목록",
+    "markdown": "- [ ] 상위\n  - [x] 하위\n    - [ ] 더 아래\n- [x] 다음\n",
+    "json": {
+      "type": "doc",
+      "content": [
+        {
+          "type": "taskList",
+          "content": [
+            {
+              "type": "taskItem",
+              "attrs": {
+                "checked": false
+              },
+              "content": [
+                {
+                  "type": "paragraph",
+                  "content": [
+                    {
+                      "type": "text",
+                      "text": "상위"
+                    }
+                  ]
+                },
+                {
+                  "type": "taskList",
+                  "content": [
+                    {
+                      "type": "taskItem",
+                      "attrs": {
+                        "checked": true
+                      },
+                      "content": [
+                        {
+                          "type": "paragraph",
+                          "content": [
+                            {
+                              "type": "text",
+                              "text": "하위"
+                            }
+                          ]
+                        },
+                        {
+                          "type": "taskList",
+                          "content": [
+                            {
+                              "type": "taskItem",
+                              "attrs": {
+                                "checked": false
+                              },
+                              "content": [
+                                {
+                                  "type": "paragraph",
+                                  "content": [
+                                    {
+                                      "type": "text",
+                                      "text": "더 아래"
+                                    }
+                                  ]
+                                }
+                              ]
+                            }
+                          ]
+                        }
+                      ]
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "type": "taskItem",
+              "attrs": {
+                "checked": true
+              },
+              "content": [
+                {
+                  "type": "paragraph",
+                  "content": [
+                    {
+                      "type": "text",
+                      "text": "다음"
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    "canonical": "- [ ] 상위\n  - [x] 하위\n    - [ ] 더 아래\n- [x] 다음",
+    "supported": true
+  },
+  {
+    "name": "별표 할 일 목록",
+    "markdown": "* [ ] 첫째 항목\n* [x] 둘째 항목\n",
+    "json": {
+      "type": "doc",
+      "content": [
+        {
+          "type": "taskList",
+          "content": [
+            {
+              "type": "taskItem",
+              "attrs": {
+                "checked": false
+              },
+              "content": [
+                {
+                  "type": "paragraph",
+                  "content": [
+                    {
+                      "type": "text",
+                      "text": "첫째 항목"
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "type": "taskItem",
+              "attrs": {
+                "checked": true
+              },
+              "content": [
+                {
+                  "type": "paragraph",
+                  "content": [
+                    {
+                      "type": "text",
+                      "text": "둘째 항목"
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    "canonical": "- [ ] 첫째 항목\n- [x] 둘째 항목",
+    "supported": true
+  },
+  {
+    "name": "표",
+    "markdown": "| 항목 | 값 |\n| --- | --- |\n| 유예 | 14일 |\n",
+    "json": {
+      "type": "doc",
+      "content": [
+        {
+          "type": "table",
+          "content": [
+            {
+              "type": "tableRow",
+              "content": [
+                {
+                  "type": "tableHeader",
+                  "attrs": {
+                    "colspan": 1,
+                    "rowspan": 1,
+                    "colwidth": null,
+                    "align": null
+                  },
+                  "content": [
+                    {
+                      "type": "paragraph",
+                      "content": [
+                        {
+                          "type": "text",
+                          "text": "항목"
+                        }
+                      ]
+                    }
+                  ]
+                },
+                {
+                  "type": "tableHeader",
+                  "attrs": {
+                    "colspan": 1,
+                    "rowspan": 1,
+                    "colwidth": null,
+                    "align": null
+                  },
+                  "content": [
+                    {
+                      "type": "paragraph",
+                      "content": [
+                        {
+                          "type": "text",
+                          "text": "값"
+                        }
+                      ]
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "type": "tableRow",
+              "content": [
+                {
+                  "type": "tableCell",
+                  "attrs": {
+                    "colspan": 1,
+                    "rowspan": 1,
+                    "colwidth": null,
+                    "align": null
+                  },
+                  "content": [
+                    {
+                      "type": "paragraph",
+                      "content": [
+                        {
+                          "type": "text",
+                          "text": "유예"
+                        }
+                      ]
+                    }
+                  ]
+                },
+                {
+                  "type": "tableCell",
+                  "attrs": {
+                    "colspan": 1,
+                    "rowspan": 1,
+                    "colwidth": null,
+                    "align": null
+                  },
+                  "content": [
+                    {
+                      "type": "paragraph",
+                      "content": [
+                        {
+                          "type": "text",
+                          "text": "14일"
+                        }
+                      ]
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    "canonical": "\n| 항목  | 값   |\n| --- | --- |\n| 유예  | 14일 |\n",
+    "supported": true
+  },
+  {
+    "name": "좁은 표",
+    "markdown": "|이름|값|\n|-|-|\n|유예|14일|\n",
+    "json": {
+      "type": "doc",
+      "content": [
+        {
+          "type": "table",
+          "content": [
+            {
+              "type": "tableRow",
+              "content": [
+                {
+                  "type": "tableHeader",
+                  "attrs": {
+                    "colspan": 1,
+                    "rowspan": 1,
+                    "colwidth": null,
+                    "align": null
+                  },
+                  "content": [
+                    {
+                      "type": "paragraph",
+                      "content": [
+                        {
+                          "type": "text",
+                          "text": "이름"
+                        }
+                      ]
+                    }
+                  ]
+                },
+                {
+                  "type": "tableHeader",
+                  "attrs": {
+                    "colspan": 1,
+                    "rowspan": 1,
+                    "colwidth": null,
+                    "align": null
+                  },
+                  "content": [
+                    {
+                      "type": "paragraph",
+                      "content": [
+                        {
+                          "type": "text",
+                          "text": "값"
+                        }
+                      ]
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "type": "tableRow",
+              "content": [
+                {
+                  "type": "tableCell",
+                  "attrs": {
+                    "colspan": 1,
+                    "rowspan": 1,
+                    "colwidth": null,
+                    "align": null
+                  },
+                  "content": [
+                    {
+                      "type": "paragraph",
+                      "content": [
+                        {
+                          "type": "text",
+                          "text": "유예"
+                        }
+                      ]
+                    }
+                  ]
+                },
+                {
+                  "type": "tableCell",
+                  "attrs": {
+                    "colspan": 1,
+                    "rowspan": 1,
+                    "colwidth": null,
+                    "align": null
+                  },
+                  "content": [
+                    {
+                      "type": "paragraph",
+                      "content": [
+                        {
+                          "type": "text",
+                          "text": "14일"
+                        }
+                      ]
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    "canonical": "\n| 이름  | 값   |\n| --- | --- |\n| 유예  | 14일 |\n",
+    "supported": true
+  },
+  {
+    "name": "칸 수가 다른 표",
+    "markdown": "| 항목 | 값 | 비고 |\n| --- | --- | --- |\n| 유예 | 14일 |\n| 환불 |\n",
+    "json": {
+      "type": "doc",
+      "content": [
+        {
+          "type": "table",
+          "content": [
+            {
+              "type": "tableRow",
+              "content": [
+                {
+                  "type": "tableHeader",
+                  "attrs": {
+                    "colspan": 1,
+                    "rowspan": 1,
+                    "colwidth": null,
+                    "align": null
+                  },
+                  "content": [
+                    {
+                      "type": "paragraph",
+                      "content": [
+                        {
+                          "type": "text",
+                          "text": "항목"
+                        }
+                      ]
+                    }
+                  ]
+                },
+                {
+                  "type": "tableHeader",
+                  "attrs": {
+                    "colspan": 1,
+                    "rowspan": 1,
+                    "colwidth": null,
+                    "align": null
+                  },
+                  "content": [
+                    {
+                      "type": "paragraph",
+                      "content": [
+                        {
+                          "type": "text",
+                          "text": "값"
+                        }
+                      ]
+                    }
+                  ]
+                },
+                {
+                  "type": "tableHeader",
+                  "attrs": {
+                    "colspan": 1,
+                    "rowspan": 1,
+                    "colwidth": null,
+                    "align": null
+                  },
+                  "content": [
+                    {
+                      "type": "paragraph",
+                      "content": [
+                        {
+                          "type": "text",
+                          "text": "비고"
+                        }
+                      ]
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "type": "tableRow",
+              "content": [
+                {
+                  "type": "tableCell",
+                  "attrs": {
+                    "colspan": 1,
+                    "rowspan": 1,
+                    "colwidth": null,
+                    "align": null
+                  },
+                  "content": [
+                    {
+                      "type": "paragraph",
+                      "content": [
+                        {
+                          "type": "text",
+                          "text": "유예"
+                        }
+                      ]
+                    }
+                  ]
+                },
+                {
+                  "type": "tableCell",
+                  "attrs": {
+                    "colspan": 1,
+                    "rowspan": 1,
+                    "colwidth": null,
+                    "align": null
+                  },
+                  "content": [
+                    {
+                      "type": "paragraph",
+                      "content": [
+                        {
+                          "type": "text",
+                          "text": "14일"
+                        }
+                      ]
+                    }
+                  ]
+                },
+                {
+                  "type": "tableCell",
+                  "attrs": {
+                    "colspan": 1,
+                    "rowspan": 1,
+                    "colwidth": null,
+                    "align": null
+                  },
+                  "content": [
+                    {
+                      "type": "paragraph"
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "type": "tableRow",
+              "content": [
+                {
+                  "type": "tableCell",
+                  "attrs": {
+                    "colspan": 1,
+                    "rowspan": 1,
+                    "colwidth": null,
+                    "align": null
+                  },
+                  "content": [
+                    {
+                      "type": "paragraph",
+                      "content": [
+                        {
+                          "type": "text",
+                          "text": "환불"
+                        }
+                      ]
+                    }
+                  ]
+                },
+                {
+                  "type": "tableCell",
+                  "attrs": {
+                    "colspan": 1,
+                    "rowspan": 1,
+                    "colwidth": null,
+                    "align": null
+                  },
+                  "content": [
+                    {
+                      "type": "paragraph"
+                    }
+                  ]
+                },
+                {
+                  "type": "tableCell",
+                  "attrs": {
+                    "colspan": 1,
+                    "rowspan": 1,
+                    "colwidth": null,
+                    "align": null
+                  },
+                  "content": [
+                    {
+                      "type": "paragraph"
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    "canonical": "\n| 항목  | 값   | 비고  |\n| --- | --- | --- |\n| 유예  | 14일 |     |\n| 환불  |     |     |\n",
+    "supported": true
+  },
+  {
+    "name": "정렬 표",
+    "markdown": "| 왼쪽 | 가운데 | 오른쪽 |\n|:---|:---:|---:|\n| a | b | c |\n",
+    "json": {
+      "type": "doc",
+      "content": [
+        {
+          "type": "table",
+          "content": [
+            {
+              "type": "tableRow",
+              "content": [
+                {
+                  "type": "tableHeader",
+                  "attrs": {
+                    "colspan": 1,
+                    "rowspan": 1,
+                    "colwidth": null,
+                    "align": "left"
+                  },
+                  "content": [
+                    {
+                      "type": "paragraph",
+                      "content": [
+                        {
+                          "type": "text",
+                          "text": "왼쪽"
+                        }
+                      ]
+                    }
+                  ]
+                },
+                {
+                  "type": "tableHeader",
+                  "attrs": {
+                    "colspan": 1,
+                    "rowspan": 1,
+                    "colwidth": null,
+                    "align": "center"
+                  },
+                  "content": [
+                    {
+                      "type": "paragraph",
+                      "content": [
+                        {
+                          "type": "text",
+                          "text": "가운데"
+                        }
+                      ]
+                    }
+                  ]
+                },
+                {
+                  "type": "tableHeader",
+                  "attrs": {
+                    "colspan": 1,
+                    "rowspan": 1,
+                    "colwidth": null,
+                    "align": "right"
+                  },
+                  "content": [
+                    {
+                      "type": "paragraph",
+                      "content": [
+                        {
+                          "type": "text",
+                          "text": "오른쪽"
+                        }
+                      ]
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "type": "tableRow",
+              "content": [
+                {
+                  "type": "tableCell",
+                  "attrs": {
+                    "colspan": 1,
+                    "rowspan": 1,
+                    "colwidth": null,
+                    "align": "left"
+                  },
+                  "content": [
+                    {
+                      "type": "paragraph",
+                      "content": [
+                        {
+                          "type": "text",
+                          "text": "a"
+                        }
+                      ]
+                    }
+                  ]
+                },
+                {
+                  "type": "tableCell",
+                  "attrs": {
+                    "colspan": 1,
+                    "rowspan": 1,
+                    "colwidth": null,
+                    "align": "center"
+                  },
+                  "content": [
+                    {
+                      "type": "paragraph",
+                      "content": [
+                        {
+                          "type": "text",
+                          "text": "b"
+                        }
+                      ]
+                    }
+                  ]
+                },
+                {
+                  "type": "tableCell",
+                  "attrs": {
+                    "colspan": 1,
+                    "rowspan": 1,
+                    "colwidth": null,
+                    "align": "right"
+                  },
+                  "content": [
+                    {
+                      "type": "paragraph",
+                      "content": [
+                        {
+                          "type": "text",
+                          "text": "c"
+                        }
+                      ]
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    "canonical": "\n| 왼쪽  | 가운데 | 오른쪽 |\n| :--- | :---: | ---: |\n| a   | b   | c   |\n",
+    "supported": true
+  },
+  {
+    "name": "표 칸 안 꾸밈과 링크",
+    "markdown": "| a | b |\n|:-:|--:|\n| **굵게** | [링크](https://x.y) |\n",
+    "json": {
+      "type": "doc",
+      "content": [
+        {
+          "type": "table",
+          "content": [
+            {
+              "type": "tableRow",
+              "content": [
+                {
+                  "type": "tableHeader",
+                  "attrs": {
+                    "colspan": 1,
+                    "rowspan": 1,
+                    "colwidth": null,
+                    "align": "center"
+                  },
+                  "content": [
+                    {
+                      "type": "paragraph",
+                      "content": [
+                        {
+                          "type": "text",
+                          "text": "a"
+                        }
+                      ]
+                    }
+                  ]
+                },
+                {
+                  "type": "tableHeader",
+                  "attrs": {
+                    "colspan": 1,
+                    "rowspan": 1,
+                    "colwidth": null,
+                    "align": "right"
+                  },
+                  "content": [
+                    {
+                      "type": "paragraph",
+                      "content": [
+                        {
+                          "type": "text",
+                          "text": "b"
+                        }
+                      ]
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "type": "tableRow",
+              "content": [
+                {
+                  "type": "tableCell",
+                  "attrs": {
+                    "colspan": 1,
+                    "rowspan": 1,
+                    "colwidth": null,
+                    "align": "center"
+                  },
+                  "content": [
+                    {
+                      "type": "paragraph",
+                      "content": [
+                        {
+                          "type": "text",
+                          "marks": [
+                            {
+                              "type": "bold"
+                            }
+                          ],
+                          "text": "굵게"
+                        }
+                      ]
+                    }
+                  ]
+                },
+                {
+                  "type": "tableCell",
+                  "attrs": {
+                    "colspan": 1,
+                    "rowspan": 1,
+                    "colwidth": null,
+                    "align": "right"
+                  },
+                  "content": [
+                    {
+                      "type": "paragraph",
+                      "content": [
+                        {
+                          "type": "text",
+                          "marks": [
+                            {
+                              "type": "link",
+                              "attrs": {
+                                "href": "https://x.y",
+                                "target": "_blank",
+                                "rel": "noopener noreferrer nofollow",
+                                "class": null,
+                                "title": null
+                              }
+                            }
+                          ],
+                          "text": "링크"
+                        }
+                      ]
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    "canonical": "\n| a      | b                 |\n| :------: | -----------------: |\n| **굵게** | [링크](https://x.y) |\n",
+    "supported": true
+  },
+  {
+    "name": "표 칸 안 <br>",
+    "markdown": "| 항목 | 값 |\n| --- | --- |\n| 유예 | 14일<br>연장 가능 |\n",
+    "json": {
+      "type": "doc",
+      "content": [
+        {
+          "type": "table",
+          "content": [
+            {
+              "type": "tableRow",
+              "content": [
+                {
+                  "type": "tableHeader",
+                  "attrs": {
+                    "colspan": 1,
+                    "rowspan": 1,
+                    "colwidth": null,
+                    "align": null
+                  },
+                  "content": [
+                    {
+                      "type": "paragraph",
+                      "content": [
+                        {
+                          "type": "text",
+                          "text": "항목"
+                        }
+                      ]
+                    }
+                  ]
+                },
+                {
+                  "type": "tableHeader",
+                  "attrs": {
+                    "colspan": 1,
+                    "rowspan": 1,
+                    "colwidth": null,
+                    "align": null
+                  },
+                  "content": [
+                    {
+                      "type": "paragraph",
+                      "content": [
+                        {
+                          "type": "text",
+                          "text": "값"
+                        }
+                      ]
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "type": "tableRow",
+              "content": [
+                {
+                  "type": "tableCell",
+                  "attrs": {
+                    "colspan": 1,
+                    "rowspan": 1,
+                    "colwidth": null,
+                    "align": null
+                  },
+                  "content": [
+                    {
+                      "type": "paragraph",
+                      "content": [
+                        {
+                          "type": "text",
+                          "text": "유예"
+                        }
+                      ]
+                    }
+                  ]
+                },
+                {
+                  "type": "tableCell",
+                  "attrs": {
+                    "colspan": 1,
+                    "rowspan": 1,
+                    "colwidth": null,
+                    "align": null
+                  },
+                  "content": [
+                    {
+                      "type": "paragraph",
+                      "content": [
+                        {
+                          "type": "text",
+                          "text": "14일"
+                        },
+                        {
+                          "type": "hardBreak"
+                        },
+                        {
+                          "type": "text",
+                          "text": "연장 가능"
+                        }
+                      ]
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    "canonical": "\n| 항목  | 값            |\n| --- | ------------ |\n| 유예  | 14일<br>연장 가능 |\n",
+    "supported": true
+  },
+  {
+    "name": "표 칸 안 \\|",
+    "markdown": "| 항목 | 값 |\n| --- | --- |\n| 기호 | a \\| b |\n",
+    "json": {
+      "type": "doc",
+      "content": [
+        {
+          "type": "table",
+          "content": [
+            {
+              "type": "tableRow",
+              "content": [
+                {
+                  "type": "tableHeader",
+                  "attrs": {
+                    "colspan": 1,
+                    "rowspan": 1,
+                    "colwidth": null,
+                    "align": null
+                  },
+                  "content": [
+                    {
+                      "type": "paragraph",
+                      "content": [
+                        {
+                          "type": "text",
+                          "text": "항목"
+                        }
+                      ]
+                    }
+                  ]
+                },
+                {
+                  "type": "tableHeader",
+                  "attrs": {
+                    "colspan": 1,
+                    "rowspan": 1,
+                    "colwidth": null,
+                    "align": null
+                  },
+                  "content": [
+                    {
+                      "type": "paragraph",
+                      "content": [
+                        {
+                          "type": "text",
+                          "text": "값"
+                        }
+                      ]
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "type": "tableRow",
+              "content": [
+                {
+                  "type": "tableCell",
+                  "attrs": {
+                    "colspan": 1,
+                    "rowspan": 1,
+                    "colwidth": null,
+                    "align": null
+                  },
+                  "content": [
+                    {
+                      "type": "paragraph",
+                      "content": [
+                        {
+                          "type": "text",
+                          "text": "기호"
+                        }
+                      ]
+                    }
+                  ]
+                },
+                {
+                  "type": "tableCell",
+                  "attrs": {
+                    "colspan": 1,
+                    "rowspan": 1,
+                    "colwidth": null,
+                    "align": null
+                  },
+                  "content": [
+                    {
+                      "type": "paragraph",
+                      "content": [
+                        {
+                          "type": "text",
+                          "text": "a | b"
+                        }
+                      ]
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    "canonical": "\n| 항목  | 값      |\n| --- | ------ |\n| 기호  | a \\| b |\n",
+    "supported": true
+  },
+  {
+    "name": "표 칸 안 코드의 |",
+    "markdown": "| 항목 | 값 |\n| --- | --- |\n| 코드 | `a|b` |\n",
+    "json": {
+      "type": "doc",
+      "content": [
+        {
+          "type": "table",
+          "content": [
+            {
+              "type": "tableRow",
+              "content": [
+                {
+                  "type": "tableHeader",
+                  "attrs": {
+                    "colspan": 1,
+                    "rowspan": 1,
+                    "colwidth": null,
+                    "align": null
+                  },
+                  "content": [
+                    {
+                      "type": "paragraph",
+                      "content": [
+                        {
+                          "type": "text",
+                          "text": "항목"
+                        }
+                      ]
+                    }
+                  ]
+                },
+                {
+                  "type": "tableHeader",
+                  "attrs": {
+                    "colspan": 1,
+                    "rowspan": 1,
+                    "colwidth": null,
+                    "align": null
+                  },
+                  "content": [
+                    {
+                      "type": "paragraph",
+                      "content": [
+                        {
+                          "type": "text",
+                          "text": "값"
+                        }
+                      ]
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "type": "tableRow",
+              "content": [
+                {
+                  "type": "tableCell",
+                  "attrs": {
+                    "colspan": 1,
+                    "rowspan": 1,
+                    "colwidth": null,
+                    "align": null
+                  },
+                  "content": [
+                    {
+                      "type": "paragraph",
+                      "content": [
+                        {
+                          "type": "text",
+                          "text": "코드"
+                        }
+                      ]
+                    }
+                  ]
+                },
+                {
+                  "type": "tableCell",
+                  "attrs": {
+                    "colspan": 1,
+                    "rowspan": 1,
+                    "colwidth": null,
+                    "align": null
+                  },
+                  "content": [
+                    {
+                      "type": "paragraph",
+                      "content": [
+                        {
+                          "type": "text",
+                          "marks": [
+                            {
+                              "type": "code"
+                            }
+                          ],
+                          "text": "a|b"
+                        }
+                      ]
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    "canonical": "\n| 항목  | 값      |\n| --- | ------ |\n| 코드  | `a\\|b` |\n",
+    "supported": true
+  },
+  {
+    "name": "머리글 밖 빈 칸",
+    "markdown": "| 항목 | 값 |\n| --- | --- |\n| 유예 | 14일 | |\n",
+    "json": {
+      "type": "doc",
+      "content": [
+        {
+          "type": "table",
+          "content": [
+            {
+              "type": "tableRow",
+              "content": [
+                {
+                  "type": "tableHeader",
+                  "attrs": {
+                    "colspan": 1,
+                    "rowspan": 1,
+                    "colwidth": null,
+                    "align": null
+                  },
+                  "content": [
+                    {
+                      "type": "paragraph",
+                      "content": [
+                        {
+                          "type": "text",
+                          "text": "항목"
+                        }
+                      ]
+                    }
+                  ]
+                },
+                {
+                  "type": "tableHeader",
+                  "attrs": {
+                    "colspan": 1,
+                    "rowspan": 1,
+                    "colwidth": null,
+                    "align": null
+                  },
+                  "content": [
+                    {
+                      "type": "paragraph",
+                      "content": [
+                        {
+                          "type": "text",
+                          "text": "값"
+                        }
+                      ]
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "type": "tableRow",
+              "content": [
+                {
+                  "type": "tableCell",
+                  "attrs": {
+                    "colspan": 1,
+                    "rowspan": 1,
+                    "colwidth": null,
+                    "align": null
+                  },
+                  "content": [
+                    {
+                      "type": "paragraph",
+                      "content": [
+                        {
+                          "type": "text",
+                          "text": "유예"
+                        }
+                      ]
+                    }
+                  ]
+                },
+                {
+                  "type": "tableCell",
+                  "attrs": {
+                    "colspan": 1,
+                    "rowspan": 1,
+                    "colwidth": null,
+                    "align": null
+                  },
+                  "content": [
+                    {
+                      "type": "paragraph",
+                      "content": [
+                        {
+                          "type": "text",
+                          "text": "14일"
+                        }
+                      ]
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    "canonical": "\n| 항목  | 값   |\n| --- | --- |\n| 유예  | 14일 |\n",
+    "supported": true
+  },
+  {
+    "name": "escape 별표",
+    "markdown": "2 \\* 3 = 6\n",
+    "json": {
+      "type": "doc",
+      "content": [
+        {
+          "type": "paragraph",
+          "content": [
+            {
+              "type": "text",
+              "text": "2 * 3 = 6"
+            }
+          ]
+        }
+      ]
+    },
+    "canonical": "2 \\* 3 = 6",
+    "supported": true
+  },
+  {
+    "name": "escape 밑줄표",
+    "markdown": "snake\\_case 와 \\_앞\n",
+    "json": {
+      "type": "doc",
+      "content": [
+        {
+          "type": "paragraph",
+          "content": [
+            {
+              "type": "text",
+              "text": "snake_case 와 _앞"
+            }
+          ]
+        }
+      ]
+    },
+    "canonical": "snake\\_case 와 \\_앞",
+    "supported": true
+  },
+  {
+    "name": "escape 샵(줄 가운데)",
+    "markdown": "번호 # 1 과 C#\n",
+    "json": {
+      "type": "doc",
+      "content": [
+        {
+          "type": "paragraph",
+          "content": [
+            {
+              "type": "text",
+              "text": "번호 # 1 과 C#"
+            }
+          ]
+        }
+      ]
+    },
+    "canonical": "번호 # 1 과 C#",
+    "supported": true
+  },
+  {
+    "name": "escape 꺾쇠와 앰퍼샌드",
+    "markdown": "a &lt; b &gt; c &amp; d 와 x < y\n",
+    "json": {
+      "type": "doc",
+      "content": [
+        {
+          "type": "paragraph",
+          "content": [
+            {
+              "type": "text",
+              "text": "a < b > c & d 와 x < y"
+            }
+          ]
+        }
+      ]
+    },
+    "canonical": "a &lt; b &gt; c &amp; d 와 x &lt; y",
+    "supported": true
+  },
+  {
+    "name": "escape 역따옴표",
+    "markdown": "\\`코드 아님\\`\n",
+    "json": {
+      "type": "doc",
+      "content": [
+        {
+          "type": "paragraph",
+          "content": [
+            {
+              "type": "text",
+              "text": "`코드 아님`"
+            }
+          ]
+        }
+      ]
+    },
+    "canonical": "\\`코드 아님\\`",
+    "supported": true
+  },
+  {
+    "name": "escape 대괄호",
+    "markdown": "\\[링크 아님\\](x)\n",
+    "json": {
+      "type": "doc",
+      "content": [
+        {
+          "type": "paragraph",
+          "content": [
+            {
+              "type": "text",
+              "text": "[링크 아님](x)"
+            }
+          ]
+        }
+      ]
+    },
+    "canonical": "\\[링크 아님\\](x)",
+    "supported": true
+  },
+  {
+    "name": "escape 세로줄",
+    "markdown": "a | b | c\n",
+    "json": {
+      "type": "doc",
+      "content": [
+        {
+          "type": "paragraph",
+          "content": [
+            {
+              "type": "text",
+              "text": "a | b | c"
+            }
+          ]
+        }
+      ]
+    },
+    "canonical": "a | b | c",
+    "supported": true
+  },
+  {
+    "name": "escape 물결과 역슬래시",
+    "markdown": "\\~\\~취소 아님\\~\\~ 와 C:\\\\경로\n",
+    "json": {
+      "type": "doc",
+      "content": [
+        {
+          "type": "paragraph",
+          "content": [
+            {
+              "type": "text",
+              "text": "~~취소 아님~~ 와 C:\\경로"
+            }
+          ]
+        }
+      ]
+    },
+    "canonical": "\\~\\~취소 아님\\~\\~ 와 C:\\\\경로",
+    "supported": true
+  },
+  {
+    "name": "escape 느낌표와 링크",
+    "markdown": "놀람\\![링크](https://x.y)\n",
+    "json": {
+      "type": "doc",
+      "content": [
+        {
+          "type": "paragraph",
+          "content": [
+            {
+              "type": "text",
+              "text": "놀람!"
+            },
+            {
+              "type": "text",
+              "marks": [
+                {
+                  "type": "link",
+                  "attrs": {
+                    "href": "https://x.y",
+                    "target": "_blank",
+                    "rel": "noopener noreferrer nofollow",
+                    "class": null,
+                    "title": null
+                  }
+                }
+              ],
+              "text": "링크"
+            }
+          ]
+        }
+      ]
+    },
+    "canonical": "놀람\\![링크](https://x.y)",
+    "supported": true
+  },
+  {
+    "name": "HTML 개체",
+    "markdown": "&#65;&#x42; &quot;인용&quot; &copy;\n",
+    "json": {
+      "type": "doc",
+      "content": [
+        {
+          "type": "paragraph",
+          "content": [
+            {
+              "type": "text",
+              "text": "AB \"인용\" &copy;"
+            }
+          ]
+        }
+      ]
+    },
+    "canonical": "AB \"인용\" &amp;copy;",
+    "supported": true
+  },
+  {
+    "name": "빈 문단(nbsp)",
+    "markdown": "a\n\n\n\n&nbsp;\n\nb\n",
+    "json": {
+      "type": "doc",
+      "content": [
+        {
+          "type": "paragraph",
+          "content": [
+            {
+              "type": "text",
+              "text": "a"
+            }
+          ]
+        },
+        {
+          "type": "paragraph"
+        },
+        {
+          "type": "paragraph"
+        },
+        {
+          "type": "paragraph",
+          "content": [
+            {
+              "type": "text",
+              "text": "b"
+            }
+          ]
+        }
+      ]
+    },
+    "canonical": "a\n\n\n\n&nbsp;\n\nb",
+    "supported": true
+  },
+  {
+    "name": "빈 줄 여러 개",
+    "markdown": "a\n\n\n\nb\n",
+    "json": {
+      "type": "doc",
+      "content": [
+        {
+          "type": "paragraph",
+          "content": [
+            {
+              "type": "text",
+              "text": "a"
+            }
+          ]
+        },
+        {
+          "type": "paragraph"
+        },
+        {
+          "type": "paragraph",
+          "content": [
+            {
+              "type": "text",
+              "text": "b"
+            }
+          ]
+        }
+      ]
+    },
+    "canonical": "a\n\n\n\nb",
+    "supported": true
+  },
+  {
+    "name": "한글과 이모지 표",
+    "markdown": "| 이름 😀 | 값 |\n| --- | --- |\n| 가나다 | 🎉 |\n",
+    "json": {
+      "type": "doc",
+      "content": [
+        {
+          "type": "table",
+          "content": [
+            {
+              "type": "tableRow",
+              "content": [
+                {
+                  "type": "tableHeader",
+                  "attrs": {
+                    "colspan": 1,
+                    "rowspan": 1,
+                    "colwidth": null,
+                    "align": null
+                  },
+                  "content": [
+                    {
+                      "type": "paragraph",
+                      "content": [
+                        {
+                          "type": "text",
+                          "text": "이름 😀"
+                        }
+                      ]
+                    }
+                  ]
+                },
+                {
+                  "type": "tableHeader",
+                  "attrs": {
+                    "colspan": 1,
+                    "rowspan": 1,
+                    "colwidth": null,
+                    "align": null
+                  },
+                  "content": [
+                    {
+                      "type": "paragraph",
+                      "content": [
+                        {
+                          "type": "text",
+                          "text": "값"
+                        }
+                      ]
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "type": "tableRow",
+              "content": [
+                {
+                  "type": "tableCell",
+                  "attrs": {
+                    "colspan": 1,
+                    "rowspan": 1,
+                    "colwidth": null,
+                    "align": null
+                  },
+                  "content": [
+                    {
+                      "type": "paragraph",
+                      "content": [
+                        {
+                          "type": "text",
+                          "text": "가나다"
+                        }
+                      ]
+                    }
+                  ]
+                },
+                {
+                  "type": "tableCell",
+                  "attrs": {
+                    "colspan": 1,
+                    "rowspan": 1,
+                    "colwidth": null,
+                    "align": null
+                  },
+                  "content": [
+                    {
+                      "type": "paragraph",
+                      "content": [
+                        {
+                          "type": "text",
+                          "text": "🎉"
+                        }
+                      ]
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    "canonical": "\n| 이름 😀 | 값   |\n| ----- | --- |\n| 가나다   | 🎉  |\n",
+    "supported": true
+  },
+  {
+    "name": "미지원 이미지",
+    "markdown": "그림 ![도식](a.png) 설명\n",
+    "json": null,
+    "canonical": null,
+    "supported": false
+  },
+  {
+    "name": "미지원 블록 HTML",
+    "markdown": "<div>상자</div>\n",
+    "json": null,
+    "canonical": null,
+    "supported": false
+  },
+  {
+    "name": "미지원 인라인 HTML",
+    "markdown": "인라인 <b>HTML</b> 글\n",
+    "json": null,
+    "canonical": null,
+    "supported": false
+  },
+  {
+    "name": "미지원 HTML 주석",
+    "markdown": "<!-- 메모 -->\n\n본문\n",
+    "json": null,
+    "canonical": null,
+    "supported": false
+  },
+  {
+    "name": "미지원 각주",
+    "markdown": "본문[^1]\n\n[^1]: 설명\n",
+    "json": null,
+    "canonical": null,
+    "supported": false
+  },
+  {
+    "name": "미지원 목록 항목 안 제목",
+    "markdown": "- # 목록 안 제목\n- 둘째\n",
+    "json": null,
+    "canonical": null,
+    "supported": false
+  },
+  {
+    "name": "미지원 표 칸 안 이미지",
+    "markdown": "| 그림 | 설명 |\n| --- | --- |\n| ![x](y.png) | 값 |\n",
+    "json": null,
+    "canonical": null,
+    "supported": false
+  },
+  {
+    "name": "미지원 머리글보다 칸이 많은 행",
+    "markdown": "| 항목 | 값 |\n|---|---|\n| 유예 | 14일 | 비고 |\n",
+    "json": null,
+    "canonical": null,
+    "supported": false
+  },
+  {
+    "name": "미지원 줄 앞 샵 escape",
+    "markdown": "\\# 제목 아님\n",
+    "json": null,
+    "canonical": null,
+    "supported": false
+  },
+  {
+    "name": "미지원 느슨한 목록",
+    "markdown": "- a\n\n- b\n",
+    "json": null,
+    "canonical": null,
+    "supported": false
+  },
+  {
+    "name": "미지원 표 칸 <br>과 HTML",
+    "markdown": "| 항목 | 값 |\n| --- | --- |\n| 유예 | 14일<br>연장 |\n\n<img src=\"a.png\">\n",
+    "json": null,
+    "canonical": null,
+    "supported": false
+  },
+  {
+    "name": "무작위 001",
+    "markdown": "**/유예 !14일 유예** 환불 &amp;😀",
+    "json": {
+      "type": "doc",
+      "content": [
+        {
+          "type": "paragraph",
+          "content": [
+            {
+              "type": "text",
+              "marks": [
+                {
+                  "type": "bold"
+                }
+              ],
+              "text": "/유예 !14일 유예"
+            },
+            {
+              "type": "text",
+              "text": " 환불 &😀"
+            }
+          ]
+        }
+      ]
+    },
+    "canonical": "**/유예 !14일 유예** 환불 &amp;😀",
+    "supported": true
+  },
+  {
+    "name": "무작위 002",
+    "markdown": "[**~~😀 (수강권 a~~**](./상대/경로.md) 유예 결제\n\n*<u>수강권 😀 환불</u> 수강권*\n\n---\n\na policy",
+    "json": {
+      "type": "doc",
+      "content": [
+        {
+          "type": "paragraph",
+          "content": [
+            {
+              "type": "text",
+              "marks": [
+                {
+                  "type": "link",
+                  "attrs": {
+                    "href": "./상대/경로.md",
+                    "target": "_blank",
+                    "rel": "noopener noreferrer nofollow",
+                    "class": null,
+                    "title": null
+                  }
+                },
+                {
+                  "type": "bold"
+                },
+                {
+                  "type": "strike"
+                }
+              ],
+              "text": "😀 (수강권 a"
+            },
+            {
+              "type": "text",
+              "text": " 유예 결제"
+            }
+          ]
+        },
+        {
+          "type": "paragraph",
+          "content": [
+            {
+              "type": "text",
+              "marks": [
+                {
+                  "type": "italic"
+                },
+                {
+                  "type": "underline"
+                }
+              ],
+              "text": "수강권 😀 환불"
+            },
+            {
+              "type": "text",
+              "marks": [
+                {
+                  "type": "italic"
+                }
+              ],
+              "text": " 수강권"
+            }
+          ]
+        },
+        {
+          "type": "horizontalRule"
+        },
+        {
+          "type": "paragraph",
+          "content": [
+            {
+              "type": "text",
+              "text": "a policy"
+            }
+          ]
+        }
+      ]
+    },
+    "canonical": "[**~~😀 (수강권 a~~**](./상대/경로.md) 유예 결제\n\n*<u>수강권 😀 환불</u> 수강권*\n\n---\n\na policy",
+    "supported": true
+  },
+  {
+    "name": "무작위 003",
+    "markdown": "```rust\n(😀\n유예\n```\n\n결제",
+    "json": {
+      "type": "doc",
+      "content": [
+        {
+          "type": "codeBlock",
+          "attrs": {
+            "language": "rust"
+          },
+          "content": [
+            {
+              "type": "text",
+              "text": "(😀\n유예"
+            }
+          ]
+        },
+        {
+          "type": "paragraph",
+          "content": [
+            {
+              "type": "text",
+              "text": "결제"
+            }
+          ]
+        }
+      ]
+    },
+    "canonical": "```rust\n(😀\n유예\n```\n\n결제",
+    "supported": true
+  },
+  {
+    "name": "무작위 004",
+    "markdown": "[**a 수강권**](https://e.com/q?a=1&b=2)\n\n> > ---\n> >\n> > ```ts\n> > policy b2 환불\n> > 😀\n> > ```\n> >\n> > `a 유예`",
+    "json": {
+      "type": "doc",
+      "content": [
+        {
+          "type": "paragraph",
+          "content": [
+            {
+              "type": "text",
+              "marks": [
+                {
+                  "type": "link",
+                  "attrs": {
+                    "href": "https://e.com/q?a=1&b=2",
+                    "target": "_blank",
+                    "rel": "noopener noreferrer nofollow",
+                    "class": null,
+                    "title": null
+                  }
+                },
+                {
+                  "type": "bold"
+                }
+              ],
+              "text": "a 수강권"
+            }
+          ]
+        },
+        {
+          "type": "blockquote",
+          "content": [
+            {
+              "type": "blockquote",
+              "content": [
+                {
+                  "type": "horizontalRule"
+                },
+                {
+                  "type": "codeBlock",
+                  "attrs": {
+                    "language": "ts"
+                  },
+                  "content": [
+                    {
+                      "type": "text",
+                      "text": "policy b2 환불\n😀"
+                    }
+                  ]
+                },
+                {
+                  "type": "paragraph",
+                  "content": [
+                    {
+                      "type": "text",
+                      "marks": [
+                        {
+                          "type": "code"
+                        }
+                      ],
+                      "text": "a 유예"
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    "canonical": "[**a 수강권**](https://e.com/q?a=1&b=2)\n\n> > ---\n> >\n> > ```ts\n> > policy b2 환불\n> > 😀\n> > ```\n> >\n> > `a 유예`",
+    "supported": true
+  },
+  {
+    "name": "무작위 005",
+    "markdown": "---\n\n---\n\n수강권 a\n\n**<u>14일</u>**",
+    "json": {
+      "type": "doc",
+      "content": [
+        {
+          "type": "horizontalRule"
+        },
+        {
+          "type": "horizontalRule"
+        },
+        {
+          "type": "paragraph",
+          "content": [
+            {
+              "type": "text",
+              "text": "수강권 a"
+            }
+          ]
+        },
+        {
+          "type": "paragraph",
+          "content": [
+            {
+              "type": "text",
+              "marks": [
+                {
+                  "type": "bold"
+                },
+                {
+                  "type": "underline"
+                }
+              ],
+              "text": "14일"
+            }
+          ]
+        }
+      ]
+    },
+    "canonical": "---\n\n---\n\n수강권 a\n\n**<u>14일</u>**",
+    "supported": true
+  },
+  {
+    "name": "무작위 006",
+    "markdown": "유예  \n \\~😀 😀 수강권 &gt;policy",
+    "json": {
+      "type": "doc",
+      "content": [
+        {
+          "type": "paragraph",
+          "content": [
+            {
+              "type": "text",
+              "text": "유예"
+            },
+            {
+              "type": "hardBreak"
+            },
+            {
+              "type": "text",
+              "text": " ~😀 😀 수강권 >policy"
+            }
+          ]
+        }
+      ]
+    },
+    "canonical": "유예  \n \\~😀 😀 수강권 &gt;policy",
+    "supported": true
+  },
+  {
+    "name": "무작위 007",
+    "markdown": "```rust\n결제 😀\n```",
+    "json": {
+      "type": "doc",
+      "content": [
+        {
+          "type": "codeBlock",
+          "attrs": {
+            "language": "rust"
+          },
+          "content": [
+            {
+              "type": "text",
+              "text": "결제 😀"
+            }
+          ]
+        }
+      ]
+    },
+    "canonical": "```rust\n결제 😀\n```",
+    "supported": true
+  },
+  {
+    "name": "무작위 008",
+    "markdown": "`b2 결제`",
+    "json": {
+      "type": "doc",
+      "content": [
+        {
+          "type": "paragraph",
+          "content": [
+            {
+              "type": "text",
+              "marks": [
+                {
+                  "type": "code"
+                }
+              ],
+              "text": "b2 결제"
+            }
+          ]
+        }
+      ]
+    },
+    "canonical": "`b2 결제`",
+    "supported": true
+  },
+  {
+    "name": "무작위 009",
+    "markdown": "`a policy`",
+    "json": {
+      "type": "doc",
+      "content": [
+        {
+          "type": "paragraph",
+          "content": [
+            {
+              "type": "text",
+              "marks": [
+                {
+                  "type": "code"
+                }
+              ],
+              "text": "a policy"
+            }
+          ]
+        }
+      ]
+    },
+    "canonical": "`a policy`",
+    "supported": true
+  },
+  {
+    "name": "무작위 010",
+    "markdown": "```\na 결제\n```\n\n&amp;유예 14일 a 수강권 유예\n\n유예 a 환불 policy  \n 결제 policy\n\n[*~~<u>)14일 policy</u>~~*](http://x.y/b_c)",
+    "json": {
+      "type": "doc",
+      "content": [
+        {
+          "type": "codeBlock",
+          "attrs": {
+            "language": null
+          },
+          "content": [
+            {
+              "type": "text",
+              "text": "a 결제"
+            }
+          ]
+        },
+        {
+          "type": "paragraph",
+          "content": [
+            {
+              "type": "text",
+              "text": "&유예 14일 a 수강권 유예"
+            }
+          ]
+        },
+        {
+          "type": "paragraph",
+          "content": [
+            {
+              "type": "text",
+              "text": "유예 a 환불 policy"
+            },
+            {
+              "type": "hardBreak"
+            },
+            {
+              "type": "text",
+              "text": " 결제 policy"
+            }
+          ]
+        },
+        {
+          "type": "paragraph",
+          "content": [
+            {
+              "type": "text",
+              "marks": [
+                {
+                  "type": "link",
+                  "attrs": {
+                    "href": "http://x.y/b_c",
+                    "target": "_blank",
+                    "rel": "noopener noreferrer nofollow",
+                    "class": null,
+                    "title": null
+                  }
+                },
+                {
+                  "type": "italic"
+                },
+                {
+                  "type": "strike"
+                },
+                {
+                  "type": "underline"
+                }
+              ],
+              "text": ")14일 policy"
+            }
+          ]
+        }
+      ]
+    },
+    "canonical": "```\na 결제\n```\n\n&amp;유예 14일 a 수강권 유예\n\n유예 a 환불 policy  \n 결제 policy\n\n[*~~<u>)14일 policy</u>~~*](http://x.y/b_c)",
+    "supported": true
+  },
+  {
+    "name": "무작위 011",
+    "markdown": "```rust\n유예\n!결제\n```\n\n##### `14일` 환불 결제 결제",
+    "json": {
+      "type": "doc",
+      "content": [
+        {
+          "type": "codeBlock",
+          "attrs": {
+            "language": "rust"
+          },
+          "content": [
+            {
+              "type": "text",
+              "text": "유예\n!결제"
+            }
+          ]
+        },
+        {
+          "type": "heading",
+          "attrs": {
+            "level": 5
+          },
+          "content": [
+            {
+              "type": "text",
+              "marks": [
+                {
+                  "type": "code"
+                }
+              ],
+              "text": "14일"
+            },
+            {
+              "type": "text",
+              "text": " 환불 결제 결제"
+            }
+          ]
+        }
+      ]
+    },
+    "canonical": "```rust\n유예\n!결제\n```\n\n##### `14일` 환불 결제 결제",
+    "supported": true
+  },
+  {
+    "name": "무작위 012",
+    "markdown": "- *~~a !14일 😀~~* \\_😀 환불",
+    "json": {
+      "type": "doc",
+      "content": [
+        {
+          "type": "bulletList",
+          "content": [
+            {
+              "type": "listItem",
+              "content": [
+                {
+                  "type": "paragraph",
+                  "content": [
+                    {
+                      "type": "text",
+                      "marks": [
+                        {
+                          "type": "italic"
+                        },
+                        {
+                          "type": "strike"
+                        }
+                      ],
+                      "text": "a !14일 😀"
+                    },
+                    {
+                      "type": "text",
+                      "text": " _😀 환불"
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    "canonical": "- *~~a !14일 😀~~* \\_😀 환불",
+    "supported": true
+  },
+  {
+    "name": "무작위 013",
+    "markdown": "```\n\n```\n\n*b2 &lt;policy* 14일 유예 &lt;수강권 &lt;수강권 14일\n\n`결제 14일 결제` 결제 policy 결제 환불",
+    "json": {
+      "type": "doc",
+      "content": [
+        {
+          "type": "codeBlock",
+          "attrs": {
+            "language": null
+          }
+        },
+        {
+          "type": "paragraph",
+          "content": [
+            {
+              "type": "text",
+              "marks": [
+                {
+                  "type": "italic"
+                }
+              ],
+              "text": "b2 <policy"
+            },
+            {
+              "type": "text",
+              "text": " 14일 유예 <수강권 <수강권 14일"
+            }
+          ]
+        },
+        {
+          "type": "paragraph",
+          "content": [
+            {
+              "type": "text",
+              "marks": [
+                {
+                  "type": "code"
+                }
+              ],
+              "text": "결제 14일 결제"
+            },
+            {
+              "type": "text",
+              "text": " 결제 policy 결제 환불"
+            }
+          ]
+        }
+      ]
+    },
+    "canonical": "```\n\n```\n\n*b2 &lt;policy* 14일 유예 &lt;수강권 &lt;수강권 14일\n\n`결제 14일 결제` 결제 policy 결제 환불",
+    "supported": true
+  },
+  {
+    "name": "무작위 014",
+    "markdown": "---",
+    "json": {
+      "type": "doc",
+      "content": [
+        {
+          "type": "horizontalRule"
+        }
+      ]
+    },
+    "canonical": "---",
+    "supported": true
+  },
+  {
+    "name": "무작위 015",
+    "markdown": "[*환불 &lt;수강권*](https://e.com/q?a=1&b=2)  \n 결제 수강권",
+    "json": {
+      "type": "doc",
+      "content": [
+        {
+          "type": "paragraph",
+          "content": [
+            {
+              "type": "text",
+              "marks": [
+                {
+                  "type": "link",
+                  "attrs": {
+                    "href": "https://e.com/q?a=1&b=2",
+                    "target": "_blank",
+                    "rel": "noopener noreferrer nofollow",
+                    "class": null,
+                    "title": null
+                  }
+                },
+                {
+                  "type": "italic"
+                }
+              ],
+              "text": "환불 <수강권"
+            },
+            {
+              "type": "hardBreak"
+            },
+            {
+              "type": "text",
+              "text": " 결제 수강권"
+            }
+          ]
+        }
+      ]
+    },
+    "canonical": "[*환불 &lt;수강권*](https://e.com/q?a=1&b=2)  \n 결제 수강권",
+    "supported": true
+  },
+  {
+    "name": "무작위 016",
+    "markdown": "```rust\n\n```\n\n---\n\n```rust\n14일 😀\nb2 결제\n```",
+    "json": {
+      "type": "doc",
+      "content": [
+        {
+          "type": "codeBlock",
+          "attrs": {
+            "language": "rust"
+          }
+        },
+        {
+          "type": "horizontalRule"
+        },
+        {
+          "type": "codeBlock",
+          "attrs": {
+            "language": "rust"
+          },
+          "content": [
+            {
+              "type": "text",
+              "text": "14일 😀\nb2 결제"
+            }
+          ]
+        }
+      ]
+    },
+    "canonical": "```rust\n\n```\n\n---\n\n```rust\n14일 😀\nb2 결제\n```",
+    "supported": true
+  },
+  {
+    "name": "무작위 017",
+    "markdown": "`환불`\n\n```\n14일 [결제 ~14일\n```",
+    "json": {
+      "type": "doc",
+      "content": [
+        {
+          "type": "paragraph",
+          "content": [
+            {
+              "type": "text",
+              "marks": [
+                {
+                  "type": "code"
+                }
+              ],
+              "text": "환불"
+            }
+          ]
+        },
+        {
+          "type": "codeBlock",
+          "attrs": {
+            "language": null
+          },
+          "content": [
+            {
+              "type": "text",
+              "text": "14일 [결제 ~14일"
+            }
+          ]
+        }
+      ]
+    },
+    "canonical": "`환불`\n\n```\n14일 [결제 ~14일\n```",
+    "supported": true
+  },
+  {
+    "name": "무작위 018",
+    "markdown": "---\n\n- *😀* -😀 14일 b2\n\n  a",
+    "json": {
+      "type": "doc",
+      "content": [
+        {
+          "type": "horizontalRule"
+        },
+        {
+          "type": "bulletList",
+          "content": [
+            {
+              "type": "listItem",
+              "content": [
+                {
+                  "type": "paragraph",
+                  "content": [
+                    {
+                      "type": "text",
+                      "marks": [
+                        {
+                          "type": "italic"
+                        }
+                      ],
+                      "text": "😀"
+                    },
+                    {
+                      "type": "text",
+                      "text": " -😀 14일 b2"
+                    }
+                  ]
+                },
+                {
+                  "type": "paragraph",
+                  "content": [
+                    {
+                      "type": "text",
+                      "text": "a"
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    "canonical": "---\n\n- *😀* -😀 14일 b2\n\n  a",
+    "supported": true
+  },
+  {
+    "name": "무작위 019",
+    "markdown": "[<u>&lt;환불</u>](https://example.com/a) policy 결제\n\n### 유예 환불 b2 &amp;a 결제 &lt;policy",
+    "json": {
+      "type": "doc",
+      "content": [
+        {
+          "type": "paragraph",
+          "content": [
+            {
+              "type": "text",
+              "marks": [
+                {
+                  "type": "link",
+                  "attrs": {
+                    "href": "https://example.com/a",
+                    "target": "_blank",
+                    "rel": "noopener noreferrer nofollow",
+                    "class": null,
+                    "title": null
+                  }
+                },
+                {
+                  "type": "underline"
+                }
+              ],
+              "text": "<환불"
+            },
+            {
+              "type": "text",
+              "text": " policy 결제"
+            }
+          ]
+        },
+        {
+          "type": "heading",
+          "attrs": {
+            "level": 3
+          },
+          "content": [
+            {
+              "type": "text",
+              "text": "유예 환불 b2 &a 결제 <policy"
+            }
+          ]
+        }
+      ]
+    },
+    "canonical": "[<u>&lt;환불</u>](https://example.com/a) policy 결제\n\n### 유예 환불 b2 &amp;a 결제 &lt;policy",
+    "supported": true
+  },
+  {
+    "name": "무작위 020",
+    "markdown": "---\n\n[수강권 policy](./상대/경로.md \"설명\") 환불",
+    "json": {
+      "type": "doc",
+      "content": [
+        {
+          "type": "horizontalRule"
+        },
+        {
+          "type": "paragraph",
+          "content": [
+            {
+              "type": "text",
+              "marks": [
+                {
+                  "type": "link",
+                  "attrs": {
+                    "href": "./상대/경로.md",
+                    "target": "_blank",
+                    "rel": "noopener noreferrer nofollow",
+                    "class": null,
+                    "title": "설명"
+                  }
+                }
+              ],
+              "text": "수강권 policy"
+            },
+            {
+              "type": "text",
+              "text": " 환불"
+            }
+          ]
+        }
+      ]
+    },
+    "canonical": "---\n\n[수강권 policy](./상대/경로.md \"설명\") 환불",
+    "supported": true
+  },
+  {
+    "name": "무작위 021",
+    "markdown": "",
+    "json": {
+      "type": "doc",
+      "content": [
+        {
+          "type": "paragraph"
+        }
+      ]
+    },
+    "canonical": "",
+    "supported": true
+  },
+  {
+    "name": "무작위 022",
+    "markdown": "***유예*** policy 수강권\n\nb2 &lt;수강권 policy  \n 결제 😀 \\\\유예 \\*14일 b2 14일",
+    "json": {
+      "type": "doc",
+      "content": [
+        {
+          "type": "paragraph",
+          "content": [
+            {
+              "type": "text",
+              "marks": [
+                {
+                  "type": "bold"
+                },
+                {
+                  "type": "italic"
+                }
+              ],
+              "text": "유예"
+            },
+            {
+              "type": "text",
+              "text": " policy 수강권"
+            }
+          ]
+        },
+        {
+          "type": "paragraph",
+          "content": [
+            {
+              "type": "text",
+              "text": "b2 <수강권 policy"
+            },
+            {
+              "type": "hardBreak"
+            },
+            {
+              "type": "text",
+              "text": " 결제 😀 \\유예 *14일 b2 14일"
+            }
+          ]
+        }
+      ]
+    },
+    "canonical": "***유예*** policy 수강권\n\nb2 &lt;수강권 policy  \n 결제 😀 \\\\유예 \\*14일 b2 14일",
+    "supported": true
+  },
+  {
+    "name": "무작위 023",
+    "markdown": "```\n수강권\n```",
+    "json": {
+      "type": "doc",
+      "content": [
+        {
+          "type": "codeBlock",
+          "attrs": {
+            "language": null
+          },
+          "content": [
+            {
+              "type": "text",
+              "text": "수강권"
+            }
+          ]
+        }
+      ]
+    },
+    "canonical": "```\n수강권\n```",
+    "supported": true
+  },
+  {
+    "name": "무작위 024",
+    "markdown": "```rust\n)14일 policy _policy\n```",
+    "json": {
+      "type": "doc",
+      "content": [
+        {
+          "type": "codeBlock",
+          "attrs": {
+            "language": "rust"
+          },
+          "content": [
+            {
+              "type": "text",
+              "text": ")14일 policy _policy"
+            }
+          ]
+        }
+      ]
+    },
+    "canonical": "```rust\n)14일 policy _policy\n```",
+    "supported": true
+  },
+  {
+    "name": "무작위 025",
+    "markdown": "> ```ts\n> \\😀\n> a (유예\n> ```\n\n---",
+    "json": {
+      "type": "doc",
+      "content": [
+        {
+          "type": "blockquote",
+          "content": [
+            {
+              "type": "codeBlock",
+              "attrs": {
+                "language": "ts"
+              },
+              "content": [
+                {
+                  "type": "text",
+                  "text": "\\😀\na (유예"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "type": "horizontalRule"
+        }
+      ]
+    },
+    "canonical": "> ```ts\n> \\😀\n> a (유예\n> ```\n\n---",
+    "supported": true
+  },
+  {
+    "name": "무작위 026",
+    "markdown": "- [ ] ***policy** b2*\n- [ ] 환불 #결제",
+    "json": {
+      "type": "doc",
+      "content": [
+        {
+          "type": "taskList",
+          "content": [
+            {
+              "type": "taskItem",
+              "attrs": {
+                "checked": false
+              },
+              "content": [
+                {
+                  "type": "paragraph",
+                  "content": [
+                    {
+                      "type": "text",
+                      "marks": [
+                        {
+                          "type": "bold"
+                        },
+                        {
+                          "type": "italic"
+                        }
+                      ],
+                      "text": "policy"
+                    },
+                    {
+                      "type": "text",
+                      "marks": [
+                        {
+                          "type": "italic"
+                        }
+                      ],
+                      "text": " b2"
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "type": "taskItem",
+              "attrs": {
+                "checked": false
+              },
+              "content": [
+                {
+                  "type": "paragraph",
+                  "content": [
+                    {
+                      "type": "text",
+                      "text": "환불 #결제"
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    "canonical": "- [ ] ***policy** b2*\n- [ ] 환불 #결제",
+    "supported": true
+  },
+  {
+    "name": "무작위 027",
+    "markdown": "1. **<u>수강권 \\`유예</u>** 14일 b2",
+    "json": {
+      "type": "doc",
+      "content": [
+        {
+          "type": "orderedList",
+          "attrs": {
+            "start": 1,
+            "type": null
+          },
+          "content": [
+            {
+              "type": "listItem",
+              "content": [
+                {
+                  "type": "paragraph",
+                  "content": [
+                    {
+                      "type": "text",
+                      "marks": [
+                        {
+                          "type": "bold"
+                        },
+                        {
+                          "type": "underline"
+                        }
+                      ],
+                      "text": "수강권 `유예"
+                    },
+                    {
+                      "type": "text",
+                      "text": " 14일 b2"
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    "canonical": "1. **<u>수강권 \\`유예</u>** 14일 b2",
+    "supported": true
+  },
+  {
+    "name": "무작위 028",
+    "markdown": "***환불***  \n a \\`유예 14일\n\n```rust\n\n```",
+    "json": {
+      "type": "doc",
+      "content": [
+        {
+          "type": "paragraph",
+          "content": [
+            {
+              "type": "text",
+              "marks": [
+                {
+                  "type": "bold"
+                },
+                {
+                  "type": "italic"
+                }
+              ],
+              "text": "환불"
+            },
+            {
+              "type": "hardBreak"
+            },
+            {
+              "type": "text",
+              "text": " a `유예 14일"
+            }
+          ]
+        },
+        {
+          "type": "codeBlock",
+          "attrs": {
+            "language": "rust"
+          }
+        }
+      ]
+    },
+    "canonical": "***환불***  \n a \\`유예 14일\n\n```rust\n\n```",
+    "supported": true
+  },
+  {
+    "name": "무작위 029",
+    "markdown": "😀 :환불",
+    "json": {
+      "type": "doc",
+      "content": [
+        {
+          "type": "paragraph",
+          "content": [
+            {
+              "type": "text",
+              "text": "😀 :환불"
+            }
+          ]
+        }
+      ]
+    },
+    "canonical": "😀 :환불",
+    "supported": true
+  },
+  {
+    "name": "무작위 030",
+    "markdown": "**\\]유예 결제**",
+    "json": {
+      "type": "doc",
+      "content": [
+        {
+          "type": "paragraph",
+          "content": [
+            {
+              "type": "text",
+              "marks": [
+                {
+                  "type": "bold"
+                }
+              ],
+              "text": "]유예 결제"
+            }
+          ]
+        }
+      ]
+    },
+    "canonical": "**\\]유예 결제**",
+    "supported": true
+  },
+  {
+    "name": "무작위 031",
+    "markdown": "결제 \"a policy 환불",
+    "json": {
+      "type": "doc",
+      "content": [
+        {
+          "type": "paragraph",
+          "content": [
+            {
+              "type": "text",
+              "text": "결제 \"a policy 환불"
+            }
+          ]
+        }
+      ]
+    },
+    "canonical": "결제 \"a policy 환불",
+    "supported": true
+  },
+  {
+    "name": "무작위 032",
+    "markdown": "#### \\*policy |결제\n\n---\n\n[b2](./상대/경로.md \"설명\")\n\n😀 유예",
+    "json": {
+      "type": "doc",
+      "content": [
+        {
+          "type": "heading",
+          "attrs": {
+            "level": 4
+          },
+          "content": [
+            {
+              "type": "text",
+              "text": "*policy |결제"
+            }
+          ]
+        },
+        {
+          "type": "horizontalRule"
+        },
+        {
+          "type": "paragraph",
+          "content": [
+            {
+              "type": "text",
+              "marks": [
+                {
+                  "type": "link",
+                  "attrs": {
+                    "href": "./상대/경로.md",
+                    "target": "_blank",
+                    "rel": "noopener noreferrer nofollow",
+                    "class": null,
+                    "title": "설명"
+                  }
+                }
+              ],
+              "text": "b2"
+            }
+          ]
+        },
+        {
+          "type": "paragraph",
+          "content": [
+            {
+              "type": "text",
+              "text": "😀 유예"
+            }
+          ]
+        }
+      ]
+    },
+    "canonical": "#### \\*policy |결제\n\n---\n\n[b2](./상대/경로.md \"설명\")\n\n😀 유예",
+    "supported": true
+  },
+  {
+    "name": "무작위 033",
+    "markdown": "- [x] [\\~유예](https://e.com/q?a=1&b=2)\n- [ ] <u>&lt;a policy \\~수강권</u>",
+    "json": {
+      "type": "doc",
+      "content": [
+        {
+          "type": "taskList",
+          "content": [
+            {
+              "type": "taskItem",
+              "attrs": {
+                "checked": true
+              },
+              "content": [
+                {
+                  "type": "paragraph",
+                  "content": [
+                    {
+                      "type": "text",
+                      "marks": [
+                        {
+                          "type": "link",
+                          "attrs": {
+                            "href": "https://e.com/q?a=1&b=2",
+                            "target": "_blank",
+                            "rel": "noopener noreferrer nofollow",
+                            "class": null,
+                            "title": null
+                          }
+                        }
+                      ],
+                      "text": "~유예"
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "type": "taskItem",
+              "attrs": {
+                "checked": false
+              },
+              "content": [
+                {
+                  "type": "paragraph",
+                  "content": [
+                    {
+                      "type": "text",
+                      "marks": [
+                        {
+                          "type": "underline"
+                        }
+                      ],
+                      "text": "<a policy ~수강권"
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    "canonical": "- [x] [\\~유예](https://e.com/q?a=1&b=2)\n- [ ] <u>&lt;a policy \\~수강권</u>",
+    "supported": true
+  },
+  {
+    "name": "무작위 034",
+    "markdown": "14일 \\*유예 유예 b2 환불\n\n`\"policy`  \n &amp;수강권",
+    "json": {
+      "type": "doc",
+      "content": [
+        {
+          "type": "paragraph",
+          "content": [
+            {
+              "type": "text",
+              "text": "14일 *유예 유예 b2 환불"
+            }
+          ]
+        },
+        {
+          "type": "paragraph",
+          "content": [
+            {
+              "type": "text",
+              "marks": [
+                {
+                  "type": "code"
+                }
+              ],
+              "text": "\"policy"
+            },
+            {
+              "type": "hardBreak"
+            },
+            {
+              "type": "text",
+              "text": " &수강권"
+            }
+          ]
+        }
+      ]
+    },
+    "canonical": "14일 \\*유예 유예 b2 환불\n\n`\"policy`  \n &amp;수강권",
+    "supported": true
+  },
+  {
+    "name": "무작위 035",
+    "markdown": "**~~<u>유예 환불 policy</u>~~** )유예 \"b2 14일 b2 b2",
+    "json": {
+      "type": "doc",
+      "content": [
+        {
+          "type": "paragraph",
+          "content": [
+            {
+              "type": "text",
+              "marks": [
+                {
+                  "type": "bold"
+                },
+                {
+                  "type": "strike"
+                },
+                {
+                  "type": "underline"
+                }
+              ],
+              "text": "유예 환불 policy"
+            },
+            {
+              "type": "text",
+              "text": " )유예 \"b2 14일 b2 b2"
+            }
+          ]
+        }
+      ]
+    },
+    "canonical": "**~~<u>유예 환불 policy</u>~~** )유예 \"b2 14일 b2 b2",
+    "supported": true
+  },
+  {
+    "name": "무작위 036",
+    "markdown": "## !😀 a",
+    "json": {
+      "type": "doc",
+      "content": [
+        {
+          "type": "heading",
+          "attrs": {
+            "level": 2
+          },
+          "content": [
+            {
+              "type": "text",
+              "text": "!😀 a"
+            }
+          ]
+        }
+      ]
+    },
+    "canonical": "## !😀 a",
+    "supported": true
+  },
+  {
+    "name": "무작위 037",
+    "markdown": "**&lt;b2 &lt;a policy** \\~b2 수강권 결제  \n 환불",
+    "json": {
+      "type": "doc",
+      "content": [
+        {
+          "type": "paragraph",
+          "content": [
+            {
+              "type": "text",
+              "marks": [
+                {
+                  "type": "bold"
+                }
+              ],
+              "text": "<b2 <a policy"
+            },
+            {
+              "type": "text",
+              "text": " ~b2 수강권 결제"
+            },
+            {
+              "type": "hardBreak"
+            },
+            {
+              "type": "text",
+              "text": " 환불"
+            }
+          ]
+        }
+      ]
+    },
+    "canonical": "**&lt;b2 &lt;a policy** \\~b2 수강권 결제  \n 환불",
+    "supported": true
+  },
+  {
+    "name": "무작위 038",
+    "markdown": "```\n\n```",
+    "json": {
+      "type": "doc",
+      "content": [
+        {
+          "type": "codeBlock",
+          "attrs": {
+            "language": null
+          }
+        }
+      ]
+    },
+    "canonical": "```\n\n```",
+    "supported": true
+  },
+  {
+    "name": "무작위 039",
+    "markdown": "환불 14일\n\n> - [x] *환불 &gt;b2 😀* a \\]유예 😀\n>   - [ ] /유예 유예\n\n\\~수강권\n\n- [**~~a 환불~~**](https://example.com/a) \\`유예 policy 😀 수강권 a +a",
+    "json": {
+      "type": "doc",
+      "content": [
+        {
+          "type": "paragraph",
+          "content": [
+            {
+              "type": "text",
+              "text": "환불 14일"
+            }
+          ]
+        },
+        {
+          "type": "blockquote",
+          "content": [
+            {
+              "type": "taskList",
+              "content": [
+                {
+                  "type": "taskItem",
+                  "attrs": {
+                    "checked": true
+                  },
+                  "content": [
+                    {
+                      "type": "paragraph",
+                      "content": [
+                        {
+                          "type": "text",
+                          "marks": [
+                            {
+                              "type": "italic"
+                            }
+                          ],
+                          "text": "환불 >b2 😀"
+                        },
+                        {
+                          "type": "text",
+                          "text": " a ]유예 😀"
+                        }
+                      ]
+                    },
+                    {
+                      "type": "taskList",
+                      "content": [
+                        {
+                          "type": "taskItem",
+                          "attrs": {
+                            "checked": false
+                          },
+                          "content": [
+                            {
+                              "type": "paragraph",
+                              "content": [
+                                {
+                                  "type": "text",
+                                  "text": "/유예 유예"
+                                }
+                              ]
+                            }
+                          ]
+                        }
+                      ]
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "type": "paragraph",
+          "content": [
+            {
+              "type": "text",
+              "text": "~수강권"
+            }
+          ]
+        },
+        {
+          "type": "bulletList",
+          "content": [
+            {
+              "type": "listItem",
+              "content": [
+                {
+                  "type": "paragraph",
+                  "content": [
+                    {
+                      "type": "text",
+                      "marks": [
+                        {
+                          "type": "link",
+                          "attrs": {
+                            "href": "https://example.com/a",
+                            "target": "_blank",
+                            "rel": "noopener noreferrer nofollow",
+                            "class": null,
+                            "title": null
+                          }
+                        },
+                        {
+                          "type": "bold"
+                        },
+                        {
+                          "type": "strike"
+                        }
+                      ],
+                      "text": "a 환불"
+                    },
+                    {
+                      "type": "text",
+                      "text": " `유예 policy 😀 수강권 a +a"
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    "canonical": "환불 14일\n\n> - [x] *환불 &gt;b2 😀* a \\]유예 😀\n>   - [ ] /유예 유예\n\n\\~수강권\n\n- [**~~a 환불~~**](https://example.com/a) \\`유예 policy 😀 수강권 a +a",
+    "supported": true
+  },
+  {
+    "name": "무작위 040",
+    "markdown": "```ts\n14일\n```",
+    "json": {
+      "type": "doc",
+      "content": [
+        {
+          "type": "codeBlock",
+          "attrs": {
+            "language": "ts"
+          },
+          "content": [
+            {
+              "type": "text",
+              "text": "14일"
+            }
+          ]
+        }
+      ]
+    },
+    "canonical": "```ts\n14일\n```",
+    "supported": true
+  },
+  {
+    "name": "무작위 041",
+    "markdown": "\n|                                  |\n| -------------------------------- |\n| 결제 수강권 😀 14일 \\[결제 \\`14일 수강권 수강권 |\n",
+    "json": {
+      "type": "doc",
+      "content": [
+        {
+          "type": "table",
+          "content": [
+            {
+              "type": "tableRow",
+              "content": [
+                {
+                  "type": "tableHeader",
+                  "attrs": {
+                    "colspan": 1,
+                    "rowspan": 1,
+                    "colwidth": null,
+                    "align": null
+                  },
+                  "content": [
+                    {
+                      "type": "paragraph"
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "type": "tableRow",
+              "content": [
+                {
+                  "type": "tableCell",
+                  "attrs": {
+                    "colspan": 1,
+                    "rowspan": 1,
+                    "colwidth": null,
+                    "align": null
+                  },
+                  "content": [
+                    {
+                      "type": "paragraph",
+                      "content": [
+                        {
+                          "type": "text",
+                          "text": "결제 수강권 😀 14일 [결제 `14일 수강권 수강권"
+                        }
+                      ]
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    "canonical": "\n|                                  |\n| -------------------------------- |\n| 결제 수강권 😀 14일 \\[결제 \\`14일 수강권 수강권 |\n",
+    "supported": true
+  },
+  {
+    "name": "무작위 042",
+    "markdown": "---",
+    "json": {
+      "type": "doc",
+      "content": [
+        {
+          "type": "horizontalRule"
+        }
+      ]
+    },
+    "canonical": "---",
+    "supported": true
+  },
+  {
+    "name": "무작위 043",
+    "markdown": "---",
+    "json": {
+      "type": "doc",
+      "content": [
+        {
+          "type": "horizontalRule"
+        }
+      ]
+    },
+    "canonical": "---",
+    "supported": true
+  },
+  {
+    "name": "무작위 044",
+    "markdown": "/😀 a",
+    "json": {
+      "type": "doc",
+      "content": [
+        {
+          "type": "paragraph",
+          "content": [
+            {
+              "type": "text",
+              "text": "/😀 a"
+            }
+          ]
+        }
+      ]
+    },
+    "canonical": "/😀 a",
+    "supported": true
+  },
+  {
+    "name": "무작위 045",
+    "markdown": "policy 수강권 b2",
+    "json": {
+      "type": "doc",
+      "content": [
+        {
+          "type": "paragraph",
+          "content": [
+            {
+              "type": "text",
+              "text": "policy 수강권 b2"
+            }
+          ]
+        }
+      ]
+    },
+    "canonical": "policy 수강권 b2",
+    "supported": true
+  },
+  {
+    "name": "무작위 046",
+    "markdown": "\\`policy 환불",
+    "json": {
+      "type": "doc",
+      "content": [
+        {
+          "type": "paragraph",
+          "content": [
+            {
+              "type": "text",
+              "text": "`policy 환불"
+            }
+          ]
+        }
+      ]
+    },
+    "canonical": "\\`policy 환불",
+    "supported": true
+  },
+  {
+    "name": "무작위 047",
+    "markdown": "---\n\n# &amp;policy 결제\n\n\n\n7. <u>\\_수강권</u>\n   - [x] `결제 b2 환불` 😀 수강권 a &lt;유예 -수강권 1.유예 )😀\n8. *결제 14일 수강권* a 환불",
+    "json": {
+      "type": "doc",
+      "content": [
+        {
+          "type": "horizontalRule"
+        },
+        {
+          "type": "heading",
+          "attrs": {
+            "level": 1
+          },
+          "content": [
+            {
+              "type": "text",
+              "text": "&policy 결제"
+            }
+          ]
+        },
+        {
+          "type": "paragraph"
+        },
+        {
+          "type": "orderedList",
+          "attrs": {
+            "start": 7,
+            "type": null
+          },
+          "content": [
+            {
+              "type": "listItem",
+              "content": [
+                {
+                  "type": "paragraph",
+                  "content": [
+                    {
+                      "type": "text",
+                      "marks": [
+                        {
+                          "type": "underline"
+                        }
+                      ],
+                      "text": "_수강권"
+                    }
+                  ]
+                },
+                {
+                  "type": "taskList",
+                  "content": [
+                    {
+                      "type": "taskItem",
+                      "attrs": {
+                        "checked": true
+                      },
+                      "content": [
+                        {
+                          "type": "paragraph",
+                          "content": [
+                            {
+                              "type": "text",
+                              "marks": [
+                                {
+                                  "type": "code"
+                                }
+                              ],
+                              "text": "결제 b2 환불"
+                            },
+                            {
+                              "type": "text",
+                              "text": " 😀 수강권 a <유예 -수강권 1.유예 )😀"
+                            }
+                          ]
+                        }
+                      ]
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "type": "listItem",
+              "content": [
+                {
+                  "type": "paragraph",
+                  "content": [
+                    {
+                      "type": "text",
+                      "marks": [
+                        {
+                          "type": "italic"
+                        }
+                      ],
+                      "text": "결제 14일 수강권"
+                    },
+                    {
+                      "type": "text",
+                      "text": " a 환불"
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    "canonical": "---\n\n# &amp;policy 결제\n\n\n\n7. <u>\\_수강권</u>\n   - [x] `결제 b2 환불` 😀 수강권 a &lt;유예 -수강권 1.유예 )😀\n8. *결제 14일 수강권* a 환불",
+    "supported": true
+  },
+  {
+    "name": "무작위 048",
+    "markdown": "## [<u>policy</u>](http://x.y/b_c \"설명\")\n\n*<u>수강권 결제</u>*",
+    "json": {
+      "type": "doc",
+      "content": [
+        {
+          "type": "heading",
+          "attrs": {
+            "level": 2
+          },
+          "content": [
+            {
+              "type": "text",
+              "marks": [
+                {
+                  "type": "link",
+                  "attrs": {
+                    "href": "http://x.y/b_c",
+                    "target": "_blank",
+                    "rel": "noopener noreferrer nofollow",
+                    "class": null,
+                    "title": "설명"
+                  }
+                },
+                {
+                  "type": "underline"
+                }
+              ],
+              "text": "policy"
+            }
+          ]
+        },
+        {
+          "type": "paragraph",
+          "content": [
+            {
+              "type": "text",
+              "marks": [
+                {
+                  "type": "italic"
+                },
+                {
+                  "type": "underline"
+                }
+              ],
+              "text": "수강권 결제"
+            }
+          ]
+        }
+      ]
+    },
+    "canonical": "## [<u>policy</u>](http://x.y/b_c \"설명\")\n\n*<u>수강권 결제</u>*",
+    "supported": true
+  },
+  {
+    "name": "무작위 049",
+    "markdown": "---\n\n```ts\n\n```\n\n---",
+    "json": {
+      "type": "doc",
+      "content": [
+        {
+          "type": "horizontalRule"
+        },
+        {
+          "type": "codeBlock",
+          "attrs": {
+            "language": "ts"
+          }
+        },
+        {
+          "type": "horizontalRule"
+        }
+      ]
+    },
+    "canonical": "---\n\n```ts\n\n```\n\n---",
+    "supported": true
+  },
+  {
+    "name": "무작위 050",
+    "markdown": "### **<u>policy 수강권</u>**\n\n/policy 😀 결제 결제 policy",
+    "json": {
+      "type": "doc",
+      "content": [
+        {
+          "type": "heading",
+          "attrs": {
+            "level": 3
+          },
+          "content": [
+            {
+              "type": "text",
+              "marks": [
+                {
+                  "type": "bold"
+                },
+                {
+                  "type": "underline"
+                }
+              ],
+              "text": "policy 수강권"
+            }
+          ]
+        },
+        {
+          "type": "paragraph",
+          "content": [
+            {
+              "type": "text",
+              "text": "/policy 😀 결제 결제 policy"
+            }
+          ]
+        }
+      ]
+    },
+    "canonical": "### **<u>policy 수강권</u>**\n\n/policy 😀 결제 결제 policy",
+    "supported": true
+  },
+  {
+    "name": "무작위 051",
+    "markdown": "- [**결제**](https://example.com/a \"설명\") 수강권 policy\n\n  a policy b2\n- **<u>b2 결제</u>** /b2 policy",
+    "json": {
+      "type": "doc",
+      "content": [
+        {
+          "type": "bulletList",
+          "content": [
+            {
+              "type": "listItem",
+              "content": [
+                {
+                  "type": "paragraph",
+                  "content": [
+                    {
+                      "type": "text",
+                      "marks": [
+                        {
+                          "type": "link",
+                          "attrs": {
+                            "href": "https://example.com/a",
+                            "target": "_blank",
+                            "rel": "noopener noreferrer nofollow",
+                            "class": null,
+                            "title": "설명"
+                          }
+                        },
+                        {
+                          "type": "bold"
+                        }
+                      ],
+                      "text": "결제"
+                    },
+                    {
+                      "type": "text",
+                      "text": " 수강권 policy"
+                    }
+                  ]
+                },
+                {
+                  "type": "paragraph",
+                  "content": [
+                    {
+                      "type": "text",
+                      "text": "a policy b2"
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "type": "listItem",
+              "content": [
+                {
+                  "type": "paragraph",
+                  "content": [
+                    {
+                      "type": "text",
+                      "marks": [
+                        {
+                          "type": "bold"
+                        },
+                        {
+                          "type": "underline"
+                        }
+                      ],
+                      "text": "b2 결제"
+                    },
+                    {
+                      "type": "text",
+                      "text": " /b2 policy"
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    "canonical": "- [**결제**](https://example.com/a \"설명\") 수강권 policy\n\n  a policy b2\n- **<u>b2 결제</u>** /b2 policy",
+    "supported": true
+  },
+  {
+    "name": "무작위 052",
+    "markdown": "#### \\~결제 policy policy",
+    "json": {
+      "type": "doc",
+      "content": [
+        {
+          "type": "heading",
+          "attrs": {
+            "level": 4
+          },
+          "content": [
+            {
+              "type": "text",
+              "text": "~결제 policy policy"
+            }
+          ]
+        }
+      ]
+    },
+    "canonical": "#### \\~결제 policy policy",
+    "supported": true
+  },
+  {
+    "name": "무작위 053",
+    "markdown": "```ts\n😀\n```",
+    "json": {
+      "type": "doc",
+      "content": [
+        {
+          "type": "codeBlock",
+          "attrs": {
+            "language": "ts"
+          },
+          "content": [
+            {
+              "type": "text",
+              "text": "😀"
+            }
+          ]
+        }
+      ]
+    },
+    "canonical": "```ts\n😀\n```",
+    "supported": true
+  },
+  {
+    "name": "무작위 054",
+    "markdown": "> policy 결제\n>\n> **<u>유예 결제</u>**",
+    "json": {
+      "type": "doc",
+      "content": [
+        {
+          "type": "blockquote",
+          "content": [
+            {
+              "type": "paragraph",
+              "content": [
+                {
+                  "type": "text",
+                  "text": "policy 결제"
+                }
+              ]
+            },
+            {
+              "type": "paragraph",
+              "content": [
+                {
+                  "type": "text",
+                  "marks": [
+                    {
+                      "type": "bold"
+                    },
+                    {
+                      "type": "underline"
+                    }
+                  ],
+                  "text": "유예 결제"
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    "canonical": "> policy 결제\n>\n> **<u>유예 결제</u>**",
+    "supported": true
+  },
+  {
+    "name": "무작위 055",
+    "markdown": "> [*b2 a*](https://example.com/a) a\n>\n> > ```ts\n> >\n> > ```\n> >\n> > ```\n> >\n> > ```",
+    "json": {
+      "type": "doc",
+      "content": [
+        {
+          "type": "blockquote",
+          "content": [
+            {
+              "type": "paragraph",
+              "content": [
+                {
+                  "type": "text",
+                  "marks": [
+                    {
+                      "type": "link",
+                      "attrs": {
+                        "href": "https://example.com/a",
+                        "target": "_blank",
+                        "rel": "noopener noreferrer nofollow",
+                        "class": null,
+                        "title": null
+                      }
+                    },
+                    {
+                      "type": "italic"
+                    }
+                  ],
+                  "text": "b2 a"
+                },
+                {
+                  "type": "text",
+                  "text": " a"
+                }
+              ]
+            },
+            {
+              "type": "blockquote",
+              "content": [
+                {
+                  "type": "codeBlock",
+                  "attrs": {
+                    "language": "ts"
+                  }
+                },
+                {
+                  "type": "codeBlock",
+                  "attrs": {
+                    "language": null
+                  }
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    "canonical": "> [*b2 a*](https://example.com/a) a\n>\n> > ```ts\n> >\n> > ```\n> >\n> > ```\n> >\n> > ```",
+    "supported": true
+  },
+  {
+    "name": "무작위 056",
+    "markdown": "!결제 \\*b2",
+    "json": {
+      "type": "doc",
+      "content": [
+        {
+          "type": "paragraph",
+          "content": [
+            {
+              "type": "text",
+              "text": "!결제 *b2"
+            }
+          ]
+        }
+      ]
+    },
+    "canonical": "!결제 \\*b2",
+    "supported": true
+  },
+  {
+    "name": "무작위 057",
+    "markdown": "",
+    "json": {
+      "type": "doc",
+      "content": [
+        {
+          "type": "paragraph"
+        }
+      ]
+    },
+    "canonical": "",
+    "supported": true
+  },
+  {
+    "name": "무작위 058",
+    "markdown": "결제 &amp;14일 수강권",
+    "json": {
+      "type": "doc",
+      "content": [
+        {
+          "type": "paragraph",
+          "content": [
+            {
+              "type": "text",
+              "text": "결제 &14일 수강권"
+            }
+          ]
+        }
+      ]
+    },
+    "canonical": "결제 &amp;14일 수강권",
+    "supported": true
+  },
+  {
+    "name": "무작위 059",
+    "markdown": "1. [*b2*](https://e.com/q?a=1&b=2) 결제 유예",
+    "json": {
+      "type": "doc",
+      "content": [
+        {
+          "type": "orderedList",
+          "attrs": {
+            "start": 1,
+            "type": null
+          },
+          "content": [
+            {
+              "type": "listItem",
+              "content": [
+                {
+                  "type": "paragraph",
+                  "content": [
+                    {
+                      "type": "text",
+                      "marks": [
+                        {
+                          "type": "link",
+                          "attrs": {
+                            "href": "https://e.com/q?a=1&b=2",
+                            "target": "_blank",
+                            "rel": "noopener noreferrer nofollow",
+                            "class": null,
+                            "title": null
+                          }
+                        },
+                        {
+                          "type": "italic"
+                        }
+                      ],
+                      "text": "b2"
+                    },
+                    {
+                      "type": "text",
+                      "text": " 결제 유예"
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    "canonical": "1. [*b2*](https://e.com/q?a=1&b=2) 결제 유예",
+    "supported": true
+  },
+  {
+    "name": "무작위 060",
+    "markdown": "---",
+    "json": {
+      "type": "doc",
+      "content": [
+        {
+          "type": "horizontalRule"
+        }
+      ]
+    },
+    "canonical": "---",
+    "supported": true
+  },
+  {
+    "name": "무작위 061",
+    "markdown": "```rust\n*수강권\n```\n\n```rust\n[b2\n(환불 결제\n```",
+    "json": {
+      "type": "doc",
+      "content": [
+        {
+          "type": "codeBlock",
+          "attrs": {
+            "language": "rust"
+          },
+          "content": [
+            {
+              "type": "text",
+              "text": "*수강권"
+            }
+          ]
+        },
+        {
+          "type": "codeBlock",
+          "attrs": {
+            "language": "rust"
+          },
+          "content": [
+            {
+              "type": "text",
+              "text": "[b2\n(환불 결제"
+            }
+          ]
+        }
+      ]
+    },
+    "canonical": "```rust\n*수강권\n```\n\n```rust\n[b2\n(환불 결제\n```",
+    "supported": true
+  },
+  {
+    "name": "무작위 062",
+    "markdown": "- [**결제 \\]환불 결제**](./상대/경로.md)\n- [환불 결제](https://example.com/a \"설명\")\n\n---",
+    "json": {
+      "type": "doc",
+      "content": [
+        {
+          "type": "bulletList",
+          "content": [
+            {
+              "type": "listItem",
+              "content": [
+                {
+                  "type": "paragraph",
+                  "content": [
+                    {
+                      "type": "text",
+                      "marks": [
+                        {
+                          "type": "link",
+                          "attrs": {
+                            "href": "./상대/경로.md",
+                            "target": "_blank",
+                            "rel": "noopener noreferrer nofollow",
+                            "class": null,
+                            "title": null
+                          }
+                        },
+                        {
+                          "type": "bold"
+                        }
+                      ],
+                      "text": "결제 ]환불 결제"
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "type": "listItem",
+              "content": [
+                {
+                  "type": "paragraph",
+                  "content": [
+                    {
+                      "type": "text",
+                      "marks": [
+                        {
+                          "type": "link",
+                          "attrs": {
+                            "href": "https://example.com/a",
+                            "target": "_blank",
+                            "rel": "noopener noreferrer nofollow",
+                            "class": null,
+                            "title": "설명"
+                          }
+                        }
+                      ],
+                      "text": "환불 결제"
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "type": "horizontalRule"
+        }
+      ]
+    },
+    "canonical": "- [**결제 \\]환불 결제**](./상대/경로.md)\n- [환불 결제](https://example.com/a \"설명\")\n\n---",
+    "supported": true
+  },
+  {
+    "name": "무작위 063",
+    "markdown": "```\npolicy\n```\n\n**~~<u>a &gt;수강권 )결제</u>~~** #유예 a",
+    "json": {
+      "type": "doc",
+      "content": [
+        {
+          "type": "codeBlock",
+          "attrs": {
+            "language": null
+          },
+          "content": [
+            {
+              "type": "text",
+              "text": "policy"
+            }
+          ]
+        },
+        {
+          "type": "paragraph",
+          "content": [
+            {
+              "type": "text",
+              "marks": [
+                {
+                  "type": "bold"
+                },
+                {
+                  "type": "strike"
+                },
+                {
+                  "type": "underline"
+                }
+              ],
+              "text": "a >수강권 )결제"
+            },
+            {
+              "type": "text",
+              "text": " #유예 a"
+            }
+          ]
+        }
+      ]
+    },
+    "canonical": "```\npolicy\n```\n\n**~~<u>a &gt;수강권 )결제</u>~~** #유예 a",
+    "supported": true
+  },
+  {
+    "name": "무작위 064",
+    "markdown": "😀\n\n환불",
+    "json": {
+      "type": "doc",
+      "content": [
+        {
+          "type": "paragraph",
+          "content": [
+            {
+              "type": "text",
+              "text": "😀"
+            }
+          ]
+        },
+        {
+          "type": "paragraph",
+          "content": [
+            {
+              "type": "text",
+              "text": "환불"
+            }
+          ]
+        }
+      ]
+    },
+    "canonical": "😀\n\n환불",
+    "supported": true
+  },
+  {
+    "name": "무작위 065",
+    "markdown": "###### |policy",
+    "json": {
+      "type": "doc",
+      "content": [
+        {
+          "type": "heading",
+          "attrs": {
+            "level": 6
+          },
+          "content": [
+            {
+              "type": "text",
+              "text": "|policy"
+            }
+          ]
+        }
+      ]
+    },
+    "canonical": "###### |policy",
+    "supported": true
+  },
+  {
+    "name": "무작위 066",
+    "markdown": "*&amp;😀*",
+    "json": {
+      "type": "doc",
+      "content": [
+        {
+          "type": "paragraph",
+          "content": [
+            {
+              "type": "text",
+              "marks": [
+                {
+                  "type": "italic"
+                }
+              ],
+              "text": "&😀"
+            }
+          ]
+        }
+      ]
+    },
+    "canonical": "*&amp;😀*",
+    "supported": true
+  },
+  {
+    "name": "무작위 067",
+    "markdown": "```rust\n+유예 결제 <😀\n```",
+    "json": {
+      "type": "doc",
+      "content": [
+        {
+          "type": "codeBlock",
+          "attrs": {
+            "language": "rust"
+          },
+          "content": [
+            {
+              "type": "text",
+              "text": "+유예 결제 <😀"
+            }
+          ]
+        }
+      ]
+    },
+    "canonical": "```rust\n+유예 결제 <😀\n```",
+    "supported": true
+  },
+  {
+    "name": "무작위 068",
+    "markdown": "### [~~b2 \\~a :14일~~](https://example.com/a)",
+    "json": {
+      "type": "doc",
+      "content": [
+        {
+          "type": "heading",
+          "attrs": {
+            "level": 3
+          },
+          "content": [
+            {
+              "type": "text",
+              "marks": [
+                {
+                  "type": "link",
+                  "attrs": {
+                    "href": "https://example.com/a",
+                    "target": "_blank",
+                    "rel": "noopener noreferrer nofollow",
+                    "class": null,
+                    "title": null
+                  }
+                },
+                {
+                  "type": "strike"
+                }
+              ],
+              "text": "b2 ~a :14일"
+            }
+          ]
+        }
+      ]
+    },
+    "canonical": "### [~~b2 \\~a :14일~~](https://example.com/a)",
+    "supported": true
+  },
+  {
+    "name": "무작위 069",
+    "markdown": "##### ***\\[14일***\n\n\n\n---\n\n---",
+    "json": {
+      "type": "doc",
+      "content": [
+        {
+          "type": "heading",
+          "attrs": {
+            "level": 5
+          },
+          "content": [
+            {
+              "type": "text",
+              "marks": [
+                {
+                  "type": "bold"
+                },
+                {
+                  "type": "italic"
+                }
+              ],
+              "text": "[14일"
+            }
+          ]
+        },
+        {
+          "type": "paragraph"
+        },
+        {
+          "type": "horizontalRule"
+        },
+        {
+          "type": "horizontalRule"
+        }
+      ]
+    },
+    "canonical": "##### ***\\[14일***\n\n\n\n---\n\n---",
+    "supported": true
+  },
+  {
+    "name": "무작위 070",
+    "markdown": "14일 14일 결제  \n 환불 +14일\n\npolicy a 수강권 유예 유예 &gt;수강권 결제",
+    "json": {
+      "type": "doc",
+      "content": [
+        {
+          "type": "paragraph",
+          "content": [
+            {
+              "type": "text",
+              "text": "14일 14일 결제"
+            },
+            {
+              "type": "hardBreak"
+            },
+            {
+              "type": "text",
+              "text": " 환불 +14일"
+            }
+          ]
+        },
+        {
+          "type": "paragraph",
+          "content": [
+            {
+              "type": "text",
+              "text": "policy a 수강권 유예 유예 >수강권 결제"
+            }
+          ]
+        }
+      ]
+    },
+    "canonical": "14일 14일 결제  \n 환불 +14일\n\npolicy a 수강권 유예 유예 &gt;수강권 결제",
+    "supported": true
+  },
+  {
+    "name": "무작위 071",
+    "markdown": "```rust\n수강권\n```\n\n- `환불 환불 b2 결제 😀`\n- <u>b2</u> a 수강권 유예",
+    "json": {
+      "type": "doc",
+      "content": [
+        {
+          "type": "codeBlock",
+          "attrs": {
+            "language": "rust"
+          },
+          "content": [
+            {
+              "type": "text",
+              "text": "수강권"
+            }
+          ]
+        },
+        {
+          "type": "bulletList",
+          "content": [
+            {
+              "type": "listItem",
+              "content": [
+                {
+                  "type": "paragraph",
+                  "content": [
+                    {
+                      "type": "text",
+                      "marks": [
+                        {
+                          "type": "code"
+                        }
+                      ],
+                      "text": "환불 환불 b2 결제 😀"
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "type": "listItem",
+              "content": [
+                {
+                  "type": "paragraph",
+                  "content": [
+                    {
+                      "type": "text",
+                      "marks": [
+                        {
+                          "type": "underline"
+                        }
+                      ],
+                      "text": "b2"
+                    },
+                    {
+                      "type": "text",
+                      "text": " a 수강권 유예"
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    "canonical": "```rust\n수강권\n```\n\n- `환불 환불 b2 결제 😀`\n- <u>b2</u> a 수강권 유예",
+    "supported": true
+  },
+  {
+    "name": "무작위 072",
+    "markdown": "```\n14일\n```",
+    "json": {
+      "type": "doc",
+      "content": [
+        {
+          "type": "codeBlock",
+          "attrs": {
+            "language": null
+          },
+          "content": [
+            {
+              "type": "text",
+              "text": "14일"
+            }
+          ]
+        }
+      ]
+    },
+    "canonical": "```\n14일\n```",
+    "supported": true
+  },
+  {
+    "name": "무작위 073",
+    "markdown": "---\n\n[~~<u>|수강권 a b2</u>~~](http://x.y/b_c)",
+    "json": {
+      "type": "doc",
+      "content": [
+        {
+          "type": "horizontalRule"
+        },
+        {
+          "type": "paragraph",
+          "content": [
+            {
+              "type": "text",
+              "marks": [
+                {
+                  "type": "link",
+                  "attrs": {
+                    "href": "http://x.y/b_c",
+                    "target": "_blank",
+                    "rel": "noopener noreferrer nofollow",
+                    "class": null,
+                    "title": null
+                  }
+                },
+                {
+                  "type": "strike"
+                },
+                {
+                  "type": "underline"
+                }
+              ],
+              "text": "|수강권 a b2"
+            }
+          ]
+        }
+      ]
+    },
+    "canonical": "---\n\n[~~<u>|수강권 a b2</u>~~](http://x.y/b_c)",
+    "supported": true
+  },
+  {
+    "name": "무작위 074",
+    "markdown": "```\n(환불 14일 `수강권\n```",
+    "json": {
+      "type": "doc",
+      "content": [
+        {
+          "type": "codeBlock",
+          "attrs": {
+            "language": null
+          },
+          "content": [
+            {
+              "type": "text",
+              "text": "(환불 14일 `수강권"
+            }
+          ]
+        }
+      ]
+    },
+    "canonical": "```\n(환불 14일 `수강권\n```",
+    "supported": true
+  },
+  {
+    "name": "무작위 075",
+    "markdown": "수강권 |😀 😀 유예 b2 수강권 policy a",
+    "json": {
+      "type": "doc",
+      "content": [
+        {
+          "type": "paragraph",
+          "content": [
+            {
+              "type": "text",
+              "text": "수강권 |😀 😀 유예 b2 수강권 policy a"
+            }
+          ]
+        }
+      ]
+    },
+    "canonical": "수강권 |😀 😀 유예 b2 수강권 policy a",
+    "supported": true
+  },
+  {
+    "name": "무작위 076",
+    "markdown": "- [x] +b2 b2 (😀 &amp;😀 policy",
+    "json": {
+      "type": "doc",
+      "content": [
+        {
+          "type": "taskList",
+          "content": [
+            {
+              "type": "taskItem",
+              "attrs": {
+                "checked": true
+              },
+              "content": [
+                {
+                  "type": "paragraph",
+                  "content": [
+                    {
+                      "type": "text",
+                      "text": "+b2 b2 (😀 &😀 policy"
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    "canonical": "- [x] +b2 b2 (😀 &amp;😀 policy",
+    "supported": true
+  },
+  {
+    "name": "무작위 077",
+    "markdown": "---\n\n😀 수강권 |b2 policy  \n 환불 policy\n\n---",
+    "json": {
+      "type": "doc",
+      "content": [
+        {
+          "type": "horizontalRule"
+        },
+        {
+          "type": "paragraph",
+          "content": [
+            {
+              "type": "text",
+              "text": "😀 수강권 |b2 policy"
+            },
+            {
+              "type": "hardBreak"
+            },
+            {
+              "type": "text",
+              "text": " 환불 policy"
+            }
+          ]
+        },
+        {
+          "type": "horizontalRule"
+        }
+      ]
+    },
+    "canonical": "---\n\n😀 수강권 |b2 policy  \n 환불 policy\n\n---",
+    "supported": true
+  },
+  {
+    "name": "무작위 078",
+    "markdown": "## [<u>policy</u>](http://x.y/b_c)",
+    "json": {
+      "type": "doc",
+      "content": [
+        {
+          "type": "heading",
+          "attrs": {
+            "level": 2
+          },
+          "content": [
+            {
+              "type": "text",
+              "marks": [
+                {
+                  "type": "link",
+                  "attrs": {
+                    "href": "http://x.y/b_c",
+                    "target": "_blank",
+                    "rel": "noopener noreferrer nofollow",
+                    "class": null,
+                    "title": null
+                  }
+                },
+                {
+                  "type": "underline"
+                }
+              ],
+              "text": "policy"
+            }
+          ]
+        }
+      ]
+    },
+    "canonical": "## [<u>policy</u>](http://x.y/b_c)",
+    "supported": true
+  },
+  {
+    "name": "무작위 079",
+    "markdown": "---",
+    "json": {
+      "type": "doc",
+      "content": [
+        {
+          "type": "horizontalRule"
+        }
+      ]
+    },
+    "canonical": "---",
+    "supported": true
+  },
+  {
+    "name": "무작위 080",
+    "markdown": "###### [*~~a :수강권~~*](https://e.com/q?a=1&b=2) +14일 a 수강권",
+    "json": {
+      "type": "doc",
+      "content": [
+        {
+          "type": "heading",
+          "attrs": {
+            "level": 6
+          },
+          "content": [
+            {
+              "type": "text",
+              "marks": [
+                {
+                  "type": "link",
+                  "attrs": {
+                    "href": "https://e.com/q?a=1&b=2",
+                    "target": "_blank",
+                    "rel": "noopener noreferrer nofollow",
+                    "class": null,
+                    "title": null
+                  }
+                },
+                {
+                  "type": "italic"
+                },
+                {
+                  "type": "strike"
+                }
+              ],
+              "text": "a :수강권"
+            },
+            {
+              "type": "text",
+              "text": " +14일 a 수강권"
+            }
+          ]
+        }
+      ]
+    },
+    "canonical": "###### [*~~a :수강권~~*](https://e.com/q?a=1&b=2) +14일 a 수강권",
+    "supported": true
+  }
+]

@@ -1,6 +1,15 @@
-import { ChevronDownIcon, ChevronRightIcon, FileTextIcon, FolderIcon, PlusIcon, TriangleAlertIcon } from "lucide-react";
-import { useMemo, useRef, useState, type KeyboardEvent, type MouseEvent, type ReactNode } from "react";
+import {
+  ChevronDownIcon,
+  ChevronRightIcon,
+  CloudOffIcon,
+  FileTextIcon,
+  FolderIcon,
+  PlusIcon,
+  TriangleAlertIcon,
+} from "lucide-react";
+import { useId, useMemo, useRef, useState, type KeyboardEvent, type MouseEvent, type ReactNode } from "react";
 import { Button } from "@/components/ui/button";
+import { useLinkedSync, useServerActionGate } from "@/features/collab/useSync";
 import { useCurrentDoc } from "@/features/shell/CurrentDocContext";
 import { useStatus } from "@/features/shell/useStatus";
 import { toAppError, type TreeNode } from "@/lib/ipc";
@@ -50,6 +59,8 @@ function useDialogState<T>() {
 export function DocTree() {
   const tree = useTree();
   const status = useStatus();
+  const sync = useLinkedSync();
+  const gate = useServerActionGate();
   const { path: openPath, openDoc } = useCurrentDoc();
   const [expanded, setExpanded] = useState<ReadonlySet<string>>(() =>
     openPath ? withAncestors(new Set(), openPath) : new Set(),
@@ -63,6 +74,7 @@ export function DocTree() {
   const docDialog = useDialogState<CreateTarget>();
   const folderDialog = useDialogState<CreateTarget>();
   const treeRef = useRef<HTMLUListElement>(null);
+  const rootReasonId = useId();
   const newDocRef = useRef<HTMLButtonElement>(null);
   const itemEls = useRef(new Map<string, HTMLElement>());
   // Why: 이름 변경·이동·삭제 뒤에는 원래 항목이 사라지므로 대화 상자가 닫힐 때 포커스할 항목을 따로 정한다.
@@ -77,6 +89,8 @@ export function DocTree() {
   const visible = useMemo(() => (tree.data ? flattenVisible(tree.data, expanded) : []), [tree.data, expanded]);
   const indexOf = useMemo(() => new Map(visible.map((item, i) => [item.node.path, i])), [visible]);
   const changed = useMemo(() => new Set(status.data?.changedDocs ?? []), [status.data]);
+  const pending = useMemo(() => new Set(sync?.pendingPaths ?? []), [sync]);
+  const rootBlocked = gate("");
   const pick = (path: string | null) => (path !== null && indexOf.has(path) ? path : null);
   const tabStop = pick(activePath) ?? pick(openPath) ?? visible[0]?.node.path ?? null;
 
@@ -103,7 +117,7 @@ export function DocTree() {
   function activate(node: TreeNode) {
     setActivePath(node.path);
     if (node.kind === "folder") toggle(node.path);
-    else void openDoc(node.path);
+    else void openDoc(node.path, node.id);
   }
 
   function openMenu(path: string) {
@@ -196,8 +210,11 @@ export function DocTree() {
     const isOpen = isFolder && expanded.has(node.path);
     const isSelected = !isFolder && node.path === openPath;
     const isChanged = !isFolder && changed.has(node.path);
+    const isPending = !isFolder && pending.has(node.path);
     const name = displayName(node);
-    const label = [name, isChanged && "기록 안 한 변경 있음", node.metaError && "속성 오류"].filter(Boolean).join(", ");
+    const label = [name, isChanged && "기록 안 한 변경 있음", isPending && "보내지 않은 변경", node.metaError && "속성 오류"]
+      .filter(Boolean)
+      .join(", ");
     const children = isOpen ? (node.children ?? []) : [];
 
     return (
@@ -247,6 +264,11 @@ export function DocTree() {
               *
             </span>
           )}
+          {isPending && (
+            <span aria-hidden="true" title="보내지 않은 변경" className="text-amber-700 dark:text-amber-400">
+              <CloudOffIcon className="size-4" />
+            </span>
+          )}
           {node.metaError && (
             <span aria-hidden="true" title="속성 오류" className="text-destructive">
               <TriangleAlertIcon className="size-4" />
@@ -262,6 +284,8 @@ export function DocTree() {
             }}
             onSelect={(action) => onMenuSelect(node, action)}
             getReturnElement={() => itemEl(node.path)}
+            disabledReason={gate(node.path)}
+            renameDisabledReason={gate(parentOf(node.path))}
           />
         </div>
         {children.length > 0 && (
@@ -297,26 +321,37 @@ export function DocTree() {
         </ul>
       ) : null}
       {tree.data && (
-        <div className="flex gap-1 px-1">
-          <Button
-            ref={newDocRef}
-            variant="ghost"
-            size="sm"
-            aria-label="새 문서"
-            onClick={() => docDialog.show({ folderPath: "", fromMenu: false })}
-          >
-            <PlusIcon aria-hidden="true" />
-            문서
-          </Button>
-          <Button
-            variant="ghost"
-            size="sm"
-            aria-label="새 폴더"
-            onClick={() => folderDialog.show({ folderPath: "", fromMenu: false })}
-          >
-            <PlusIcon aria-hidden="true" />
-            폴더
-          </Button>
+        <div className="grid gap-1 px-1">
+          <div className="flex gap-1">
+            <Button
+              ref={newDocRef}
+              variant="ghost"
+              size="sm"
+              aria-label="새 문서"
+              disabled={rootBlocked !== null}
+              aria-describedby={rootBlocked ? rootReasonId : undefined}
+              onClick={() => docDialog.show({ folderPath: "", fromMenu: false })}
+            >
+              <PlusIcon aria-hidden="true" />
+              문서
+            </Button>
+            <Button
+              variant="ghost"
+              size="sm"
+              aria-label="새 폴더"
+              disabled={rootBlocked !== null}
+              aria-describedby={rootBlocked ? rootReasonId : undefined}
+              onClick={() => folderDialog.show({ folderPath: "", fromMenu: false })}
+            >
+              <PlusIcon aria-hidden="true" />
+              폴더
+            </Button>
+          </div>
+          {rootBlocked && (
+            <p id={rootReasonId} className="px-2 text-xs text-muted-foreground">
+              {rootBlocked}
+            </p>
+          )}
         </div>
       )}
 

@@ -799,7 +799,7 @@ async fn ct08_ec16_same_account_downloads_into_two_folders() {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn ct09_http_errors_map_to_app_error_codes() {
-    let cases: [(u16, &str, ErrorCode, Option<&str>); 10] = [
+    let cases: [(u16, &str, ErrorCode, Option<&str>); 20] = [
         (400, r#"{"code":"BAD_REQUEST","message":"요청 형식이 틀렸습니다"}"#, ErrorCode::InvalidInput, None),
         (401, UNAUTHENTICATED, ErrorCode::NotSignedIn, None),
         (403, r#"{"code":"FORBIDDEN","message":"권한이 없습니다"}"#, ErrorCode::Forbidden, None),
@@ -810,6 +810,16 @@ async fn ct09_http_errors_map_to_app_error_codes() {
         (429, RATE_LIMITED, ErrorCode::RateLimited, None),
         (503, r#"{"code":"UNAVAILABLE","message":"서버가 바쁩니다"}"#, ErrorCode::Io, Some("서버가 바쁩니다")),
         (500, r#"{"code":"INTERNAL","message":"서버 내부 오류"}"#, ErrorCode::Io, Some("서버 내부 오류")),
+        (404, "Not Found", ErrorCode::ServerUnreachable, None),
+        (404, r#"{"message":"없음"}"#, ErrorCode::ServerUnreachable, None),
+        (400, r#"{"code":"NAME_INVALID","message":"사용할 수 없는 이름입니다"}"#, ErrorCode::NameInvalid, Some("사용할 수 없는 이름입니다")),
+        (409, r#"{"code":"PATH_EXISTS","message":"같은 이름이 이미 있습니다"}"#, ErrorCode::PathExists, None),
+        (409, r#"{"code":"PATH_NOT_EMPTY","message":"폴더가 비어 있지 않습니다"}"#, ErrorCode::PathNotEmpty, None),
+        (400, r#"{"code":"PREFIX_INVALID","message":"x"}"#, ErrorCode::PrefixInvalid, None),
+        (409, r#"{"code":"PREFIX_DUPLICATE","message":"x"}"#, ErrorCode::PrefixDuplicate, None),
+        (409, r#"{"code":"NO_CHANGES","message":"기록할 변경이 없습니다"}"#, ErrorCode::NoChanges, None),
+        (400, r#"{"code":"REASON_EMPTY","message":"x"}"#, ErrorCode::ReasonEmpty, None),
+        (409, r#"{"code":"UNSUPPORTED","message":"표시할 수 없는 형식"}"#, ErrorCode::Unsupported, Some("표시할 수 없는 형식")),
     ];
     for (status, body, code, message) in cases {
         let env = Env::start(true, false).await;
