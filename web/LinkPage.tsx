@@ -134,10 +134,10 @@ export function LinkPage({ token }: LinkPageProps) {
   return (
     <div className="grid gap-6">
       <div className="grid gap-1 text-sm">
-        {/* Why: 일반 링크로 둔다. 로그인 화면에서 뒤로 가기로 이 문서에 돌아올 수 있다. */}
+        {/* Why: 링크 화면은 읽기 전용이라 로그인 뒤 돌아와도 편집할 수 없다. 로그인 뒤에는 프로젝트 목록으로 간다. */}
         <p>
           <a href="/login" className="underline underline-offset-4">
-            로그인하면 편집할 수 있습니다
+            로그인하고 내 프로젝트에서 여십시오
           </a>
         </p>
         {recordedAt && <p className="text-muted-foreground">마지막 기록: {localStamp(recordedAt)} 기준입니다</p>}

@@ -2,7 +2,7 @@ import { useEffect, useId, useRef, useState, type MouseEvent } from "react";
 import { Button } from "@/components/ui/button";
 import { ROLE_LABEL } from "@/features/share/roles";
 import { getMe, listProjects, logout, type Me, type Project, type ProjectRole } from "./api";
-import { sharePath, type Path } from "./routes";
+import { docsPath, sharePath, type Path } from "./routes";
 
 type ProjectsPageProps = { navigate: (path: Path) => void };
 
@@ -196,6 +196,7 @@ function ProjectList({ initial, navigate, retrying, setRetrying, onLoaded }: Pro
       {state.projects.map((project) => {
         const nameId = `${id}-${project.id}`;
         const href = sharePath(project.id);
+        const docsHref = docsPath(project.id);
         return (
           <li key={project.id} className="flex items-center justify-between gap-3 rounded-lg border px-4 py-3 text-sm">
             <span id={nameId} className="min-w-0 truncate font-medium">
@@ -203,6 +204,19 @@ function ProjectList({ initial, navigate, retrying, setRetrying, onLoaded }: Pro
             </span>
             <span className="flex shrink-0 items-center gap-3">
               <span className="text-muted-foreground">{roleText(project.role)}</span>
+              {/* Why: 행마다 같은 링크 이름이다. 어느 프로젝트인지 이름 칸으로 설명한다. */}
+              <a
+                href={docsHref}
+                aria-describedby={nameId}
+                className="underline underline-offset-4"
+                onClick={(event) => {
+                  if (!plainLeftClick(event)) return;
+                  event.preventDefault();
+                  navigate(docsHref);
+                }}
+              >
+                열기
+              </a>
               {(project.role === "owner" || project.role === "admin") && (
                 // Why: 행마다 같은 링크 이름이다. 어느 프로젝트인지 이름 칸으로 설명한다.
                 <a

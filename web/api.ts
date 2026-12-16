@@ -172,3 +172,37 @@ export function getSharedLink(token: string): Promise<SharedLink> {
 export function getSharedDoc(token: string, docId: string): Promise<SharedDoc> {
   return publicRequest(`${sharedUrl(token)}/docs/${encodeURIComponent(docId)}`, "GET /api/s/***/docs");
 }
+
+// Why: 서버 `GET /api/projects/{id}/tree` 응답(contract/http/tree.json)과 필드 이름이 같아야 한다. 권한 있는 문서만 온다.
+export type TreeDoc = { docId: string; path: string; title: string; status: string };
+export type ProjectTree = { head: string; docs: TreeDoc[] };
+
+function treeUrl(projectId: string): string {
+  return `${projectUrl(projectId)}/tree`;
+}
+
+// Why: 401·404는 화면이 다르게 다룬다(로그인, 권한 없음). 상태 코드를 HttpError에 남긴다.
+export async function getTree(projectId: string): Promise<ProjectTree> {
+  let response: Response;
+  try {
+    response = await fetch(treeUrl(projectId), { credentials: "same-origin", headers: { Accept: "application/json" } });
+  } catch {
+    throw new HttpError("GET /api/projects/{id}/tree", 0);
+  }
+  if (!response.ok) throw new HttpError("GET /api/projects/{id}/tree", response.status);
+  try {
+    return (await response.json()) as ProjectTree;
+  } catch {
+    throw new HttpError("GET /api/projects/{id}/tree", 0);
+  }
+}
+
+/** 실시간 연결이 계속 실패할 때 원인을 찾는다. 네트워크 오류는 0 */
+export async function treeStatus(projectId: string): Promise<number> {
+  try {
+    const response = await fetch(treeUrl(projectId), { credentials: "same-origin", headers: { Accept: "application/json" } });
+    return response.status;
+  } catch {
+    return 0;
+  }
+}

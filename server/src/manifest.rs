@@ -1,4 +1,4 @@
-//! HEAD 기준 `manifest`·`files/batch` 끝점과 head별 색인 캐시(경로·blob oid·docId).
+//! HEAD 기준 `manifest`·`tree`·`files/batch` 끝점과 head별 색인 캐시(경로·blob oid·docId).
 //! 색인은 사용자와 무관하게 head마다 1번 만들고, 사용자별로는 거르기만 한다.
 
 use std::collections::{BTreeSet, HashMap, HashSet};
@@ -6,6 +6,8 @@ use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 
 use axum::extract::{Path as UrlPath, State};
+use axum::http::header;
+use axum::response::IntoResponse;
 use axum::routing::{get, post};
 use axum::{Json, Router};
 use base64::Engine;
@@ -15,7 +17,7 @@ use serde::{Deserialize, Serialize};
 use spec_core::access::{Access, Grant, Role, access};
 use spec_core::collab;
 use spec_core::collab::codes::is_valid_doc_id;
-use spec_core::docs::{frontmatter, is_doc_file_name};
+use spec_core::docs::{DocStatus, frontmatter, is_doc_file_name};
 use spec_core::project::{Config as ProjectConfig, SPEC_DIR};
 use spec_core::relpath::RelPath;
 
@@ -34,6 +36,7 @@ pub const BATCH_MAX_BYTES: u64 = 16 * 1024 * 1024;
 pub fn routes() -> Router<AppState> {
     Router::new()
         .route("/projects/{id}/manifest", get(manifest))
+        .route("/projects/{id}/tree", get(tree))
         .route("/projects/{id}/files/batch", post(files_batch))
 }
 
@@ -65,6 +68,7 @@ pub struct DocEntry {
     pub rel: String,
     pub oid: Oid,
     pub title: String,
+    pub status: DocStatus,
     pub syncable: bool,
 }
 
@@ -73,6 +77,7 @@ pub struct DocEntry {
 struct DocInfo {
     doc_id: String,
     title: String,
+    status: DocStatus,
     body_supported: bool,
 }
 
@@ -118,6 +123,11 @@ impl HeadIndex {
         self.docs.values()
     }
 
+    // Why: 겹친 id·front matter 오류는 색인에서 이미 빠지므로, 이름으로 열 수 없는 형식의 id만 더 뺀다.
+    pub fn listed_docs(&self) -> impl Iterator<Item = &DocEntry> {
+        self.docs().filter(|d| is_valid_doc_id(&d.doc_id))
+    }
+
     pub fn entry(&self, path: &str) -> Option<&IndexEntry> {
         self.by_path.get(path).map(|i| &self.entries[*i])
     }
@@ -139,6 +149,7 @@ fn read_doc_info(repo: &Repository, oid: Oid) -> Option<DocInfo> {
         body_supported: collab::check(parsed.body).is_ok(),
         doc_id: parsed.meta.id,
         title: parsed.meta.title,
+        status: parsed.meta.status,
     })
 }
 
@@ -250,10 +261,9 @@ pub fn build_index(
             duplicates.entry(id).or_default().push(rel);
             continue;
         }
-        let title = parsed
-            .get(&e.oid)
-            .and_then(|i| i.as_ref().map(|i| i.title.clone()))
-            .unwrap_or_default();
+        let info = parsed.get(&e.oid).and_then(Option::as_ref);
+        let title = info.map(|i| i.title.clone()).unwrap_or_default();
+        let status = info.map_or(DocStatus::Draft, |i| i.status);
         docs.insert(
             id.clone(),
             DocEntry {
@@ -262,6 +272,7 @@ pub fn build_index(
                 rel,
                 oid: e.oid,
                 title,
+                status,
                 syncable,
             },
         );
@@ -391,6 +402,21 @@ impl HeadCache {
 
     /// 지금 `main`의 색인. head가 바뀌었으면 새로 만든다.
     pub async fn get(&self, config: &Config, project_id: &str) -> Result<Arc<HeadIndex>, ApiError> {
+        // Why: 다른 끝점은 색인 실패를 계속 500으로 두고, 상한 초과를 구분하는 쪽은 `get_classified`만 쓴다.
+        self.get_classified(config, project_id)
+            .await
+            .map_err(|e| match e.code {
+                ErrorCode::Quota => internal("HEAD 색인을 만들지 못했습니다", "상한 초과"),
+                _ => e,
+            })
+    }
+
+    /// `get`과 같지만 상한 초과(`StoreError::Quota`)를 `QUOTA` 응답으로 그대로 돌려준다.
+    pub async fn get_classified(
+        &self,
+        config: &Config,
+        project_id: &str,
+    ) -> Result<Arc<HeadIndex>, ApiError> {
         let dir = repo_dir(config, project_id);
         let prev = self.cached(project_id);
         let max = config.tree_max_entries;
@@ -413,7 +439,10 @@ impl HeadCache {
             })
             .await
             .map_err(|e| internal("색인 작업 실패", e))?
-            .map_err(|e| internal("HEAD 색인을 만들지 못했습니다", format!("{e:?}")))?;
+            .map_err(|e| match e {
+                StoreError::Quota(m) => ApiError::with_message(ErrorCode::Quota, m),
+                e => internal("HEAD 색인을 만들지 못했습니다", format!("{e:?}")),
+            })?;
         let (index, read) = built;
         self.map
             .lock()
@@ -548,6 +577,59 @@ async fn manifest(
     serde_json::to_value(&body)
         .map(Json)
         .map_err(|e| internal("manifest 직렬화 실패", e))
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct TreeDoc<'a> {
+    doc_id: &'a str,
+    path: &'a str,
+    title: &'a str,
+    status: &'static str,
+}
+
+#[derive(Serialize)]
+struct TreeBody<'a> {
+    head: String,
+    docs: Vec<TreeDoc<'a>>,
+}
+
+async fn tree(
+    State(state): State<AppState>,
+    user: CurrentUser,
+    UrlPath(id): UrlPath<String>,
+) -> Result<impl IntoResponse, ApiError> {
+    let m = member_or_404(&state, &id, user.user_id).await?;
+    let index = state
+        .heads
+        .get_classified(&state.config, &id)
+        .await
+        // Why: 입출력 실패는 다시 시도할 수 있는 503, 상한 초과(QUOTA)는 영구 오류라 그대로 둔다.
+        .map_err(|e| match e.code {
+            ErrorCode::Internal => ApiError::new(ErrorCode::Unavailable),
+            _ => e,
+        })?;
+    // Why: live join과 같은 판정이어야 트리에 보이는 문서를 열 때 hidden이 나오지 않는다.
+    let mut docs: Vec<&DocEntry> = index
+        .listed_docs()
+        .filter(|d| access(m.role, &m.grants, &d.rel) >= Access::View)
+        .collect();
+    docs.sort_by(|a, b| a.rel.cmp(&b.rel));
+    let body = TreeBody {
+        head: index.head.to_string(),
+        docs: docs
+            .into_iter()
+            .map(|d| TreeDoc {
+                doc_id: &d.doc_id,
+                path: &d.rel,
+                title: &d.title,
+                status: d.status.as_str(),
+            })
+            .collect(),
+    };
+    // Why: 빌려 온 문서 목록을 Value로 한 번 더 복사하지 않고 바이트로 바로 직렬화한다.
+    let bytes = serde_json::to_vec(&body).map_err(|e| internal("tree 직렬화 실패", e))?;
+    Ok(([(header::CONTENT_TYPE, "application/json")], bytes))
 }
 
 #[derive(Deserialize)]

@@ -234,10 +234,6 @@ async fn revoke(
     Ok(Json(links_of(&state.pool, &id).await?))
 }
 
-fn shareable(index: &HeadIndex) -> impl Iterator<Item = &DocEntry> {
-    index.docs().filter(|d| is_valid_doc_id(&d.doc_id))
-}
-
 fn scope<'a>(index: &'a HeadIndex, kind: LinkKind, path: &str) -> Option<Vec<&'a DocEntry>> {
     match kind {
         LinkKind::Doc => {
@@ -252,7 +248,8 @@ fn scope<'a>(index: &'a HeadIndex, kind: LinkKind, path: &str) -> Option<Vec<&'a
                 return None;
             }
             let prefix = format!("{path}/");
-            let mut docs: Vec<&DocEntry> = shareable(index)
+            let mut docs: Vec<&DocEntry> = index
+                .listed_docs()
                 .filter(|d| d.rel.starts_with(&prefix))
                 .collect();
             docs.sort_by(|a, b| a.rel.cmp(&b.rel));

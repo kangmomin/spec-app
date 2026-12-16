@@ -48,6 +48,7 @@
 | `links.json` | `GET /api/projects/{id}/links` 200, `DELETE …/links/{linkId}` 200 — 만든 순, 시각은 RFC 3339 UTC |
 | `share_link.json` | `GET /api/s/{token}` 200(로그인 없음) — `path`는 링크 대상 기준 상대 경로, `target.name`은 대상의 마지막 이름 |
 | `share_link_doc.json` | `GET /api/s/{token}/docs/{docId}` 200 — `body`는 front matter를 뺀 Markdown, `version`은 없으면 null |
+| `tree.json` | `GET /api/projects/{id}/tree` 200(세션, 멤버) — 볼 수 있는 문서만, `path`는 문서 폴더 기준, 경로 사전순, `status`는 `draft`·`review`·`approved`·`undecided` |
 
 ## 오류 코드
 

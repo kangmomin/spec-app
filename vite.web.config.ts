@@ -6,11 +6,15 @@ import { defineConfig, type ProxyOptions } from "vite";
 // Why: 개발 때 로컬에서 실행한 서버이다. 서버의 PUBLIC_URL과 같아야 한다.
 const DEV_SERVER = "http://localhost:8080";
 
-// Why: 서버는 쿠키로 인증하는 POST의 Origin이 PUBLIC_URL과 같아야 받는다. 개발 서버 주소로 온 요청의 Origin을 바꾼다.
+// Why: 서버는 쿠키로 인증하는 POST·WebSocket의 Origin이 PUBLIC_URL과 같아야 받는다. 개발 서버 주소로 온 요청의 Origin을 바꾼다.
 const proxy: ProxyOptions = {
   target: DEV_SERVER,
+  ws: true,
   configure: (server) => {
     server.on("proxyReq", (request) => {
+      if (request.getHeader("origin")) request.setHeader("origin", DEV_SERVER);
+    });
+    server.on("proxyReqWs", (request) => {
       if (request.getHeader("origin")) request.setHeader("origin", DEV_SERVER);
     });
   },

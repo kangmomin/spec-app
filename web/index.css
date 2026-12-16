@@ -2,3 +2,12 @@
 @import "../src/index.css";
 
 @source "../src";
+
+/* Why: Base UI가 넣던 <style>을 CSP 때문에 끈다(WebProviders). 목록 상자가 쓰는 스크롤 막대 숨김 규칙을 여기에 둔다. */
+.base-ui-disable-scrollbar {
+  scrollbar-width: none;
+}
+
+.base-ui-disable-scrollbar::-webkit-scrollbar {
+  display: none;
+}

@@ -79,7 +79,7 @@ describe("LinkPage 폴더 링크", () => {
     renderPage();
 
     expect(await findTitle("결제 흐름")).toBeInTheDocument();
-    expect(screen.getByRole("link", { name: "로그인하면 편집할 수 있습니다" })).toHaveAttribute("href", "/login");
+    expect(screen.getByRole("link", { name: "로그인하고 내 프로젝트에서 여십시오" })).toHaveAttribute("href", "/login");
     expect(await screen.findByText(`마지막 기록: ${localStamp(shareLinkDoc.recordedAt)} 기준입니다`)).toBeInTheDocument();
     const items = within(docList()).getAllByRole("link");
     expect(items.map((a) => a.textContent)).toEqual([expect.stringContaining("결제 흐름"), expect.stringContaining("환불 규칙")]);

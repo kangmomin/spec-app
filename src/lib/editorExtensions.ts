@@ -1,14 +1,12 @@
 import { mergeAttributes, type AnyExtension, type Attribute } from "@tiptap/core";
-import Collaboration from "@tiptap/extension-collaboration";
 import { TaskItem, TaskList } from "@tiptap/extension-list";
 import { Table, TableCell, TableHeader, TableRow } from "@tiptap/extension-table";
 import StarterKit from "@tiptap/starter-kit";
-import type { Doc } from "yjs";
 
-const checkboxLabel = (node: { textContent: string }) => `체크 항목: ${node.textContent || "빈 항목"}`;
+export const checkboxLabel = (node: { textContent: string }) => `체크 항목: ${node.textContent || "빈 항목"}`;
 
 /** Why: StarterKit 밖의 노드다. 로컬·협업 편집기와 변환기가 같은 schema를 쓰도록 한 곳에 둔다 */
-const restSchemaExtensions: AnyExtension[] = [
+export const restSchemaExtensions: AnyExtension[] = [
   TaskList,
   TaskItem.configure({ nested: true, a11y: { checkboxLabel } }),
   Table,
@@ -45,6 +43,20 @@ function cellWithoutStyle(cell: typeof TableCell | typeof TableHeader) {
   });
 }
 
+// Why: 표 너비(colgroup)·칸 정렬을 style 없이 그린다. 웹의 읽기 전용·협업 본문이 같이 쓴다.
+export const styleFreeTable: AnyExtension[] = [
+  Table.configure({ View: null }).extend({
+    renderHTML({ HTMLAttributes }) {
+      const attributes = mergeAttributes(this.options.HTMLAttributes, HTMLAttributes);
+      delete attributes.style;
+      return ["table", attributes, ["tbody", 0]];
+    },
+  }),
+  TableRow,
+  cellWithoutStyle(TableHeader),
+  cellWithoutStyle(TableCell),
+];
+
 /**
  * Why: 웹 링크 화면의 읽기 전용 본문이다. 웹은 CSP로 인라인 style 속성을 막는다.
  * schema(노드·속성)는 schemaExtensions와 같고, style을 쓰는 렌더(표 너비·정렬, 체크 항목 노드 뷰)만 바꾼다.
@@ -77,33 +89,8 @@ export const readOnlyExtensions: AnyExtension[] = [
       ];
     },
   }),
-  Table.configure({ View: null }).extend({
-    renderHTML({ HTMLAttributes }) {
-      const attributes = mergeAttributes(this.options.HTMLAttributes, HTMLAttributes);
-      delete attributes.style;
-      return ["table", attributes, ["tbody", 0]];
-    },
-  }),
-  TableRow,
-  cellWithoutStyle(TableHeader),
-  cellWithoutStyle(TableCell),
+  ...styleFreeTable,
 ];
 
 /** Why: 서버에 연결하지 않은 프로젝트의 편집기는 지금과 같게 동작해야 한다 */
 export const localExtensions: AnyExtension[] = schemaExtensions;
-
-/**
- * Why: 협업 문서는 서버가 만든 Y 상태가 출처다. 문서를 스스로 고치는 기능(빈 끝 문단, 자동 링크)이 켜져 있으면
- * 여는 것만으로 변경이 생겨 모든 사람에게 퍼진다. 실행 취소는 Collaboration이 Y 기준으로 맡는다.
- */
-export function collabExtensions(document: Doc): AnyExtension[] {
-  return [
-    StarterKit.configure({
-      undoRedo: false,
-      trailingNode: false,
-      link: { autolink: false, linkOnPaste: false, openOnClick: false },
-    }),
-    ...restSchemaExtensions,
-    Collaboration.configure({ document, field: "body" }),
-  ];
-}

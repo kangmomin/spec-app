@@ -1,20 +1,17 @@
-import { EditorContent, useEditor } from "@tiptap/react";
-import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type RefObject } from "react";
-import type * as Y from "yjs";
-import { EditorToolbar } from "@/features/editor/EditorToolbar";
-import { EDITOR_PROPS, readOnlyProps } from "@/features/editor/editorProps";
+import type { Editor } from "@tiptap/react";
+import { useCallback, useEffect, useRef } from "react";
 import { RawDocView } from "@/features/editor/RawDocView";
 import { PropertiesPanel } from "@/features/properties/PropertiesPanel";
 import { useEditPermission } from "@/features/server/useServerLink";
 import { useCurrentDoc } from "@/features/shell/CurrentDocContext";
 import { requestMainFocus } from "@/features/shell/mainFocus";
-import { collabExtensions } from "@/lib/editorExtensions";
-import { DOC_STATUSES, toAppError, type CollabReason, type DocFile, type DocMeta, type DocStatus, type SyncState } from "@/lib/ipc";
+import { collabExtensions } from "@/lib/collabExtensions";
+import { toAppError, type CollabReason, type DocFile, type DocMeta, type SyncState } from "@/lib/ipc";
 import { serializeMarkdown, toFileBody } from "@/lib/markdown";
 import { registerSaveGuard } from "@/lib/saveGuard";
 import "@/features/editor/editor.css";
+import { CollabBody, type LeftFocus } from "./CollabBody";
 import { announce } from "./notices";
-import { Presence } from "./Presence";
 import { setOpenDocPresence } from "./presenceStore";
 import { useCollabDoc, type GoneReason } from "./useCollabDoc";
 import { useLinkedSync } from "./useSync";
@@ -78,6 +75,26 @@ export function CollabEditor({ path, docId, file = null, fileLoading = false }: 
   const shownReadOnly = useRef<boolean | null>(null);
   const bodyRef = useRef<HTMLDivElement>(null);
   const leftFocus = useRef<LeftFocus>({ inside: false, idle: false });
+  const flush = collab.flush;
+  // Why: 문서 바꾸기·창 닫기·프로젝트 전환은 로컬 저장까지만 기다린다. 서버 저장 대기는 기록할 때 Rust가 한다.
+  const guardSave = useCallback(
+    (editor: Editor) =>
+      registerSaveGuard({
+        flush: async () => {
+          try {
+            await flush();
+            return { ok: true };
+          } catch (e) {
+            return { ok: false, error: toAppError(e) };
+          }
+        },
+        cancel: () => {},
+        pause: async () => {},
+        resume: () => {},
+        getPendingBody: () => (editor.isDestroyed ? null : toFileBody(serializeMarkdown(editor.getJSON()))),
+      }),
+    [flush],
+  );
 
   // Why: 편집 중에 권한을 잃은 순간만 알린다. 처음 열 때(확인 전 → 결과)와 문서가 사라진 경우는 따로다.
   useEffect(() => {
@@ -148,162 +165,19 @@ export function CollabEditor({ path, docId, file = null, fileLoading = false }: 
       title={collab.title ?? ""}
       readOnly={readOnly}
       reason={readOnly ? text : null}
-      signedOut={!readOnly && sync?.state === "signedOut"}
+      notice={!readOnly && sync?.state === "signedOut" ? SIGNED_OUT_TEXT : null}
       presence={collab.presence}
       fromReset={collab.source === "reset"}
       rootRef={bodyRef}
       leftFocus={leftFocus}
-      flush={collab.flush}
+      onEditor={guardSave}
+      extensions={collabExtensions}
+      renderProperties={renderProperties}
     />
   );
 }
 
-type CollabBodyProps = {
-  doc: Y.Doc;
-  docId: string;
-  title: string;
-  readOnly: boolean;
-  reason: string | null;
-  signedOut: boolean;
-  presence: { id: string; name: string }[];
-  fromReset: boolean;
-  rootRef: RefObject<HTMLDivElement | null>;
-  /** 이 편집기가 내려가는 순간의 포커스 위치. 다음 편집기가 읽는다 */
-  leftFocus: RefObject<LeftFocus>;
-  flush: () => Promise<void>;
-};
-
-type LeftFocus = { inside: boolean; idle: boolean };
-
-function CollabBody({
-  doc,
-  docId,
-  title,
-  readOnly,
-  reason,
-  signedOut,
-  presence,
-  fromReset,
-  rootRef,
-  leftFocus,
-  flush,
-}: CollabBodyProps) {
-  const reasonId = useId();
-  const editable = !readOnly;
-  const editorProps = useMemo(() => (editable ? EDITOR_PROPS : readOnlyProps(reasonId)), [editable, reasonId]);
-  const [extensions] = useState(() => collabExtensions(doc));
-  const controlsRef = useRef<HTMLDivElement>(null);
-  const [meta, setMeta] = useState(() => readMeta(doc, docId, title));
-
-  const editor = useEditor({ extensions, editable, editorProps });
-
-  useEffect(() => {
-    // Why: 읽기 전용 전환은 변경이 아니므로 update를 보내지 않는다.
-    editor.setEditable(editable, false);
-  }, [editor, editable]);
-
-  // Why: 속성·도구가 비활성이 되면 그 안의 포커스를 잃는다. 브라우저가 포커스를 치우기 전에 본문으로 옮긴다.
-  useLayoutEffect(() => {
-    if (editable || editor.isDestroyed) return;
-    if (controlsRef.current?.contains(document.activeElement)) editor.view.dom.focus();
-  }, [editor, editable]);
-
-  const fromResetRef = useRef(fromReset);
-  // Why: 옛 편집기 안에 있던 포커스만 되돌린다. reset은 아무 곳에도 포커스가 없을 때도 본문에 준다. 다른 곳의 포커스는 빼앗지 않는다.
-  useEffect(() => {
-    const left = leftFocus.current;
-    leftFocus.current = { inside: false, idle: false };
-    if ((left.inside || (fromResetRef.current && left.idle)) && !editor.isDestroyed) editor.view.dom.focus();
-  }, [editor, leftFocus]);
-
-  // Why: reset·ready로 편집기를 새로 그리면 옛 DOM과 함께 포커스가 사라진다. DOM을 떼기 전에 포커스 위치를 남긴다.
-  useLayoutEffect(() => {
-    const root = rootRef.current;
-    return () => {
-      const active = document.activeElement;
-      leftFocus.current = { inside: root?.contains(active) ?? false, idle: active === null || active === document.body };
-    };
-  }, [rootRef, leftFocus]);
-
-  useEffect(() => {
-    // Why: 문서 바꾸기·창 닫기·프로젝트 전환은 로컬 저장까지만 기다린다. 서버 저장 대기는 기록할 때 Rust가 한다.
-    return registerSaveGuard({
-      flush: async () => {
-        try {
-          await flush();
-          return { ok: true };
-        } catch (e) {
-          return { ok: false, error: toAppError(e) };
-        }
-      },
-      cancel: () => {},
-      pause: async () => {},
-      resume: () => {},
-      getPendingBody: () => (editor.isDestroyed ? null : toFileBody(serializeMarkdown(editor.getJSON()))),
-    });
-  }, [editor, flush]);
-
-  // Why: 남의 속성 변경은 패널을 새로 그리지 않고 값만 바꾼다. 입력 중인 칸의 포커스와 글자를 지킨다.
-  useEffect(() => {
-    const map = doc.getMap("meta");
-    const reread = () => setMeta(readMeta(doc, docId, title));
-    reread();
-    map.observe(reread);
-    return () => map.unobserve(reread);
-  }, [doc, docId, title]);
-
-  function changeMeta(next: DocMeta) {
-    const map = doc.getMap("meta");
-    // Why: 바뀐 키만 쓴다. 다른 사람이 동시에 바꾼 다른 키를 덮지 않는다.
-    doc.transact(() => {
-      for (const key of META_KEYS) {
-        if (!sameValue(next[key], meta[key])) map.set(key, next[key]);
-      }
-    });
-  }
-
-  return (
-    <div ref={rootRef} className="flex flex-col">
-      <Presence users={presence} />
-      {signedOut && <p className="px-6 pt-2 text-sm text-muted-foreground">{SIGNED_OUT_TEXT}</p>}
-      {reason && (
-        <p id={reasonId} className="px-6 pt-2 text-sm text-muted-foreground">
-          {reason}
-        </p>
-      )}
-      <div ref={controlsRef}>
-        <fieldset disabled={!editable} aria-describedby={editable ? undefined : reasonId} className="m-0 min-w-0 border-0 p-0">
-          <PropertiesPanel meta={meta} onChange={changeMeta} />
-        </fieldset>
-        <EditorToolbar editor={editor} disabled={!editable} describedBy={editable ? undefined : reasonId} />
-      </div>
-      <EditorContent editor={editor} className="doc-editor" />
-    </div>
-  );
-}
-
-const META_KEYS = ["status", "version", "features", "related", "qa"] as const;
-
-function sameValue(a: unknown, b: unknown): boolean {
-  if (Array.isArray(a) && Array.isArray(b)) return a.length === b.length && a.every((item, i) => item === b[i]);
-  return a === b;
-}
-
-function stringList(value: unknown): string[] {
-  return Array.isArray(value) ? value.filter((item): item is string => typeof item === "string") : [];
-}
-
-function readMeta(doc: Y.Doc, docId: string, title: string): DocMeta {
-  const map = doc.getMap("meta");
-  const status = map.get("status");
-  const version = map.get("version");
-  return {
-    id: docId,
-    title,
-    status: DOC_STATUSES.includes(status as DocStatus) ? (status as DocStatus) : "draft",
-    version: typeof version === "string" ? version : "",
-    features: stringList(map.get("features")),
-    related: stringList(map.get("related")),
-    qa: stringList(map.get("qa")),
-  };
+// Why: 앱은 트리로 관련 문서 ID를 확인하는 PropertiesPanel을 쓴다.
+function renderProperties(meta: DocMeta, onChange: (meta: DocMeta) => void) {
+  return <PropertiesPanel meta={meta} onChange={onChange} />;
 }
