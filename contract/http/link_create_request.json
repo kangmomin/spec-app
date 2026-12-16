@@ -1,0 +1,7 @@
+{
+  "target": {
+    "type": "folder",
+    "path": "결제"
+  },
+  "expires": "7d"
+}

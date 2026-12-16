@@ -1,4 +1,4 @@
-import type { ServerManifest } from "@/features/share/types";
+import type { CreatedLink, LinkExpiry, LinkTarget, ServerManifest, ShareLink } from "@/features/share/types";
 import { Channel, invoke } from "@tauri-apps/api/core";
 import { decodeFrame, encodeFrame } from "@/features/collab/frame";
 
@@ -228,6 +228,10 @@ export const listMembers = () => invoke<Member[]>("list_members");
 export const inviteMember = (email: string, role: Role, target: { type: GrantType; path: string }) =>
   invoke<Member[]>("invite_member", { email, role, target });
 export const getServerManifest = () => invoke<ServerManifest>("get_server_manifest");
+export const listShareLinks = () => invoke<ShareLink[]>("list_share_links");
+export const createShareLink = (target: LinkTarget, expires: LinkExpiry) =>
+  invoke<CreatedLink>("create_share_link", { target, expires });
+export const revokeShareLink = (linkId: string) => invoke<ShareLink[]>("revoke_share_link", { linkId });
 export const setMemberRole = (memberId: string, role: Role) => invoke<Member[]>("set_member_role", { memberId, role });
 export const removeMember = (memberId: string) => invoke<Member[]>("remove_member", { memberId });
 
