@@ -528,3 +528,112 @@ async fn ct07_unloading_big_clean_room_deletes_state_row() {
         "연결 없는 큰 방을 내릴 때 행을 지움"
     );
 }
+
+async fn connect_web(server: &Server, project: &str, sid: &str) -> Peer {
+    match try_connect(
+        server,
+        project,
+        Auth::Cookie {
+            sid,
+            origin: Some(PUBLIC_URL),
+        },
+    )
+    .await
+    {
+        Ok(p) => p,
+        Err((status, body)) => panic!("웹 방식 업그레이드 실패: {status} {body}"),
+    }
+}
+
+fn set_status(doc: &yrs::Doc, status: &str) -> Vec<u8> {
+    use spec_core::collab::ydoc;
+    use yrs::Map;
+    let before = doc.transact().state_vector();
+    let map = doc.get_or_insert_map(ydoc::META);
+    map.insert(
+        &mut doc.transact_mut(),
+        ydoc::META_STATUS,
+        yrs::Any::String(status.into()),
+    );
+    doc.transact().encode_state_as_update_v1(&before)
+}
+
+fn status_of(peer: &Peer, doc_id: &str) -> Option<String> {
+    use spec_core::collab::ydoc;
+    use yrs::Map;
+    let doc = peer.docs.get(doc_id)?;
+    let map = doc.get_or_insert_map(ydoc::META);
+    match map.get(&doc.transact(), ydoc::META_STATUS) {
+        Some(yrs::Out::Any(yrs::Any::String(s))) => Some(s.to_string()),
+        _ => None,
+    }
+}
+
+async fn wait_status(peer: &mut Peer, doc_id: &str, want: &str) -> bool {
+    let deadline = tokio::time::Instant::now() + WAIT;
+    loop {
+        if status_of(peer, doc_id).as_deref() == Some(want) {
+            return true;
+        }
+        let left = deadline.saturating_duration_since(tokio::time::Instant::now());
+        if left.is_zero() {
+            return false;
+        }
+        let from = peer.mark();
+        if peer
+            .wait_for(from, left, |f| is_kind(f, FrameKind::Update, doc_id))
+            .await
+            .is_none()
+        {
+            return status_of(peer, doc_id).as_deref() == Some(want);
+        }
+    }
+}
+
+#[tokio::test]
+#[ignore = "TEST_DATABASE_URL 필요"]
+async fn ct06_web_cookie_peers_and_app_peer_see_each_others_edits() {
+    let p = live_setup(|_| {}).await;
+    p.member("bee", "벌", &[("folder", "결제", "editor")]).await;
+    let owner_sid = web_login(&p.app, "sub-owner", "owner@example.com").await;
+    let bee_sid = web_login(&p.app, "sub-bee", "bee@example.com").await;
+    let server = p.serve().await;
+    let mut web_a = connect_web(&server, &p.id, &owner_sid).await;
+    let mut web_b = connect_web(&server, &p.id, &bee_sid).await;
+    let mut app = connect(&server, &p.id, &p.owner).await;
+    assert_eq!(json_of(&web_a.join(REFUND_ID).await)["editable"], true);
+    assert_eq!(json_of(&web_b.join(REFUND_ID).await)["editable"], true);
+    app.join(REFUND_ID).await;
+
+    web_b.edit(REFUND_ID, "웹 B 본문").await;
+    for peer in [&mut web_a, &mut app] {
+        assert!(
+            peer.wait_doc(REFUND_ID, WAIT, has_text("웹 B 본문")).await,
+            "{}",
+            peer.markdown(REFUND_ID)
+        );
+    }
+
+    web_a.edit(REFUND_ID, "웹 A 본문").await;
+    assert!(
+        web_b.wait_doc(REFUND_ID, WAIT, has_text("웹 A 본문")).await,
+        "{}",
+        web_b.markdown(REFUND_ID)
+    );
+
+    let update = set_status(web_b.doc(REFUND_ID), "review");
+    let from = web_b.mark();
+    let seq = web_b.push(REFUND_ID, update).await;
+    assert!(
+        web_b.wait_ack(from, REFUND_ID, seq).await,
+        "속성 update ack"
+    );
+    assert!(
+        wait_status(&mut web_a, REFUND_ID, "review").await,
+        "웹 A가 속성 받음"
+    );
+    assert!(
+        wait_status(&mut app, REFUND_ID, "review").await,
+        "앱이 속성 받음"
+    );
+}
