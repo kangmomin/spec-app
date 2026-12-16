@@ -15,6 +15,8 @@ export type WebCollabDoc = {
   path: string | null;
   title: string | null;
   editable: boolean;
+  /** 서버 상태로 다시 만드는 중이다 */
+  resetting: boolean;
   presence: PresenceUser[];
   gone: GoneReason | null;
   source: "open" | "reset" | null;
@@ -77,6 +79,7 @@ export function useWebCollabDoc(projectId: string, docId: string | null, onTree?
     path: snapshot.path,
     title: snapshot.title,
     editable: snapshot.editable,
+    resetting: snapshot.resetting,
     presence: snapshot.presence,
     gone: snapshot.gone,
     source: snapshot.source,

@@ -8,6 +8,9 @@ import { EMPTY_SV, REMOTE } from "./protocol";
 const PROJECT = "AAAAAAAAAAAAAAAAAAAAAA";
 const DOC = "PAY-001";
 const GEN = "gen-1";
+// 프레임 상한을 작게 두고, 상한의 절반을 넘는 update를 만든다
+const BIG_LIMIT = 600;
+const BIG_TEXT = "가".repeat(120);
 
 type Setup = {
   client: LiveClient;
@@ -67,8 +70,8 @@ function saved(sv: Uint8Array, docId = DOC): Frame {
 }
 
 /** 연결 → join → joined → saved까지 마친 상태 */
-function openDoc(server = serverDoc()): Setup & { socket: FakeWebSocket; doc: Y.Doc } {
-  const ctx = setup();
+function openDoc(server = serverDoc(), options: { maxFrameBytes?: number } = {}): Setup & { socket: FakeWebSocket; doc: Y.Doc } {
+  const ctx = setup(options);
   ctx.client.start();
   ctx.client.open(DOC);
   const socket = FakeWebSocket.latest();
@@ -199,6 +202,74 @@ describe("LiveClient 연결·join", () => {
     typeLocal(doc, "가");
     vi.advanceTimersByTime(100);
     expect(updates(socket.takeFrames())).toEqual([]);
+  });
+
+  it("A → B → A로 빨리 바꾸면 앞의 join에 대한 응답은 버리고 마지막 join의 응답만 받는다", () => {
+    const { client, snap } = setup();
+    client.start();
+    const socket = FakeWebSocket.latest();
+    socket.open();
+    client.open(DOC);
+    client.open("PAY-002");
+    client.open(DOC);
+    expect(socket.takeFrames().map((f) => [f.kind, f.docId])).toEqual([
+      ["join", DOC],
+      ["leave", DOC],
+      ["join", "PAY-002"],
+      ["leave", "PAY-002"],
+      ["join", DOC],
+    ]);
+
+    socket.receive(frameOf("error", DOC, { code: "RATE_LIMITED", message: "바쁨" }));
+    expect(snap().joinRetrying).toBe(false);
+    socket.receive(frameOf("joined", "PAY-002", { gen: GEN, editable: true, path: "b.md", title: "B" }, Y.encodeStateAsUpdate(serverDoc("B 본문"))));
+    socket.receive(joined(serverDoc("새 본문"), EMPTY_SV));
+    expect(snap().doc?.getText("t").toString()).toBe("새 본문");
+
+    client.open("PAY-002");
+    socket.takeFrames();
+    socket.receive(frameOf("joined", "PAY-002", { gen: GEN, editable: true, path: "b.md", title: "B" }, Y.encodeStateAsUpdate(serverDoc("B 본문"))));
+    expect(snap().doc?.getText("t").toString()).toBe("B 본문");
+  });
+
+  it("앞의 join에 대한 joined가 먼저 와도 받지 않는다", () => {
+    const { client, snap } = setup();
+    client.start();
+    const socket = FakeWebSocket.latest();
+    socket.open();
+    client.open(DOC);
+    client.open("PAY-002");
+    client.open(DOC);
+    socket.receive(joined(serverDoc("옛 본문"), EMPTY_SV));
+    expect(snap().doc).toBeNull();
+    socket.receive(joined(serverDoc("새 본문"), EMPTY_SV));
+    expect(snap().doc?.getText("t").toString()).toBe("새 본문");
+  });
+
+  it.each(["hidden", "deleted"])("gone %s 때 보내지 않은 변경이 있으면 복사할 수 있게 남긴다", (reason) => {
+    const { socket, doc, snap } = openDoc();
+    typeLocal(doc, " 내 글");
+    socket.receive(frameOf("gone", DOC, { reason }));
+    expect(snap().gone).toBe(reason);
+    expect(snap().lost).toBe("서버 본문 내 글");
+  });
+
+  it("joined의 본문을 적용하지 못하면 백오프 뒤 다시 join한다", () => {
+    const { client, snap } = setup();
+    client.start();
+    client.open(DOC);
+    const socket = FakeWebSocket.latest();
+    socket.open();
+    socket.takeFrames();
+    socket.receive(frameOf("joined", DOC, { gen: GEN, editable: true, path: "a.md", title: "A" }, Uint8Array.of(1, 2, 3)));
+    expect(snap().doc).toBeNull();
+    expect(snap().joinRetrying).toBe(true);
+    vi.advanceTimersByTime(2000);
+    const [join] = socket.takeFrames();
+    expect(join?.kind).toBe("join");
+    socket.receive(joined(serverDoc(), join.sv));
+    expect(snap().doc?.getText("t").toString()).toBe("서버 본문");
+    expect(snap().joinRetrying).toBe(false);
   });
 
   it("gone 뒤에는 다시 연결해도 그 문서를 join하지 않는다", () => {
@@ -378,8 +449,8 @@ describe("LiveClient 거부·상한", () => {
 
   it("update를 보낸 직후 비정상 닫힘이 2번 이어지면 TOO_LARGE로 다룬다", () => {
     const server = serverDoc();
-    const { socket, doc, snap } = openDoc(server);
-    typeLocal(doc, " 큰 글");
+    const { socket, doc, snap } = openDoc(server, { maxFrameBytes: BIG_LIMIT });
+    typeLocal(doc, BIG_TEXT);
     vi.advanceTimersByTime(50);
     socket.serverClose(1006);
     expect(snap().tooLarge).toBe(false);
@@ -397,8 +468,8 @@ describe("LiveClient 거부·상한", () => {
 
   it("update와 무관한 닫힘이 사이에 있으면 이어진 것으로 세지 않는다", () => {
     const server = serverDoc();
-    const { socket, doc, snap } = openDoc(server);
-    typeLocal(doc, " 글");
+    const { socket, doc, snap } = openDoc(server, { maxFrameBytes: BIG_LIMIT });
+    typeLocal(doc, BIG_TEXT);
     vi.advanceTimersByTime(50);
     socket.serverClose(1006);
 
@@ -414,6 +485,70 @@ describe("LiveClient 거부·상한", () => {
     third.receive(joined(server, join.sv));
     expect(updates(third.takeFrames())).toHaveLength(1);
     third.serverClose(1006);
+    expect(snap().tooLarge).toBe(false);
+  });
+
+  /** 큰 update를 보낸 직후 1006으로 닫히고, 다시 연결해 같은 큰 차이를 보낸 상태 */
+  function bigCloseThenResend() {
+    const server = serverDoc();
+    const ctx = openDoc(server, { maxFrameBytes: BIG_LIMIT });
+    typeLocal(ctx.doc, BIG_TEXT);
+    vi.advanceTimersByTime(50);
+    const [first] = updates(ctx.socket.takeFrames());
+    expect(first).toBeDefined();
+    ctx.socket.serverClose(1006);
+    vi.advanceTimersByTime(2000);
+    const second = FakeWebSocket.latest();
+    second.open();
+    const [join] = second.takeFrames();
+    second.receive(joined(server, join.sv));
+    expect(updates(second.takeFrames())).toHaveLength(1);
+    return { ...ctx, second };
+  }
+
+  it.each([1009])("큰 update를 보낸 직후 %i로 닫혀도 센다", (code) => {
+    const { second, snap } = bigCloseThenResend();
+    second.serverClose(code);
+    expect(snap().tooLarge).toBe(true);
+  });
+
+  it.each([1011, 4401, 4404])("%i로 닫히면 큰 update를 보낸 뒤라도 세지 않는다", (code) => {
+    const { second, snap } = bigCloseThenResend();
+    second.serverClose(code);
+    expect(snap().tooLarge).toBe(false);
+  });
+
+  it("작은 update 뒤의 끊김은 세지 않는다", () => {
+    const server = serverDoc();
+    const { socket, doc, snap } = openDoc(server);
+    typeLocal(doc, " 작은 글");
+    vi.advanceTimersByTime(50);
+    socket.serverClose(1006);
+    vi.advanceTimersByTime(2000);
+    const second = FakeWebSocket.latest();
+    second.open();
+    const [join] = second.takeFrames();
+    second.receive(joined(server, join.sv));
+    expect(updates(second.takeFrames())).toHaveLength(1);
+    second.serverClose(1006);
+    expect(snap().tooLarge).toBe(false);
+  });
+
+  it("보낸 뒤 5초가 지나 닫히면 세지 않는다", () => {
+    const { second, snap } = bigCloseThenResend();
+    vi.advanceTimersByTime(6000);
+    second.serverClose(1006);
+    expect(snap().tooLarge).toBe(false);
+  });
+
+  it("받은 것이 없어 내가 버린 연결은 세지 않는다", () => {
+    const { second, snap, client } = bigCloseThenResend();
+    vi.advanceTimersByTime(57_000);
+    typeLocal(client.getSnapshot().doc as Y.Doc, BIG_TEXT);
+    vi.advanceTimersByTime(50);
+    expect(updates(second.takeFrames())).toHaveLength(1);
+    vi.advanceTimersByTime(3000);
+    expect(second.closedWith).not.toBeNull();
     expect(snap().tooLarge).toBe(false);
   });
 

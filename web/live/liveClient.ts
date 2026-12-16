@@ -39,11 +39,13 @@ const MESSAGES_PER_SEC = 40;
 const FAILS_BEFORE_CHECK = 3;
 // Why: 서버 상한이 기본값과 달라 큰 update에 연결이 끊기는 경우. 끝없이 다시 연결해 같은 것을 보내지 않게 한다.
 const CLOSES_BEFORE_TOO_LARGE = 2;
+// Why: 서버는 상한을 넘는 프레임을 받으면 닫기 프레임 없이 연결을 버린다(브라우저에는 1006). 1009는 "메시지가 너무 큼"이다.
+const TOO_LARGE_CLOSES = new Set([1006, 1009]);
+// Why: 상한 근처의 큰 프레임을 보낸 직후에 닫힌 것만 크기 탓으로 본다. 단순 끊김을 세지 않는다.
+const TOO_LARGE_WITHIN = 5000;
 const CLOSE_UNAUTHENTICATED = 4401;
 const CLOSE_NO_ACCESS = 4404;
 const CLOSE_RATE_LIMITED = 4429;
-// Why: 서버가 정상으로 닫은 경우(재시작·과부하·정상 종료). update 크기와 무관하다.
-const ORDERLY_CLOSES = new Set([1000, 1001, 1012, 1013, CLOSE_RATE_LIMITED]);
 
 export type LiveConnection = "connecting" | "open" | "signedOut" | "noAccess";
 
@@ -60,6 +62,8 @@ export type LiveSnapshot = {
   path: string | null;
   title: string | null;
   editable: boolean;
+  /** 서버 상태로 다시 만드는 중이다(그동안 편집을 막는다) */
+  resetting: boolean;
   tooLarge: boolean;
   gone: GoneReason | null;
   joinRetrying: boolean;
@@ -100,6 +104,7 @@ export const INITIAL_SNAPSHOT: LiveSnapshot = {
   path: null,
   title: null,
   editable: false,
+  resetting: false,
   tooLarge: false,
   gone: null,
   joinRetrying: false,
@@ -131,6 +136,10 @@ export class LiveClient {
   private backoff = RECONNECT_MIN;
   private failStreak = 0;
   private updateCloseStreak = 0;
+  /** 아직 ack가 오지 않은 큰 update 프레임과 보낸 시각 */
+  private bigSend: { seq: number; at: number } | null = null;
+  /** 문서별로 보냈지만 답(joined·gone·seq 없는 error)을 받지 못한 join 수 */
+  private readonly joinsInFlight = new Map<string, number>();
   private reconnectTimer: ReturnType<typeof setTimeout> | null = null;
   private offlineTimer: ReturnType<typeof setTimeout> | null = null;
   private deadTimer: ReturnType<typeof setTimeout> | null = null;
@@ -297,15 +306,22 @@ export class LiveClient {
     } catch {
       // Why: 이미 닫힌 연결이다.
     }
-    this.onClose(socket, 1006);
+    this.onClose(socket, 1006, true);
   }
 
-  private onClose(socket: WebSocket | null, code: number) {
+  /** abandoned = 받은 것이 없어 이 탭이 버린 연결이다(서버가 닫은 것이 아니다) */
+  private onClose(socket: WebSocket | null, code: number, abandoned = false) {
     if (this.disposed || socket !== this.socket) return;
     if (socket) this.unbind(socket);
     const wasOpened = this.opened;
     const healthy = this.opened && this.received;
-    const updateInFlight = this.sent.size > 0;
+    const big = this.bigSend;
+    const sizeSuspect =
+      !abandoned &&
+      TOO_LARGE_CLOSES.has(code) &&
+      big !== null &&
+      this.sent.has(big.seq) &&
+      Date.now() - big.at <= TOO_LARGE_WITHIN;
     this.socket = null;
     this.opened = false;
     this.clearConnectionTimers();
@@ -313,7 +329,7 @@ export class LiveClient {
     this.onDisconnect();
     this.connection = "connecting";
 
-    if (updateInFlight && !ORDERLY_CLOSES.has(code)) {
+    if (sizeSuspect) {
       this.updateCloseStreak += 1;
       if (this.updateCloseStreak >= CLOSES_BEFORE_TOO_LARGE) {
         this.updateCloseStreak = 0;
@@ -475,6 +491,7 @@ export class LiveClient {
     this.sent.add(this.seq);
     this.lastSent = this.seq;
     this.ackedLatest = false;
+    if (bytes.length * 2 >= this.maxFrameBytes) this.bigSend = { seq: this.seq, at: Date.now() };
     return bytes;
   }
 
@@ -498,7 +515,32 @@ export class LiveClient {
     if (this.requested === null) return;
     const sv = this.doc && !this.resetting ? Y.encodeStateVector(this.doc) : EMPTY_SV;
     this.joinState = "pending";
+    if (this.isOpen()) this.joinsInFlight.set(this.requested, (this.joinsInFlight.get(this.requested) ?? 0) + 1);
     this.enqueue(joinFrame(this.requested, sv), true);
+  }
+
+  /**
+   * join에 대한 답 1개를 센다. 반환: 이 문서에 보낸 마지막 join의 답인지.
+   * Why: A → B → A로 빨리 바꾸면 첫 A join의 답이 먼저 온다. 서버는 그 뒤 leave를 처리하므로 그 답을 받으면 안 된다.
+   */
+  private answerJoin(docId: string): boolean {
+    const left = Math.max((this.joinsInFlight.get(docId) ?? 0) - 1, 0);
+    if (left === 0) this.joinsInFlight.delete(docId);
+    else this.joinsInFlight.set(docId, left);
+    return left === 0;
+  }
+
+  /** 문서를 열지 못했다. 백오프 뒤 다시 join한다 */
+  private retryJoin() {
+    this.joinState = "none";
+    this.joinRetrying = true;
+    const delay = this.joinBackoff;
+    this.joinBackoff = Math.min(this.joinBackoff * 2, RECONNECT_MAX);
+    this.clearTimer("joinRetryTimer");
+    this.joinRetryTimer = setTimeout(() => {
+      this.joinRetryTimer = null;
+      if (this.isOpen() && this.gone === null) this.sendJoin();
+    }, delay);
   }
 
   // ---- 문서 ----
@@ -515,10 +557,12 @@ export class LiveClient {
     this.sent.clear();
     this.lastSent = null;
     this.ackedLatest = true;
+    this.bigSend = null;
   }
 
   private onDisconnect() {
     this.joinState = "none";
+    this.joinsInFlight.clear();
     this.clearOutbox();
     this.clearTimer("joinRetryTimer");
     this.presence = [];
@@ -582,7 +626,11 @@ export class LiveClient {
       return;
     }
     if (frame.kind === "ping" || frame.kind === "pong") return;
-    if (frame.docId === "" || frame.docId !== this.requested) return;
+    if (frame.docId === "") return;
+    const joinAnswer = frame.kind === "joined" || frame.kind === "gone" || (frame.kind === "error" && errorOf(frame.json)?.seq === null);
+    // Why: 지금 연 문서가 아니어도 센다. 나중에 그 문서를 다시 열 때 수가 맞아야 한다.
+    const latest = joinAnswer ? this.answerJoin(frame.docId) : true;
+    if (frame.docId !== this.requested || !latest) return;
     switch (frame.kind) {
       case "joined":
         this.onJoined(frame);
@@ -601,6 +649,7 @@ export class LiveClient {
         if (seq === null) break;
         this.sent.delete(seq);
         if (seq === this.lastSent) this.ackedLatest = true;
+        if (seq === this.bigSend?.seq) this.bigSend = null;
         this.updateCloseStreak = 0;
         break;
       }
@@ -620,6 +669,8 @@ export class LiveClient {
       }
       case "gone":
         this.gone = goneOf(frame.json);
+        // Why: 서버가 더는 받지 않는다. 보내지 않은 내 편집을 사용자가 복사할 수 있게 남긴다.
+        if (this.gone !== "unsupported" && this.doc && this.unsavedNow()) this.lost = this.options.describeLost(this.doc);
         this.joinState = "none";
         this.clearOutbox();
         this.presence = [];
@@ -652,6 +703,7 @@ export class LiveClient {
       try {
         Y.applyUpdate(doc, frame.bin, REMOTE);
       } catch {
+        this.retryJoin();
         return;
       }
       this.source = this.doc ? "reset" : "open";
@@ -668,6 +720,7 @@ export class LiveClient {
     try {
       Y.applyUpdate(this.doc, frame.bin, REMOTE);
     } catch {
+      this.retryJoin();
       return;
     }
     if (!info.editable && this.unsavedNow()) {
@@ -690,16 +743,8 @@ export class LiveClient {
       return;
     }
     if (this.joinState !== "pending") return;
-    // Why: 서버가 바쁘거나 한도에 걸려 문서를 열지 못했다. 백오프 뒤 다시 join한다.
-    this.joinState = "none";
-    this.joinRetrying = true;
-    const delay = this.joinBackoff;
-    this.joinBackoff = Math.min(this.joinBackoff * 2, RECONNECT_MAX);
-    this.clearTimer("joinRetryTimer");
-    this.joinRetryTimer = setTimeout(() => {
-      this.joinRetryTimer = null;
-      if (this.isOpen() && this.gone === null) this.sendJoin();
-    }, delay);
+    // Why: 서버가 바쁘거나 한도에 걸려 문서를 열지 못했다.
+    this.retryJoin();
   }
 
   // ---- 알리기 ----
@@ -717,6 +762,7 @@ export class LiveClient {
       path: this.path,
       title: this.title,
       editable: this.doc !== null && this.serverEditable && !this.tooLarge && !this.resetting && this.gone === null && !blocked,
+      resetting: this.resetting,
       tooLarge: this.tooLarge,
       gone: this.gone,
       joinRetrying: this.joinRetrying,
