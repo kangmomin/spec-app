@@ -240,7 +240,12 @@ fn shareable(index: &HeadIndex) -> impl Iterator<Item = &DocEntry> {
 
 fn scope<'a>(index: &'a HeadIndex, kind: LinkKind, path: &str) -> Option<Vec<&'a DocEntry>> {
     match kind {
-        LinkKind::Doc => shareable(index).find(|d| d.rel == path).map(|d| vec![d]),
+        LinkKind::Doc => {
+            let entry = index.entry(&index.repo_path(path))?;
+            let id = entry.doc_id.as_deref().filter(|id| is_valid_doc_id(id))?;
+            let doc = index.find_doc(id).filter(|d| d.rel == path)?;
+            Some(vec![doc])
+        }
         LinkKind::Folder => {
             let dir = index.entry(&index.repo_path(path))?;
             if dir.kind != EntryKind::Dir {
@@ -316,40 +321,23 @@ async fn resolve(state: &AppState, key: IpAddr, token: &str) -> Result<Resolved,
     })
 }
 
-async fn read_head(
-    state: &AppState,
-    link: &Resolved,
-    blob: Option<Oid>,
-) -> Result<(String, Option<Vec<u8>>), ApiError> {
-    let dir: PathBuf = repo_dir(&state.config, &link.project_id);
-    let head = link.index.head;
-    let read = tokio::task::spawn_blocking(move || -> Result<_, StoreError> {
+fn recorded_at(index: &HeadIndex) -> Result<String, ApiError> {
+    OffsetDateTime::from_unix_timestamp(index.commit_seconds)
+        .map_err(|e| internal("commit 시각 변환 실패", e))?
+        .format(&Rfc3339)
+        .map_err(|e| internal("commit 시각 변환 실패", e))
+}
+
+async fn read_blob(state: &AppState, project_id: &str, oid: Oid) -> Result<Vec<u8>, ApiError> {
+    let dir: PathBuf = repo_dir(&state.config, project_id);
+    tokio::task::spawn_blocking(move || -> Result<_, StoreError> {
         let repo = store::open_bare(&dir)?;
-        let seconds = repo
-            .find_commit(head)
-            .map_err(store::io_error)?
-            .time()
-            .seconds();
-        let content = match blob {
-            Some(oid) => Some(
-                repo.find_blob(oid)
-                    .map_err(store::io_error)?
-                    .content()
-                    .to_vec(),
-            ),
-            None => None,
-        };
-        Ok((seconds, content))
+        let blob = repo.find_blob(oid).map_err(store::io_error)?;
+        Ok(blob.content().to_vec())
     })
     .await
     .map_err(|e| internal("링크 읽기 작업 실패", e))?
-    .map_err(|e| internal("링크 읽기 실패", format!("{e:?}")))?;
-    let (seconds, content) = read;
-    let recorded_at = OffsetDateTime::from_unix_timestamp(seconds)
-        .map_err(|e| internal("commit 시각 변환 실패", e))?
-        .format(&Rfc3339)
-        .map_err(|e| internal("commit 시각 변환 실패", e))?;
-    Ok((recorded_at, content))
+    .map_err(|e| internal("링크 읽기 실패", format!("{e:?}")))
 }
 
 #[derive(Serialize)]
@@ -391,7 +379,7 @@ async fn share(
             title: d.title.clone(),
         })
         .collect();
-    let (recorded_at, _) = read_head(&state, &link, None).await?;
+    let recorded_at = recorded_at(&link.index)?;
     Ok(Json(ShareBody {
         project_name: link.project_name.clone(),
         target: ShareTarget {
@@ -426,9 +414,16 @@ async fn share_doc(
         .into_iter()
         .find(|d| d.doc_id == doc_id)
         .ok_or_else(not_found)?;
+    let too_large = link
+        .index
+        .entry(&doc.path)
+        .is_none_or(|e| e.size > state.config.doc_max_bytes);
+    if too_large {
+        return Err(not_found());
+    }
     let path = relative(link.kind, &link.path, &doc.rel).to_string();
-    let (recorded_at, content) = read_head(&state, &link, Some(doc.oid)).await?;
-    let content = content.unwrap_or_default();
+    let recorded_at = recorded_at(&link.index)?;
+    let content = read_blob(&state, &link.project_id, doc.oid).await?;
     let parsed = frontmatter::parse(&content).map_err(|_| not_found())?;
     let version = Some(parsed.meta.version).filter(|v| !v.is_empty());
     Ok(Json(ShareDocBody {

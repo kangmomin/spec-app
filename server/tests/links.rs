@@ -177,12 +177,14 @@ async fn ct01_owner_creates_lists_and_revokes_links() {
         .await
         .unwrap();
     assert_eq!(hashed, 1);
-    let (raw,): (i64,) =
-        sqlx::query_as("SELECT count(*) FROM links l WHERE strpos(l::text, $1) > 0")
-            .bind(&folder_token)
-            .fetch_one(&p.app.pool)
-            .await
-            .unwrap();
+    let (raw,): (i64,) = sqlx::query_as(
+        "SELECT count(*) FROM links WHERE token_hash = convert_to($1, 'UTF8') \
+         OR object_path = $1",
+    )
+    .bind(&folder_token)
+    .fetch_one(&p.app.pool)
+    .await
+    .unwrap();
     assert_eq!(raw, 0, "토큰 원문이 DB에 있음");
     for (id, days) in [(&folder_id, 7), (&month_id, 30)] {
         let (ok,): (bool,) = sqlx::query_as(
@@ -583,6 +585,24 @@ async fn ct02_doc_link_shows_one_doc_from_head_without_live_edits() {
 
 #[tokio::test]
 #[ignore = "TEST_DATABASE_URL 필요"]
+async fn ct02_doc_over_size_limit_is_not_read() {
+    let base = live_setup(|_| {}).await;
+    let (_, token) = make_link(&base, "doc", "결제/환불.md", "never").await;
+    assert_eq!(
+        open_doc(&base, &token, REFUND_ID).await.status,
+        StatusCode::OK
+    );
+
+    let small = base.restart(|c| c.doc_max_bytes = 8);
+    assert_api_error(
+        &open_doc(&small, &token, REFUND_ID).await,
+        StatusCode::NOT_FOUND,
+        "NOT_FOUND",
+    );
+}
+
+#[tokio::test]
+#[ignore = "TEST_DATABASE_URL 필요"]
 async fn ct02_filtered_docs_cannot_be_linked_or_opened() {
     let p = live_setup_files(share_files(), |_| {}).await;
     for path in ["결제/중복.md", "결제/잘못된 번호.md", "결제/깨진.md"] {
@@ -888,6 +908,7 @@ async fn ct03_wildcard_characters_in_paths_are_literal() {
     let p = live_setup_files(wildcard_files(), |_| {}).await;
     make_link(&p, "folder", "a_b", "never").await;
     make_link(&p, "folder", "axb", "never").await;
+    let (_, axb_doc) = make_link(&p, "doc", "axb/문서.md", "never").await;
     make_link(&p, "doc", "50%/문서.md", "never").await;
     let (_, px) = make_link(&p, "doc", "50x/문서.md", "never").await;
 
@@ -903,9 +924,13 @@ async fn ct03_wildcard_characters_in_paths_are_literal() {
         vec![
             pair("folder", "a_c"),
             pair("folder", "axb"),
+            pair("doc", "axb/문서.md"),
             pair("doc", "수업/문서.md"),
             pair("doc", "50x/문서.md"),
         ]
     );
     assert_eq!(open(&p, &px).await.status, StatusCode::OK);
+    let axb = open(&p, &axb_doc).await;
+    assert_eq!(axb.status, StatusCode::OK, "{}", axb.text());
+    assert_eq!(doc_paths(&axb.json()), vec![pair("AX-1", "문서.md")]);
 }
