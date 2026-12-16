@@ -62,20 +62,27 @@ pub fn write_body(doc: &Doc, node: &Node) {
 }
 
 fn write_children<F: XmlFragment>(txn: &mut TransactionMut, parent: &F, nodes: &[Node]) {
+    let at = parent.len(txn);
+    insert_children(txn, parent, at, nodes);
+}
+
+fn insert_children<F: XmlFragment>(txn: &mut TransactionMut, parent: &F, mut at: u32, nodes: &[Node]) {
     let mut i = 0;
     while i < nodes.len() {
         if nodes[i].kind == "text" {
-            let text = parent.push_back(txn, XmlTextPrelim::new(""));
+            let text = parent.insert(txn, at, XmlTextPrelim::new(""));
+            at += 1;
             while i < nodes.len() && nodes[i].kind == "text" {
                 let chunk = nodes[i].text.as_deref().unwrap_or("");
-                let at = text.len(txn);
-                text.insert_with_attributes(txn, at, chunk, marks_to_attrs(nodes[i].marks.as_deref().unwrap_or(&[])));
+                let len = text.len(txn);
+                text.insert_with_attributes(txn, len, chunk, marks_to_attrs(nodes[i].marks.as_deref().unwrap_or(&[])));
                 i += 1;
             }
             continue;
         }
         let node = &nodes[i];
-        let element = parent.push_back(txn, XmlElementPrelim::empty(node.kind.as_str()));
+        let element = parent.insert(txn, at, XmlElementPrelim::empty(node.kind.as_str()));
+        at += 1;
         for (key, value) in node.attrs.iter().flatten() {
             if !value.is_null() {
                 element.insert_attribute(txn, key.as_str(), json_to_any(value));
@@ -84,6 +91,41 @@ fn write_children<F: XmlFragment>(txn: &mut TransactionMut, parent: &F, nodes: &
         write_children(txn, &element, node.children());
         i += 1;
     }
+}
+
+// Why: 앞·뒤의 같은 블록을 지우고 다시 만들면 그 블록에 동시에 쓴 다른 사람의 글자가 사라진다. 가운데 구간만 바꾼다.
+pub fn replace_body(doc: &Doc, node: &Node) -> bool {
+    let mut target = node.clone();
+    normalize(&mut target);
+    let new = target.children();
+    let fragment = doc.get_or_insert_xml_fragment(BODY);
+    let mut txn = doc.transact_mut();
+    // Why: 자식 1개를 읽어 블록 1개가 나와야 비교할 수 있다. 0개(빈 모르는 노드)·여러 개는 다른 것으로 본다.
+    let old: Vec<Option<Node>> = fragment
+        .children(&txn)
+        .map(|child| {
+            let mut nodes = read_children(&txn, std::iter::once(child), false);
+            (nodes.len() == 1).then(|| {
+                let mut n = nodes.remove(0);
+                normalize(&mut n);
+                n
+            })
+        })
+        .collect();
+    let same = |o: &Option<Node>, n: &Node| o.as_ref() == Some(n);
+    let prefix = old.iter().zip(new).take_while(|(o, n)| same(o, n)).count();
+    let room = old.len().min(new.len()) - prefix;
+    let suffix = old.iter().rev().zip(new.iter().rev()).take(room).take_while(|(o, n)| same(o, n)).count();
+    let removed = old.len() - prefix - suffix;
+    let inserted = &new[prefix..new.len() - suffix];
+    if removed == 0 && inserted.is_empty() {
+        return false;
+    }
+    if removed > 0 {
+        fragment.remove_range(&mut txn, prefix as u32, removed as u32);
+    }
+    insert_children(&mut txn, &fragment, prefix as u32, inserted);
+    true
 }
 
 fn marks_to_attrs(marks: &[Mark]) -> Attrs {

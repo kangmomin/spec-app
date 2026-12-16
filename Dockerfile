@@ -19,6 +19,7 @@ RUN mkdir -p src migrations \
     && rm -rf src
 COPY server/src ./src
 COPY server/migrations ./migrations
+COPY contract/mcp /build/contract/mcp
 # 복사한 파일의 시각이 위 임시 빌드보다 오래되면 cargo가 다시 빌드하지 않으므로 시각을 갱신한다
 RUN touch src/main.rs src/lib.rs && cargo build --release --locked
 

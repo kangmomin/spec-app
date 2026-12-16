@@ -1,5 +1,6 @@
 use std::collections::HashMap;
 use std::convert::Infallible;
+use std::hash::Hash;
 use std::net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr};
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
@@ -14,6 +15,7 @@ use crate::AppState;
 use crate::error::{ApiError, ErrorCode};
 
 pub const WINDOW: Duration = Duration::from_secs(60);
+pub const DAY: Duration = Duration::from_secs(24 * 60 * 60);
 pub const MAX_ENTRIES: usize = 10_000;
 
 struct Slot {
@@ -21,14 +23,15 @@ struct Slot {
     count: u32,
 }
 
-pub struct RateLimiter {
+// Why: 같은 고정 창 규칙을 IP(로그인·API·실패)와 key id(MCP 성공 요청) 둘 다에 쓴다.
+pub struct RateLimiter<K = IpAddr> {
     limit: u32,
     window: Duration,
     capacity: usize,
-    slots: Mutex<HashMap<IpAddr, Slot>>,
+    slots: Mutex<HashMap<K, Slot>>,
 }
 
-impl RateLimiter {
+impl<K: Copy + Eq + Hash> RateLimiter<K> {
     pub fn new(limit: u32, window: Duration, capacity: usize) -> Self {
         Self {
             limit,
@@ -39,7 +42,7 @@ impl RateLimiter {
     }
 
     // Why: 시각을 인자로 받아 테스트가 창 경계를 기다리지 않고 확인할 수 있게 한다.
-    pub fn check(&self, key: IpAddr, now: Instant) -> bool {
+    pub fn check(&self, key: K, now: Instant) -> bool {
         let mut slots = self.slots.lock().unwrap_or_else(|e| e.into_inner());
         if let Some(slot) = slots.get_mut(&key) {
             if now.saturating_duration_since(slot.started) >= self.window {
@@ -67,7 +70,7 @@ impl RateLimiter {
         true
     }
 
-    pub fn blocked(&self, key: IpAddr, now: Instant) -> bool {
+    pub fn blocked(&self, key: K, now: Instant) -> bool {
         if self.limit == 0 {
             return true;
         }
@@ -77,7 +80,7 @@ impl RateLimiter {
         })
     }
 
-    pub fn record(&self, key: IpAddr, now: Instant) {
+    pub fn record(&self, key: K, now: Instant) {
         let mut slots = self.slots.lock().unwrap_or_else(|e| e.into_inner());
         if let Some(slot) = slots.get_mut(&key) {
             if now.saturating_duration_since(slot.started) >= self.window {
@@ -97,7 +100,7 @@ impl RateLimiter {
         );
     }
 
-    fn make_room(&self, slots: &mut HashMap<IpAddr, Slot>, now: Instant) {
+    fn make_room(&self, slots: &mut HashMap<K, Slot>, now: Instant) {
         if slots.len() >= self.capacity {
             let window = self.window;
             slots.retain(|_, s| now.saturating_duration_since(s.started) < window);
@@ -354,6 +357,16 @@ mod tests {
             "가장 오래된 항목은 버려짐"
         );
         assert!(l.blocked(c, t0 + Duration::from_secs(3)));
+    }
+
+    #[test]
+    fn non_ip_keys_are_counted_separately() {
+        let l: RateLimiter<i64> = RateLimiter::new(2, WINDOW, MAX_ENTRIES);
+        let t0 = Instant::now();
+        assert!(l.check(7, t0));
+        assert!(l.check(7, t0));
+        assert!(!l.check(7, t0));
+        assert!(l.check(8, t0));
     }
 
     #[test]

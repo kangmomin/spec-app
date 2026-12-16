@@ -49,6 +49,9 @@
 | `share_link.json` | `GET /api/s/{token}` 200(로그인 없음) — `path`는 링크 대상 기준 상대 경로, `target.name`은 대상의 마지막 이름 |
 | `share_link_doc.json` | `GET /api/s/{token}/docs/{docId}` 200 — `body`는 front matter를 뺀 Markdown, `version`은 없으면 null |
 | `tree.json` | `GET /api/projects/{id}/tree` 200(세션, 멤버) — 볼 수 있는 문서만, `path`는 문서 폴더 기준, 경로 사전순, `status`는 `draft`·`review`·`approved`·`undecided` |
+| `key_create_request.json` | `POST /api/projects/{id}/keys` 요청 본문(`scope`: `read`·`full`, `expires`: `7d`·`30d`·`never`) |
+| `key_created.json` | 같은 요청 201 — `secret`(`spk_` + 43자)과 `mcpUrl`은 이 응답에서만 |
+| `keys.json` | `GET /api/projects/{id}/keys` 200, `DELETE …/keys/{keyId}` 200 — 만든 순, 시각은 RFC 3339 UTC, `lastUsedAt`은 없으면 null |
 
 ## 오류 코드
 
@@ -62,3 +65,4 @@
 | `contract/collab/cases.json` | Markdown → 편집기 문서 → 정규 Markdown, 지원 여부(기준: 편집기 TS 변환기) | `node scripts/gen-collab-cases.mjs` |
 | `contract/collab/y-updates.json` | Rust가 만든 Y 상태(v1 update, hex) — 편집기가 고치지 않고 여는지 확인 | `cargo test --manifest-path src-tauri/core/Cargo.toml --lib collab::tests::write_y_updates -- --ignored` |
 | `contract/ws/frames.json` | WebSocket·앱 channel 프레임(길이 big-endian), 종류 번호, 크기 상한 | `cargo test --manifest-path src-tauri/core/Cargo.toml --lib collab::frame::tests::write_frame_cases -- --ignored` |
+| `contract/mcp/tools.json` | MCP 도구 이름·읽기 여부·입력 스키마(서버 `/mcp/{projectId}`가 앱과 같은 도구를 쓰는지 확인) | `cargo test --manifest-path src-tauri/Cargo.toml --lib mcp::tests::write_tools_contract -- --ignored` |

@@ -162,11 +162,13 @@ fn valid_target_path(t: ObjectType, path: &str) -> bool {
 }
 
 // Why: 같은 이메일의 users 행이 여러 개면 누구인지 정할 수 없으므로 이메일 tuple로 두고 로그인 때 적용한다.
+// access key의 내부 사용자(kind 'key')는 초대 대상이 아니다.
 async fn subject_for(pool: &PgPool, email: &str) -> Result<Subject, ApiError> {
-    let rows: Vec<(i64,)> = sqlx::query_as("SELECT id FROM users WHERE email = $1 LIMIT 2")
-        .bind(email)
-        .fetch_all(pool)
-        .await?;
+    let rows: Vec<(i64,)> =
+        sqlx::query_as("SELECT id FROM users WHERE email = $1 AND kind = 'google' LIMIT 2")
+            .bind(email)
+            .fetch_all(pool)
+            .await?;
     Ok(match rows.as_slice() {
         [(id,)] => Subject::User(*id),
         _ => Subject::Email(email.to_string()),

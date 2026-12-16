@@ -1,5 +1,16 @@
 import { ShareError, type ShareApi } from "@/features/share/types";
-import { createLink, getManifest, inviteMember, listLinks, listMembers, removeMember, revokeLink } from "./api";
+import {
+  createKey,
+  createLink,
+  getManifest,
+  inviteMember,
+  listKeys,
+  listLinks,
+  listMembers,
+  removeMember,
+  revokeKey,
+  revokeLink,
+} from "./api";
 
 // Why: 세션이 끝나면(401) 공유·권한 화면에 남지 않고 로그인 화면으로 보낸다.
 export function webShareApi(projectId: string, onUnauthenticated: () => void): ShareApi {
@@ -19,5 +30,8 @@ export function webShareApi(projectId: string, onUnauthenticated: () => void): S
     listLinks: () => call(() => listLinks(projectId)),
     createLink: (target, expires) => call(() => createLink(projectId, target, expires)),
     revokeLink: (linkId) => call(() => revokeLink(projectId, linkId)),
+    listKeys: () => call(() => listKeys(projectId)),
+    createKey: (name, scope, expires) => call(() => createKey(projectId, name, scope, expires)),
+    revokeKey: (keyId) => call(() => revokeKey(projectId, keyId)),
   };
 }

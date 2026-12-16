@@ -33,6 +33,7 @@ function okRoutes() {
     [`GET ${BASE}/members`]: () => jsonResponse(200, members),
     [`GET ${BASE}/manifest`]: () => jsonResponse(200, manifest),
     [`GET ${BASE}/links`]: () => jsonResponse(200, []),
+    [`GET ${BASE}/keys`]: () => jsonResponse(200, []),
   };
 }
 

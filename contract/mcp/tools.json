@@ -1,0 +1,279 @@
+{
+  "tools": [
+    {
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "properties": {
+          "folderPath": {
+            "description": "Folder path. '' for the docs folder",
+            "type": "string"
+          },
+          "title": {
+            "description": "Document title. Also the file name without '.md'",
+            "type": "string"
+          }
+        },
+        "required": [
+          "folderPath",
+          "title"
+        ],
+        "type": "object"
+      },
+      "name": "create_doc",
+      "readOnly": false
+    },
+    {
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "properties": {
+          "name": {
+            "description": "New folder name",
+            "type": "string"
+          },
+          "parentPath": {
+            "description": "Parent folder path. '' for the docs folder",
+            "type": "string"
+          },
+          "prefix": {
+            "description": "Document id prefix for this folder: 2-5 uppercase letters A-Z, unique in the project",
+            "type": "string"
+          }
+        },
+        "required": [
+          "parentPath",
+          "name",
+          "prefix"
+        ],
+        "type": "object"
+      },
+      "name": "create_folder",
+      "readOnly": false
+    },
+    {
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "properties": {
+          "path": {
+            "description": "Document or folder path relative to the docs folder, for example 'billing/refund.md'",
+            "type": "string"
+          }
+        },
+        "required": [
+          "path"
+        ],
+        "type": "object"
+      },
+      "name": "delete_entry",
+      "readOnly": false
+    },
+    {
+      "inputSchema": {
+        "properties": {},
+        "type": "object"
+      },
+      "name": "get_status",
+      "readOnly": true
+    },
+    {
+      "inputSchema": {
+        "properties": {},
+        "type": "object"
+      },
+      "name": "list_docs",
+      "readOnly": true
+    },
+    {
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "properties": {
+          "path": {
+            "description": "Document path",
+            "type": "string"
+          },
+          "targetFolderPath": {
+            "description": "Target folder path. '' for the docs folder",
+            "type": "string"
+          }
+        },
+        "required": [
+          "path",
+          "targetFolderPath"
+        ],
+        "type": "object"
+      },
+      "name": "move_doc",
+      "readOnly": false
+    },
+    {
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "properties": {
+          "path": {
+            "description": "Document or folder path relative to the docs folder, for example 'billing/refund.md'",
+            "type": "string"
+          }
+        },
+        "required": [
+          "path"
+        ],
+        "type": "object"
+      },
+      "name": "read_doc",
+      "readOnly": true
+    },
+    {
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "properties": {
+          "reason": {
+            "description": "Reason for the change. Becomes the record message",
+            "type": "string"
+          }
+        },
+        "required": [
+          "reason"
+        ],
+        "type": "object"
+      },
+      "name": "record_changes",
+      "readOnly": false
+    },
+    {
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "properties": {
+          "newName": {
+            "description": "New name. For a document: without '.md'; it also becomes the title",
+            "type": "string"
+          },
+          "path": {
+            "description": "Document or folder path",
+            "type": "string"
+          }
+        },
+        "required": [
+          "path",
+          "newName"
+        ],
+        "type": "object"
+      },
+      "name": "rename_entry",
+      "readOnly": false
+    },
+    {
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "properties": {
+          "limit": {
+            "description": "Maximum number of documents to return. Default 20, maximum 100",
+            "format": "uint",
+            "minimum": 0,
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "query": {
+            "description": "Text to find (case-insensitive) in titles, ids, and bodies",
+            "type": "string"
+          }
+        },
+        "required": [
+          "query"
+        ],
+        "type": "object"
+      },
+      "name": "search_docs",
+      "readOnly": true
+    },
+    {
+      "inputSchema": {
+        "$defs": {
+          "MetaArg": {
+            "properties": {
+              "features": {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              "id": {
+                "description": "Kept as is. Send the value from read_doc",
+                "type": "string"
+              },
+              "qa": {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              "related": {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              "status": {
+                "$ref": "#/$defs/StatusArg"
+              },
+              "title": {
+                "description": "Kept as is. Use rename_entry to change the title",
+                "type": "string"
+              },
+              "version": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "id",
+              "title",
+              "status",
+              "version",
+              "features",
+              "related",
+              "qa"
+            ],
+            "type": "object"
+          },
+          "StatusArg": {
+            "enum": [
+              "draft",
+              "review",
+              "approved",
+              "undecided"
+            ],
+            "type": "string"
+          }
+        },
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "properties": {
+          "baseHash": {
+            "description": "The hash from the latest read_doc of this document",
+            "type": "string"
+          },
+          "body": {
+            "description": "New Markdown body (whole body, without front matter)",
+            "type": "string"
+          },
+          "meta": {
+            "$ref": "#/$defs/MetaArg",
+            "description": "All properties. Send the meta from read_doc with your changes"
+          },
+          "path": {
+            "description": "Document path",
+            "type": "string"
+          }
+        },
+        "required": [
+          "path",
+          "baseHash",
+          "body",
+          "meta"
+        ],
+        "type": "object"
+      },
+      "name": "update_doc",
+      "readOnly": false
+    }
+  ]
+}

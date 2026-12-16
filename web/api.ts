@@ -1,10 +1,14 @@
 import {
   ShareError,
+  type CreatedKey,
   type CreatedLink,
+  type KeyExpiry,
+  type KeyScope,
   type LinkExpiry,
   type LinkTarget,
   type ServerManifest,
   type ShareApi,
+  type ShareKey,
   type ShareLink,
 } from "@/features/share/types";
 
@@ -126,6 +130,18 @@ export function createLink(projectId: string, target: LinkTarget, expires: LinkE
 
 export function revokeLink(projectId: string, linkId: string): Promise<ShareLink[]> {
   return shareRequest("DELETE", `${projectUrl(projectId)}/links/${encodeURIComponent(linkId)}`);
+}
+
+export function listKeys(projectId: string): Promise<ShareKey[]> {
+  return shareRequest("GET", `${projectUrl(projectId)}/keys`);
+}
+
+export function createKey(projectId: string, name: string, scope: KeyScope, expires: KeyExpiry): Promise<CreatedKey> {
+  return shareRequest("POST", `${projectUrl(projectId)}/keys`, { name, scope, expires });
+}
+
+export function revokeKey(projectId: string, keyId: string): Promise<ShareKey[]> {
+  return shareRequest("DELETE", `${projectUrl(projectId)}/keys/${encodeURIComponent(keyId)}`);
 }
 
 export type SharedLink = {

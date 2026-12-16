@@ -1,8 +1,31 @@
 import { ShareError } from "./types";
 
-export type ShareOp = "invite" | "change" | "remove" | "linkCreate" | "linkRevoke";
+export type ShareOp = "invite" | "change" | "remove" | "linkCreate" | "linkRevoke" | "keyList" | "keyCreate" | "keyRevoke";
+type KeyOp = "keyList" | "keyCreate" | "keyRevoke";
 
 const UNREACHABLE = "서버에 연결할 수 없습니다";
+// Why: 서버의 이름 검사(1~40자, 제어 문자 금지)와 같은 규칙이다. 보내기 전 검사와 서버 거절이 같은 문구로 보인다.
+export const KEY_NAME_MESSAGE = "이름은 1~40자로 쓰십시오. 줄바꿈·탭은 쓸 수 없습니다";
+
+function isKeyOp(op: ShareOp): op is KeyOp {
+  return op === "keyList" || op === "keyCreate" || op === "keyRevoke";
+}
+
+function keyErrorMessage(code: string, op: KeyOp): string | null {
+  switch (code) {
+    case "QUOTA":
+      return "access key를 더 만들 수 없습니다. 쓰지 않는 key를 삭제하십시오";
+    case "INVALID_INPUT":
+      // Why: 공용 표의 이메일 문구가 key 절에 나오지 않게 한다.
+      return op === "keyCreate" ? KEY_NAME_MESSAGE : "작업하지 못했습니다";
+    case "NOT_FOUND":
+      return op === "keyRevoke" ? "이미 삭제된 key입니다. 목록을 다시 읽었습니다" : "프로젝트를 찾을 수 없습니다";
+    case "FORBIDDEN":
+      return "access key는 소유자만 관리할 수 있습니다";
+    default:
+      return null;
+  }
+}
 
 // Why: 링크 절에는 이메일·역할 문구가 맞지 않는다. 링크 전용 문구가 없는 코드(연결·로그인 등)만 공용 표를 쓴다.
 function linkErrorMessage(code: string, op: "linkCreate" | "linkRevoke"): string | null {
@@ -26,6 +49,10 @@ function linkErrorMessage(code: string, op: "linkCreate" | "linkRevoke"): string
 export function shareErrorMessage(code: string, op: ShareOp): string {
   if (op === "linkCreate" || op === "linkRevoke") {
     const message = linkErrorMessage(code, op);
+    if (message) return message;
+  }
+  if (isKeyOp(op)) {
+    const message = keyErrorMessage(code, op);
     if (message) return message;
   }
   switch (code) {

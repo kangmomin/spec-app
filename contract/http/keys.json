@@ -1,0 +1,20 @@
+[
+  {
+    "id": "1",
+    "name": "검토용",
+    "scope": "read",
+    "createdAt": "2026-12-01T03:00:00Z",
+    "expiresAt": null,
+    "expired": false,
+    "lastUsedAt": "2026-12-16T09:30:00Z"
+  },
+  {
+    "id": "3",
+    "name": "내 노트북 Claude",
+    "scope": "full",
+    "createdAt": "2026-12-17T03:00:00Z",
+    "expiresAt": "2027-01-16T03:00:00Z",
+    "expired": false,
+    "lastUsedAt": null
+  }
+]

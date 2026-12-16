@@ -664,3 +664,43 @@ async fn mcp_json_notification_has_no_response_and_broken_json_is_parse_error() 
     assert_eq!(note, None);
     assert_eq!(broken["error"]["code"], -32700, "{broken}");
 }
+
+const TOOLS_CONTRACT_PATH: &str = "../contract/mcp/tools.json";
+
+// Why: 서버 MCP가 앱과 같은 도구 이름·입력을 쓰는지 같은 파일로 확인한다. 설명은 서버가 따로 쓰므로 넣지 않는다.
+async fn tools_contract() -> String {
+    let e = env(true);
+    let response = rpc(e.port(), "tools/list", json!({})).await;
+    e.server.stop().await;
+    let mut tools: Vec<Value> = response["result"]["tools"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|t| {
+            let name = t["name"].as_str().unwrap();
+            json!({
+                "name": name,
+                "readOnly": super::tools::READ_TOOLS.contains(&name),
+                "inputSchema": t["inputSchema"],
+            })
+        })
+        .collect();
+    tools.sort_by(|a, b| a["name"].as_str().cmp(&b["name"].as_str()));
+    serde_json::to_string_pretty(&json!({ "tools": tools })).unwrap() + "\n"
+}
+
+#[tokio::test(flavor = "multi_thread")]
+#[ignore]
+async fn write_tools_contract() {
+    let path = Path::new(env!("CARGO_MANIFEST_DIR")).join(TOOLS_CONTRACT_PATH);
+    fs::create_dir_all(path.parent().unwrap()).unwrap();
+    fs::write(path, tools_contract().await).unwrap();
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn tools_contract_file_is_current() {
+    let path = Path::new(env!("CARGO_MANIFEST_DIR")).join(TOOLS_CONTRACT_PATH);
+    let saved: Value = serde_json::from_str(&fs::read_to_string(path).unwrap()).unwrap();
+    let now: Value = serde_json::from_str(&tools_contract().await).unwrap();
+    assert_eq!(saved, now, "contract/mcp/tools.json이 오래되었습니다. write_tools_contract를 실행하십시오");
+}

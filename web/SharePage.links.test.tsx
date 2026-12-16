@@ -26,6 +26,7 @@ function routes(list: unknown = projectsList) {
     [`GET ${BASE}/members`]: () => jsonResponse(200, members),
     [`GET ${BASE}/manifest`]: () => jsonResponse(200, manifest),
     [`GET ${BASE}/links`]: () => jsonResponse(200, links),
+    [`GET ${BASE}/keys`]: () => jsonResponse(200, []),
   };
 }
 

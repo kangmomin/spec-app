@@ -33,7 +33,7 @@ pub fn routes() -> Router<AppState> {
     rename_all_fields = "camelCase",
     deny_unknown_fields
 )]
-enum Op {
+pub(crate) enum Op {
     CreateFolder {
         parent_path: String,
         name: String,
@@ -57,7 +57,7 @@ enum Op {
 }
 
 #[derive(Serialize)]
-struct OpResponse {
+pub(crate) struct OpResponse {
     head: String,
     path: String,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -87,7 +87,7 @@ fn allowed(m: &Membership, path: &str) -> Access {
 }
 
 /// 판정: 대상이 보이지 않으면 404, 대상·부모(·이동 대상 폴더) Edit가 없으면 403. 루트는 project 역할.
-fn check(m: &Membership, op: &Op) -> Result<(), ApiError> {
+pub(crate) fn check(m: &Membership, op: &Op) -> Result<(), ApiError> {
     let not_found = || ApiError::new(ErrorCode::NotFound);
     let forbidden = || ApiError::new(ErrorCode::Forbidden);
     let need_edit = |paths: &[&str]| {
@@ -340,7 +340,7 @@ async fn tree_op(
 }
 
 /// 쓰기 잠금 아래의 트리 조작(요청과 떼어 실행된다).
-async fn tree_op_write(
+pub(crate) async fn tree_op_write(
     state: AppState,
     id: String,
     op: Op,

@@ -1,6 +1,7 @@
 import { useId, useRef } from "react";
 import { Button } from "@/components/ui/button";
 import { useApplyServerLink, useServerLink } from "@/features/server/useServerLink";
+import { ShareKeys } from "@/features/share/ShareKeys";
 import { ShareLinks } from "@/features/share/ShareLinks";
 import { SharePeople } from "@/features/share/SharePeople";
 import { appShareApi } from "./appShareApi";
@@ -48,6 +49,15 @@ export function ShareView() {
           {/* Why: 링크는 서버가 소유자에게만 허락한다. 관리자에게는 절을 그리지 않고 목록도 읽지 않는다. */}
           {access.role === "owner" && (
             <ShareLinks
+              key={access.projectId}
+              api={appShareApi}
+              onMyAccessChanged={() => void refresh()}
+              queryScope={access.projectId}
+            />
+          )}
+          {/* Why: access key도 서버가 소유자에게만 허락한다. */}
+          {access.role === "owner" && (
+            <ShareKeys
               key={access.projectId}
               api={appShareApi}
               onMyAccessChanged={() => void refresh()}

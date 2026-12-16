@@ -170,10 +170,14 @@ pub async fn require_same_origin(
     request: Request,
     next: Next,
 ) -> Response {
-    let mutating = matches!(
-        *request.method(),
-        Method::POST | Method::PUT | Method::PATCH | Method::DELETE
-    );
+    // Why: /mcp는 쿠키를 쓰지 않고, Origin이 있는 요청은 핸들러가 모두 거부한다.
+    let path = request.uri().path();
+    let mcp = path == "/mcp" || path.starts_with("/mcp/");
+    let mutating = !mcp
+        && matches!(
+            *request.method(),
+            Method::POST | Method::PUT | Method::PATCH | Method::DELETE
+        );
     if mutating
         && matches!(
             credential(request.headers(), &state.config),

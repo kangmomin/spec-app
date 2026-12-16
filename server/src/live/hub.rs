@@ -591,19 +591,7 @@ impl Hub {
                     self.save_room(&room).await;
                 }
                 Next::Unload => {
-                    // Why: 닫기와 맵에서 빼기를 한 잠금 안에서 해야 열기가 닫힌 방을 받지 않는다.
-                    let unloaded = {
-                        let mut rooms = lock(&self.rooms);
-                        let closed = room.try_close_idle(idle);
-                        if closed.is_some() {
-                            let key = (room.project_id.clone(), room.doc_id.clone());
-                            if rooms.get(&key).is_some_and(|r| Arc::ptr_eq(r, &room)) {
-                                rooms.remove(&key);
-                            }
-                        }
-                        closed
-                    };
-                    if let Some(u) = unloaded {
+                    if let Some(u) = self.close_idle(&room, idle) {
                         self.after_unload(&room, u).await;
                         break;
                     }
@@ -626,6 +614,27 @@ impl Hub {
                     }
                 }
             }
+        }
+    }
+
+    // Why: 닫기와 맵에서 빼기를 한 잠금 안에서 해야 열기가 닫힌 방을 받지 않는다.
+    fn close_idle(&self, room: &Arc<Room>, idle: Duration) -> Option<Unloaded> {
+        let mut rooms = lock(&self.rooms);
+        let closed = room.try_close_idle(idle);
+        if closed.is_some() {
+            let key = (room.project_id.clone(), room.doc_id.clone());
+            if rooms.get(&key).is_some_and(|r| Arc::ptr_eq(r, room)) {
+                rooms.remove(&key);
+            }
+        }
+        closed
+    }
+
+    // Why: 연결 없이 MCP만 연 방이 사람이 쓸 방 예산(LIVE_MAX_ROOMS)을 유휴 시간 동안 쥐지 않게 저장 뒤 바로 내린다.
+    pub async fn unload_now(&self, room: &Arc<Room>) {
+        if let Some(u) = self.close_idle(room, Duration::ZERO) {
+            room.wake.notify_one();
+            self.after_unload(room, u).await;
         }
     }
 

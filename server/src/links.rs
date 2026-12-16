@@ -112,7 +112,11 @@ async fn links_of(pool: &PgPool, project_id: &str) -> Result<Vec<Link>, ApiError
     Ok(rows.into_iter().map(link_of).collect())
 }
 
-async fn require_owner(pool: &PgPool, project_id: &str, user_id: i64) -> Result<(), ApiError> {
+pub(crate) async fn require_owner(
+    pool: &PgPool,
+    project_id: &str,
+    user_id: i64,
+) -> Result<(), ApiError> {
     match membership(pool, project_id, user_id).await? {
         None => Err(not_found()),
         Some(m) if m.role == Some(Role::Owner) => Ok(()),
@@ -142,7 +146,7 @@ struct CreateBody {
     expires: String,
 }
 
-fn expiry_days(s: &str) -> Option<Option<i32>> {
+pub(crate) fn expiry_days(s: &str) -> Option<Option<i32>> {
     match s {
         "7d" => Some(Some(7)),
         "30d" => Some(Some(30)),

@@ -39,6 +39,7 @@ function renderSection(members: Member[], overrides: Record<string, IpcHandler> 
     invite_member: () => members,
     remove_member: () => members,
     list_share_links: () => [],
+    list_share_keys: () => [],
     ...overrides,
   });
   const user = userEvent.setup();
