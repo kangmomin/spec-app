@@ -1,11 +1,14 @@
 import { ShareError, type ShareApi } from "@/features/share/types";
 import {
+  createShareKey,
   createShareLink,
   getServerManifest,
   inviteMember,
   listMembers,
+  listShareKeys,
   listShareLinks,
   removeMember,
+  revokeShareKey,
   revokeShareLink,
   toAppError,
 } from "@/lib/ipc";
@@ -28,4 +31,7 @@ export const appShareApi: ShareApi = {
   listLinks: () => call(listShareLinks),
   createLink: (target, expires) => call(() => createShareLink(target, expires)),
   revokeLink: (linkId) => call(() => revokeShareLink(linkId)),
+  listKeys: () => call(listShareKeys),
+  createKey: (name, scope, expires) => call(() => createShareKey(name, scope, expires)),
+  revokeKey: (keyId) => call(() => revokeShareKey(keyId)),
 };

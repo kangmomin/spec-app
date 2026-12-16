@@ -49,6 +49,11 @@ function renderLinks(overrides: Partial<ShareApi> = {}, list: ShareLink[] = link
     listLinks: vi.fn(async () => list),
     createLink: vi.fn(async () => created),
     revokeLink: vi.fn(async () => list),
+    listKeys: vi.fn(async () => []),
+    createKey: vi.fn(async () => {
+      throw new ShareError("UNAVAILABLE", "not used");
+    }),
+    revokeKey: vi.fn(async () => []),
     ...overrides,
   };
   const onMyAccessChanged = vi.fn();

@@ -1,4 +1,14 @@
-import type { CreatedLink, LinkExpiry, LinkTarget, ServerManifest, ShareLink } from "@/features/share/types";
+import type {
+  CreatedKey,
+  CreatedLink,
+  KeyExpiry,
+  KeyScope,
+  LinkExpiry,
+  LinkTarget,
+  ServerManifest,
+  ShareKey,
+  ShareLink,
+} from "@/features/share/types";
 import { Channel, invoke } from "@tauri-apps/api/core";
 import { decodeFrame, encodeFrame } from "@/features/collab/frame";
 import type { DocStatus } from "./docStatus";
@@ -232,6 +242,10 @@ export const listShareLinks = () => invoke<ShareLink[]>("list_share_links");
 export const createShareLink = (target: LinkTarget, expires: LinkExpiry) =>
   invoke<CreatedLink>("create_share_link", { target, expires });
 export const revokeShareLink = (linkId: string) => invoke<ShareLink[]>("revoke_share_link", { linkId });
+export const listShareKeys = () => invoke<ShareKey[]>("list_share_keys");
+export const createShareKey = (name: string, scope: KeyScope, expires: KeyExpiry) =>
+  invoke<CreatedKey>("create_share_key", { name, scope, expires });
+export const revokeShareKey = (keyId: string) => invoke<ShareKey[]>("revoke_share_key", { keyId });
 export const setMemberRole = (memberId: string, role: Role) => invoke<Member[]>("set_member_role", { memberId, role });
 export const removeMember = (memberId: string) => invoke<Member[]>("remove_member", { memberId });
 
