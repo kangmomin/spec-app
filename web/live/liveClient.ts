@@ -319,6 +319,8 @@ export class LiveClient {
         this.updateCloseStreak = 0;
         this.rebuild(true);
       }
+    } else {
+      this.updateCloseStreak = 0;
     }
 
     if (code === CLOSE_UNAUTHENTICATED) return this.stop("signedOut");

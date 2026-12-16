@@ -395,6 +395,28 @@ describe("LiveClient 거부·상한", () => {
     expect(snap().editable).toBe(false);
   });
 
+  it("update와 무관한 닫힘이 사이에 있으면 이어진 것으로 세지 않는다", () => {
+    const server = serverDoc();
+    const { socket, doc, snap } = openDoc(server);
+    typeLocal(doc, " 글");
+    vi.advanceTimersByTime(50);
+    socket.serverClose(1006);
+
+    vi.advanceTimersByTime(2000);
+    const quiet = FakeWebSocket.latest();
+    quiet.open();
+    quiet.serverClose(1006);
+
+    vi.advanceTimersByTime(4000);
+    const third = FakeWebSocket.latest();
+    third.open();
+    const [join] = third.takeFrames();
+    third.receive(joined(server, join.sv));
+    expect(updates(third.takeFrames())).toHaveLength(1);
+    third.serverClose(1006);
+    expect(snap().tooLarge).toBe(false);
+  });
+
   it("seq 없는 join 오류면 다시 시도 중으로 두고 백오프 뒤 다시 join한다", () => {
     const { client, snap } = setup();
     client.start();
