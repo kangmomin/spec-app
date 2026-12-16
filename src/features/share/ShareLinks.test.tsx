@@ -364,3 +364,63 @@ describe("ShareLinks 오류 문구", () => {
     expect(statusRegion()).toBeInTheDocument();
   });
 });
+
+describe("ShareLinks 취소 NOT_FOUND 뒤", () => {
+  it("다시 읽은 목록에서 다음 취소 버튼으로 포커스한다", async () => {
+    const listLinks = vi.fn().mockResolvedValueOnce(links).mockResolvedValue([links[1]]);
+    const { user } = renderLinks({
+      listLinks,
+      revokeLink: vi.fn(async () => {
+        throw new ShareError("NOT_FOUND", "x");
+      }),
+    });
+    await ready();
+
+    await user.click(within(rowOf("폴더: 결제")).getByRole("button", { name: "취소" }));
+
+    await waitFor(() => expect(within(rowOf("문서: 회원/로그인")).getByRole("button", { name: "취소" })).toHaveFocus());
+    expect(within(screen.getByRole("table")).queryByText("폴더: 결제")).not.toBeInTheDocument();
+  });
+
+  it("방금 만든 링크면 URL이 사라지고, 다음 행이 없으면 링크 만들기로 포커스한다", async () => {
+    const listLinks = vi.fn().mockResolvedValueOnce([links[1]]).mockResolvedValue([links[1]]);
+    const { user } = renderLinks({
+      listLinks,
+      revokeLink: vi.fn(async () => {
+        throw new ShareError("NOT_FOUND", "x");
+      }),
+    });
+    await ready();
+    await user.click(createButton());
+    await screen.findByRole("textbox", { name: "링크 주소" });
+
+    await user.click(within(rowOf("폴더: 결제")).getByRole("button", { name: "취소" }));
+
+    await waitFor(() => expect(urlField()).not.toBeInTheDocument());
+    await waitFor(() => expect(createButton()).toHaveFocus());
+  });
+});
+
+describe("ShareLinks 늦은 다시 읽기", () => {
+  it("오류 뒤 다시 읽기가 끝나기 전에 취소가 성공하면, 늦게 끝난 옛 목록이 결과를 덮지 않는다", async () => {
+    const stale = deferred<ShareLink[]>();
+    const listLinks = vi.fn().mockResolvedValueOnce(links).mockReturnValueOnce(stale.promise);
+    const revokeLink = vi
+      .fn()
+      .mockRejectedValueOnce(new ShareError("NOT_FOUND", "x"))
+      .mockResolvedValueOnce([links[0]]);
+    const { user } = renderLinks({ listLinks, revokeLink });
+    await ready();
+
+    await user.click(within(rowOf("폴더: 결제")).getByRole("button", { name: "취소" }));
+    await waitFor(() => expect(listLinks).toHaveBeenCalledTimes(2));
+    await user.click(within(rowOf("문서: 회원/로그인")).getByRole("button", { name: "취소" }));
+    await waitFor(() => expect(within(screen.getByRole("table")).queryByText("문서: 회원/로그인")).not.toBeInTheDocument());
+
+    await act(async () => stale.resolve(links));
+
+    expect(within(screen.getByRole("table")).queryByText("문서: 회원/로그인")).not.toBeInTheDocument();
+    expect(rowOf("폴더: 결제")).toBeInTheDocument();
+  });
+});
+

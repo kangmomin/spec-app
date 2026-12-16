@@ -113,8 +113,10 @@ export function ShareLinks({ api, queryScope, onMyAccessChanged, headingLevel = 
       setNotice("");
       setError(shareErrorMessage(code, change.op));
       change.failed?.(code);
-      if (code === "FORBIDDEN") onMyAccessChanged?.();
-      if (code === "FORBIDDEN" || (code === "NOT_FOUND" && change.op === "linkRevoke")) void links.refetch();
+      if (code === "FORBIDDEN") {
+        onMyAccessChanged?.();
+        void links.refetch();
+      }
       if (code === "NOT_FOUND" && change.op === "linkCreate") void targets.refetch();
     } finally {
       busyRef.current = false;
@@ -156,7 +158,14 @@ export function ShareLinks({ api, queryScope, onMyAccessChanged, headingLevel = 
         setFocusTarget({ linkId: nextRevokeTarget(before, link.id, next) });
       },
       failed: (code) => {
-        if (code === "NOT_FOUND") forget();
+        if (code !== "NOT_FOUND") return;
+        forget();
+        void links.refetch().then((result) => {
+          // Why: 그 사이 다른 작업을 시작했으면 그 작업이 포커스를 정한다.
+          if (busyRef.current) return;
+          // Why: 이미 취소된 행은 다시 읽으면 사라진다. 다시 읽은 목록에서 다음 취소 버튼, 없으면 링크 만들기로 옮긴다.
+          setFocusTarget({ linkId: result.isSuccess ? nextRevokeTarget(before, link.id, result.data) : null });
+        });
       },
     });
   }

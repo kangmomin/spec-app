@@ -47,7 +47,12 @@ export function ShareView() {
           />
           {/* Why: 링크는 서버가 소유자에게만 허락한다. 관리자에게는 절을 그리지 않고 목록도 읽지 않는다. */}
           {access.role === "owner" && (
-            <ShareLinks api={appShareApi} onMyAccessChanged={() => void refresh()} queryScope={access.projectId} />
+            <ShareLinks
+              key={access.projectId}
+              api={appShareApi}
+              onMyAccessChanged={() => void refresh()}
+              queryScope={access.projectId}
+            />
           )}
         </>
       ) : (
