@@ -10,6 +10,7 @@ pub mod limit;
 pub mod links;
 pub mod live;
 pub mod manifest;
+pub mod mcp;
 pub mod members;
 pub mod projects;
 pub mod records;
@@ -149,7 +150,9 @@ pub fn router(state: AppState) -> Router {
         .route("/healthz", get(healthz))
         .nest("/api", api)
         .nest("/auth", auth::routes())
+        .merge(mcp::routes())
         .fallback_service(web::spa(&state.config.web_dir))
+        .layer(middleware::from_fn(web::oauth_discovery_not_found))
         .layer(middleware::from_fn_with_state(
             state.clone(),
             session::require_same_origin,

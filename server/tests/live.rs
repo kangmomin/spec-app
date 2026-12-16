@@ -639,3 +639,95 @@ async fn ct06_web_cookie_peers_and_app_peer_see_each_others_edits() {
         "앱이 속성 받음"
     );
 }
+
+async fn mcp_tool(p: &LiveProj, secret: &str, name: &str, args: Value) -> Value {
+    let body = serde_json::json!({
+        "jsonrpc": "2.0", "id": 1, "method": "tools/call",
+        "params": { "name": name, "arguments": args }
+    });
+    let resp = send(
+        &p.app.router,
+        req(axum::http::Method::POST, &format!("/mcp/{}", p.id))
+            .header("content-type", "application/json")
+            .header("authorization", format!("Bearer {secret}"))
+            .body(axum::body::Body::from(body.to_string()))
+            .unwrap(),
+    )
+    .await;
+    assert_eq!(resp.status, StatusCode::OK, "{}", resp.text());
+    let result = &resp.json()["result"];
+    assert_eq!(result["isError"], false, "{result}");
+    serde_json::from_str(result["content"][0]["text"].as_str().unwrap()).unwrap()
+}
+
+#[tokio::test]
+#[ignore = "TEST_DATABASE_URL 필요"]
+async fn ac22_key_update_reaches_app_and_web_peers_and_auto_record_uses_key_name() {
+    let p = live_setup(|c| {
+        c.auto_record_idle_secs = 1;
+        c.auto_record_scan_secs = 1;
+    })
+    .await;
+    let created = post_as(
+        &p.app,
+        &p.uri("keys"),
+        &p.owner,
+        &serde_json::json!({ "name": "검토 봇", "scope": "full", "expires": "never" }),
+    )
+    .await;
+    assert_eq!(created.status, StatusCode::CREATED, "{}", created.text());
+    let secret = created.json()["secret"].as_str().unwrap().to_string();
+    let owner_sid = web_login(&p.app, "sub-owner", "owner@example.com").await;
+    let server = p.serve().await;
+    let mut app = connect(&server, &p.id, &p.owner).await;
+    let mut web = connect_web(&server, &p.id, &owner_sid).await;
+    app.join(REFUND_ID).await;
+    web.join(REFUND_ID).await;
+    let old = p.head();
+    let _auto = spec_app_server::autorecord::spawn(p.app.state.clone());
+
+    let doc = mcp_tool(
+        &p,
+        &secret,
+        "read_doc",
+        serde_json::json!({ "path": "결제/환불.md" }),
+    )
+    .await;
+    let mut meta = doc["meta"].clone();
+    meta["status"] = Value::from("review");
+    let args = serde_json::json!({
+        "path": "결제/환불.md", "baseHash": doc["hash"],
+        "body": "환불 규칙\n\nAI가 더한 문단\n", "meta": meta
+    });
+    let done = mcp_tool(&p, &secret, "update_doc", args).await;
+    assert_eq!(done["written"], true, "{done}");
+
+    for peer in [&mut app, &mut web] {
+        assert!(
+            peer.wait_doc(REFUND_ID, WAIT, has_text("AI가 더한 문단"))
+                .await,
+            "{}",
+            peer.markdown(REFUND_ID)
+        );
+        assert_eq!(peer.markdown(REFUND_ID).matches("환불 규칙").count(), 1);
+        assert!(wait_status(peer, REFUND_ID, "review").await, "속성 반영");
+    }
+
+    let pr = &p;
+    assert!(
+        eventually(Duration::from_secs(10), || async move { pr.head() != old }).await,
+        "유휴 뒤 자동 기록"
+    );
+    let c = p.commit(p.head());
+    assert_eq!(c.author_name, "검토 봇 (AI)", "작성자 = key 사용자");
+    assert!(
+        c.author_email.ends_with("@keys.invalid"),
+        "{}",
+        c.author_email
+    );
+    let text = p.text_at(p.head(), "docs/결제/환불.md").unwrap();
+    assert!(
+        text.contains("AI가 더한 문단") && text.contains("status: review"),
+        "{text}"
+    );
+}

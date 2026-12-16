@@ -3,8 +3,10 @@ use std::path::Path;
 use axum::extract::Request;
 use axum::http::{HeaderValue, header};
 use axum::middleware::Next;
-use axum::response::Response;
+use axum::response::{IntoResponse, Response};
 use tower_http::services::{ServeDir, ServeFile};
+
+use crate::error::{ApiError, ErrorCode};
 
 pub const CONTENT_SECURITY_POLICY: &str =
     "default-src 'self'; img-src 'self' data:; font-src 'self' data:; frame-ancestors 'none'";
@@ -16,7 +18,7 @@ pub fn spa(web_dir: &Path) -> ServeDir<ServeFile> {
 }
 
 pub fn is_api_or_auth(path: &str) -> bool {
-    ["/api", "/auth"].iter().any(|p| {
+    ["/api", "/auth", "/mcp"].iter().any(|p| {
         path == *p
             || path
                 .strip_prefix(p)
@@ -38,6 +40,14 @@ pub fn redact_path(path: &str) -> String {
         }
     }
     path.to_string()
+}
+
+// Why: AI 도구는 401을 받으면 OAuth 탐색 주소를 읽는다. 웹 화면(index.html)을 주면 설정 문서로 잘못 읽으므로 JSON 404로 끝낸다.
+pub async fn oauth_discovery_not_found(request: Request, next: Next) -> Response {
+    if request.uri().path().starts_with("/.well-known/oauth-") {
+        return ApiError::new(ErrorCode::NotFound).into_response();
+    }
+    next.run(request).await
 }
 
 pub async fn security_headers(request: Request, next: Next) -> Response {

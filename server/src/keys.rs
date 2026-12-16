@@ -1,17 +1,23 @@
+use std::net::IpAddr;
+use std::time::Instant;
+
 use axum::extract::{Path as UrlPath, State};
-use axum::http::StatusCode;
+use axum::http::{HeaderMap, StatusCode, header};
 use axum::response::{IntoResponse, Response};
 use axum::routing::{delete, get};
 use axum::{Json, Router};
 use serde::{Deserialize, Serialize};
+use spec_core::access::Role;
 use sqlx::PgPool;
 
 use crate::AppState;
 use crate::error::{ApiError, ErrorCode, JsonBody};
 use crate::links::{expiry_days, require_owner};
+use crate::projects::Membership;
 use crate::session::{CurrentUser, hash_token, new_token};
 
-const SECRET_PREFIX: &str = "spk_";
+pub const SECRET_PREFIX: &str = "spk_";
+const TOKEN_LEN: usize = 43;
 const MAX_NAME_CHARS: usize = 40;
 
 pub fn routes() -> Router<AppState> {
@@ -21,7 +27,7 @@ pub fn routes() -> Router<AppState> {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum Scope {
+pub enum Scope {
     Read,
     Full,
 }
@@ -217,9 +223,120 @@ async fn revoke(
     Ok(Json(keys_of(&state.pool, &id).await?))
 }
 
+// Why: key 권한을 project 역할로 바꿔 사람과 같은 판정 함수(access·tree_ops::check)를 쓴다.
+pub struct KeyPrincipal {
+    pub key_id: i64,
+    pub scope: Scope,
+    pub user_id: i64,
+    pub name: String,
+    pub email: String,
+}
+
+impl KeyPrincipal {
+    pub(crate) fn membership(&self) -> Membership {
+        let role = match self.scope {
+            Scope::Read => Role::Viewer,
+            Scope::Full => Role::Editor,
+        };
+        Membership {
+            role: Some(role),
+            grants: Vec::new(),
+        }
+    }
+}
+
+fn is_secret(token: &str) -> bool {
+    token.strip_prefix(SECRET_PREFIX).is_some_and(|t| {
+        t.len() == TOKEN_LEN
+            && t.bytes()
+                .all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_')
+    })
+}
+
+fn bearer(headers: &HeaderMap) -> Option<&str> {
+    headers
+        .get(header::AUTHORIZATION)?
+        .to_str()
+        .ok()?
+        .split_once(' ')
+        .filter(|(scheme, _)| scheme.eq_ignore_ascii_case("bearer"))
+        .map(|(_, t)| t.trim())
+}
+
+fn unauthenticated() -> ApiError {
+    ApiError::with_message(
+        ErrorCode::Unauthenticated,
+        "access key가 없거나 맞지 않습니다",
+    )
+}
+
+type PrincipalRow = (i64, String, i64, String, String, bool);
+
+// Why: 형식이 틀린 값은 DB를 보지 않고 거부한다. 실패 이유(없음·만료·다른 프로젝트)는 모두 같은 401로 돌려 프로젝트가 있는지 알리지 않는다.
+pub(crate) async fn authenticate(
+    state: &AppState,
+    headers: &HeaderMap,
+    ip: IpAddr,
+    project_id: &str,
+) -> Result<KeyPrincipal, ApiError> {
+    if state.key_fail_limiter.blocked(ip, Instant::now()) {
+        return Err(ApiError::new(ErrorCode::RateLimited));
+    }
+    let row: Option<PrincipalRow> = match bearer(headers).filter(|t| is_secret(t)) {
+        Some(token) => {
+            sqlx::query_as(
+                "SELECT k.id, k.scope, k.user_id, u.name, u.email, \
+                    (k.last_used_at IS NULL OR k.last_used_at < now() - interval '1 minute') \
+             FROM access_keys k JOIN users u ON u.id = k.user_id \
+             WHERE k.token_hash = $1 AND k.project_id = $2 \
+               AND (k.expires_at IS NULL OR k.expires_at > now())",
+            )
+            .bind(hash_token(token).as_slice())
+            .bind(project_id)
+            .fetch_optional(&state.pool)
+            .await?
+        }
+        None => None,
+    };
+    let Some((key_id, scope, user_id, name, email, stale)) = row else {
+        state.key_fail_limiter.record(ip, Instant::now());
+        return Err(unauthenticated());
+    };
+    let scope = Scope::parse(&scope).ok_or_else(unauthenticated)?;
+    if !state.mcp_limiter.check(key_id, Instant::now()) {
+        return Err(ApiError::new(ErrorCode::RateLimited));
+    }
+    if stale
+        && let Err(e) = sqlx::query("UPDATE access_keys SET last_used_at = now() WHERE id = $1")
+            .bind(key_id)
+            .execute(&state.pool)
+            .await
+    {
+        eprintln!("key 마지막 사용 시각 갱신 실패: {e}");
+    }
+    Ok(KeyPrincipal {
+        key_id,
+        scope,
+        user_id,
+        name,
+        email,
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn secret_format_is_prefix_and_43_base64url_chars() {
+        assert!(is_secret(&format!("spk_{}", new_token())));
+        assert!(is_secret(&format!("spk_{}", "A".repeat(43))));
+        assert!(!is_secret(&"A".repeat(43)), "접두사 없음");
+        assert!(!is_secret(&format!("spk_{}", "A".repeat(42))));
+        assert!(!is_secret(&format!("spk_{}", "A".repeat(44))));
+        assert!(!is_secret(&format!("spk_{}=", "A".repeat(42))));
+        assert!(!is_secret(&format!("SPK_{}", "A".repeat(43))));
+    }
 
     #[test]
     fn name_is_trimmed_and_limited() {
@@ -228,5 +345,19 @@ mod tests {
         for bad in ["", "  ", "a\nb", "a\tb", &"가".repeat(41)] {
             assert_eq!(check_name(bad), None, "{bad:?}");
         }
+    }
+
+    #[test]
+    fn scope_maps_to_project_role() {
+        let p = |scope| KeyPrincipal {
+            key_id: 1,
+            scope,
+            user_id: 1,
+            name: String::new(),
+            email: String::new(),
+        };
+        assert_eq!(p(Scope::Read).membership().role, Some(Role::Viewer));
+        assert_eq!(p(Scope::Full).membership().role, Some(Role::Editor));
+        assert!(p(Scope::Full).membership().grants.is_empty());
     }
 }
