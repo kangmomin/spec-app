@@ -189,3 +189,89 @@ fn ct03_invalid_update_is_rejected() {
     let err = update_to_markdown(&[0xff, 0x01, 0x02]).unwrap_err();
     assert_eq!(err.code(), codes::BAD_REQUEST);
 }
+
+fn doc_of(markdown: &str) -> yrs::Doc {
+    ydoc::doc_from_update(&from_markdown(markdown).unwrap()).unwrap()
+}
+
+fn canonical(markdown: &str) -> String {
+    markdown::serialize(&check(markdown).unwrap())
+}
+
+fn sync(from: &yrs::Doc, to: &yrs::Doc) {
+    use yrs::{ReadTxn, Transact};
+    let sv = to.transact().state_vector();
+    let update = from.transact().encode_state_as_update_v1(&sv);
+    ydoc::apply_update(to, &update).unwrap();
+}
+
+fn append_to_block(doc: &yrs::Doc, index: u32, text: &str) {
+    use yrs::{Text, Transact, XmlFragment, XmlOut};
+    let body = doc.get_or_insert_xml_fragment(ydoc::BODY);
+    let mut txn = doc.transact_mut();
+    let Some(XmlOut::Element(block)) = body.get(&txn, index) else { panic!("블록 {index} 없음") };
+    let Some(XmlOut::Text(t)) = block.get(&txn, 0) else { panic!("블록 {index}에 글자 없음") };
+    let at = t.len(&txn);
+    t.insert(&mut txn, at, text);
+}
+
+#[test]
+fn ct08_replace_body_changes_only_the_middle_blocks() {
+    let doc = doc_of("# 제목\n\n가운데\n\n끝 문단\n");
+    let other = ydoc::new_doc(None);
+    sync(&doc, &other);
+    // Why: 다른 사람이 앞·뒤 블록 안에 동시에 쓴 글자가 남아야 그 블록을 지우고 다시 만들지 않은 것이다.
+    append_to_block(&other, 0, " 앞");
+    append_to_block(&other, 2, " 뒤");
+
+    let new = "# 제목\n\n새 가운데\n\n하나 더\n\n끝 문단\n";
+    assert!(ydoc::replace_body(&doc, &check(new).unwrap()));
+    assert_eq!(to_markdown(&doc), canonical(new));
+
+    sync(&other, &doc);
+    sync(&doc, &other);
+    assert_eq!(to_markdown(&doc), canonical("# 제목 앞\n\n새 가운데\n\n하나 더\n\n끝 문단 뒤\n"));
+    assert_eq!(to_markdown(&doc), to_markdown(&other));
+}
+
+#[test]
+fn ct08_replace_body_with_same_body_changes_nothing() {
+    use yrs::{ReadTxn, Transact};
+    let body = "# 제목\n\n- 하나\n- 둘\n\n| a | b |\n| --- | --- |\n| 1 | 2 |\n";
+    let doc = doc_of(body);
+    let before = doc.transact().state_vector();
+    let state = ydoc::encode_state(&doc);
+
+    assert!(!ydoc::replace_body(&doc, &check(body).unwrap()));
+    assert_eq!(doc.transact().state_vector(), before);
+    assert_eq!(ydoc::encode_state(&doc), state, "삭제도 없어야 함");
+}
+
+#[test]
+fn ct08_replace_body_handles_empty_and_whole_replacement() {
+    let doc = doc_of("첫 문단\n\n둘째 문단\n");
+    assert!(ydoc::replace_body(&doc, &check("").unwrap()));
+    assert_eq!(to_markdown(&doc), "");
+    assert!(!ydoc::replace_body(&doc, &check("").unwrap()), "빈 본문을 다시 비우면 변경 없음");
+
+    assert!(ydoc::replace_body(&doc, &check("새 문단\n").unwrap()), "빈 본문에 넣기");
+    assert_eq!(to_markdown(&doc), canonical("새 문단\n"));
+
+    let whole = "## 다른 제목\n\n> 인용\n\n```\n코드\n```\n";
+    assert!(ydoc::replace_body(&doc, &check(whole).unwrap()));
+    assert_eq!(to_markdown(&doc), canonical(whole));
+}
+
+#[test]
+fn ct08_replace_body_treats_unreadable_children_as_different() {
+    use yrs::{Transact, XmlElementPrelim, XmlFragment};
+    let doc = doc_of("앞\n\n뒤\n");
+    {
+        let body = doc.get_or_insert_xml_fragment(ydoc::BODY);
+        let mut txn = doc.transact_mut();
+        body.insert(&mut txn, 1, XmlElementPrelim::empty("image"));
+    }
+    assert!(ydoc::replace_body(&doc, &check("앞\n\n뒤\n").unwrap()), "읽을 수 없는 자식은 지움");
+    assert_eq!(to_markdown(&doc), canonical("앞\n\n뒤\n"));
+    assert!(!ydoc::replace_body(&doc, &check("앞\n\n뒤\n").unwrap()));
+}
