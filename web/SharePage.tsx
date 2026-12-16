@@ -2,6 +2,7 @@ import { useQuery } from "@tanstack/react-query";
 import { useEffect, useMemo, useRef, type MouseEvent } from "react";
 import { Button } from "@/components/ui/button";
 import { isManager } from "@/features/share/roles";
+import { ShareKeys } from "@/features/share/ShareKeys";
 import { ShareLinks } from "@/features/share/ShareLinks";
 import { SharePeople } from "@/features/share/SharePeople";
 import { queryKeys } from "@/lib/queryKeys";
@@ -84,6 +85,15 @@ export function SharePage({ projectId, navigate }: SharePageProps) {
             {/* Why: 링크는 서버가 소유자에게만 허락한다. 관리자에게는 절을 그리지 않고 목록도 읽지 않는다. */}
             {project.role === "owner" && (
               <ShareLinks
+                api={api}
+                onMyAccessChanged={() => void projects.refetch()}
+                queryScope={projectId}
+                headingLevel={2}
+              />
+            )}
+            {/* Why: access key도 서버가 소유자에게만 허락한다. */}
+            {project.role === "owner" && (
+              <ShareKeys
                 api={api}
                 onMyAccessChanged={() => void projects.refetch()}
                 queryScope={projectId}

@@ -32,6 +32,7 @@ function renderView(role: Role) {
     list_share_links: () => links,
     create_share_link: () => linkCreated,
     revoke_share_link: () => links.slice(1),
+    list_share_keys: () => [],
   });
   const user = userEvent.setup();
   renderWithClient(<ShareView />);
