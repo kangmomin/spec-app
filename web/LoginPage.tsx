@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { buttonVariants } from "@/components/ui/button";
+import { safeNext } from "./routes";
 
 const GENERAL = "로그인하지 못했습니다";
 // Why: 서버가 콜백 실패 때 붙이는 error 값이다. 모르는 값은 일반 문구로 보인다.
@@ -16,15 +17,26 @@ function messageFor(value: string): string {
 }
 
 // Why: /api/me를 부르지 않는다. 로그인 상태 확인은 /projects가 하므로 여기서도 부르면 두 화면을 오가며 반복할 수 있다.
+// Why: 로그인 뒤 돌아갈 화면이다. 서버도 같은 규칙으로 다시 검사하고, 맞지 않으면 /projects로 보낸다.
+function nextParam(): string | null {
+  return safeNext(new URLSearchParams(window.location.search).get("next"));
+}
+
+function startUrl(next: string | null): string {
+  return next === null ? "/auth/google/start?client=web" : `/auth/google/start?client=web&next=${encodeURIComponent(next)}`;
+}
+
 export function LoginPage() {
   const [message, setMessage] = useState<string | null>(null);
+  const [next] = useState(nextParam);
 
   // Why: 처음부터 있는 alert 영역에 나중에 문구를 넣어야 화면 읽기 프로그램이 읽는다. 새로 고쳐도 다시 보이지 않게 URL에서 지운다.
   useEffect(() => {
     const value = new URLSearchParams(window.location.search).get("error");
     if (value === null) return;
     setMessage(messageFor(value));
-    window.history.replaceState(window.history.state, "", window.location.pathname);
+    const keep = nextParam();
+    window.history.replaceState(window.history.state, "", keep === null ? window.location.pathname : `${window.location.pathname}?next=${encodeURIComponent(keep)}`);
   }, []);
 
   return (
@@ -37,7 +49,7 @@ export function LoginPage() {
         {message}
       </div>
       <div>
-        <a href="/auth/google/start?client=web" className={buttonVariants({ size: "lg" })}>
+        <a href={startUrl(next)} className={buttonVariants({ size: "lg" })}>
           Google로 로그인
         </a>
       </div>

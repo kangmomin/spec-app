@@ -52,4 +52,26 @@ describe("LoginPage", () => {
     expect(screen.getByRole("link", { name: "Google로 로그인" })).toHaveAttribute("href", "/auth/google/start?client=web");
     expect(fetchMock).not.toHaveBeenCalled();
   });
+
+  it("?next가 받는 주소면 로그인 시작 주소에 넣는다", () => {
+    const next = "/p/Ab3dEf6hIj9kLm2nOp5qRs?doc=PAY-001";
+    renderAt(`/login?next=${encodeURIComponent(next)}`);
+
+    expect(screen.getByRole("link", { name: "Google로 로그인" })).toHaveAttribute(
+      "href",
+      `/auth/google/start?client=web&next=${encodeURIComponent(next)}`,
+    );
+  });
+
+  it.each(["//evil.example", "https://evil.example", "/s/abc"])("?next=%s처럼 받지 않는 주소는 넣지 않는다", (next) => {
+    renderAt(`/login?next=${encodeURIComponent(next)}`);
+
+    expect(screen.getByRole("link", { name: "Google로 로그인" })).toHaveAttribute("href", "/auth/google/start?client=web");
+  });
+
+  it("오류 문구를 지울 때 ?next는 남긴다", async () => {
+    renderAt(`/login?error=cancelled&next=${encodeURIComponent("/projects")}`);
+
+    await waitFor(() => expect(window.location.search).toBe(`?next=${encodeURIComponent("/projects")}`));
+  });
 });
