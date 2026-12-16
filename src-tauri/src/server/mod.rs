@@ -31,6 +31,7 @@ const BAD_RESPONSE_MESSAGE: &str = "서버 응답을 읽을 수 없습니다";
 const LINK_INVALID_MESSAGE: &str = "서버 연결 정보 파일(.spec/server.json)을 읽을 수 없습니다";
 const NOT_LINKED_MESSAGE: &str = "서버에 올린 프로젝트가 아닙니다";
 const MEMBER_NOT_FOUND_MESSAGE: &str = "멤버를 찾을 수 없습니다";
+const SHARE_LINK_NOT_FOUND_MESSAGE: &str = "공유 링크를 찾을 수 없습니다";
 const MEMBER_NOT_PROJECT_MESSAGE: &str = "프로젝트 전체 대상 멤버만 역할을 바꿀 수 있습니다";
 
 // Why: 화면 `src/lib/ipc.ts`의 ServerLinkState와 글자가 같아야 한다.
@@ -262,6 +263,35 @@ impl ServerClient {
     pub async fn get_manifest(&self, root: &Path) -> Result<serde_json::Value, AppError> {
         let (link, session) = self.linked(root)?;
         self.get_json(&session, &format!("/api/projects/{}/manifest", link.project_id)).await
+    }
+
+    /// 연결된 프로젝트의 공유 링크 목록(서버 응답 그대로).
+    pub async fn list_share_links(&self, root: &Path) -> Result<serde_json::Value, AppError> {
+        let (link, session) = self.linked(root)?;
+        self.get_json(&session, &format!("/api/projects/{}/links", link.project_id)).await
+    }
+
+    /// 공유 링크를 만든다. 응답의 url에만 토큰 원문이 있다.
+    pub async fn create_share_link(&self, root: &Path, target: MemberTarget, expires: &str) -> Result<serde_json::Value, AppError> {
+        let (link, session) = self.linked(root)?;
+        let request = self
+            .http()?
+            .post(format!("{}/api/projects/{}/links", session.origin, link.project_id))
+            .json(&serde_json::json!({ "target": target, "expires": expires }))
+            .timeout(self.options.request_timeout);
+        read_json(self.send(&session, request).await?).await
+    }
+
+    /// 링크를 끊고 남은 목록을 돌려준다.
+    pub async fn revoke_share_link(&self, root: &Path, link_id: &str) -> Result<serde_json::Value, AppError> {
+        // Why: link_id를 URL 경로에 그대로 넣는다. 숫자가 아니면 요청하지 않는다.
+        if link_id.is_empty() || !link_id.bytes().all(|b| b.is_ascii_digit()) {
+            return Err(AppError::new(ErrorCode::NotFound, SHARE_LINK_NOT_FOUND_MESSAGE));
+        }
+        let (link, session) = self.linked(root)?;
+        let url = format!("{}/api/projects/{}/links/{link_id}", session.origin, link.project_id);
+        let request = self.http()?.delete(url).timeout(self.options.request_timeout);
+        read_json(self.send(&session, request).await?).await
     }
 
     /// project 행만 바꾼다.

@@ -106,3 +106,33 @@ pub async fn remove_member(
     let root = project_root(&state).await?;
     client.remove_member(&root, &member_id).await
 }
+
+#[tauri::command]
+pub async fn list_share_links(
+    state: State<'_, ProjectState>,
+    client: State<'_, ServerClient>,
+) -> Result<serde_json::Value, AppError> {
+    let root = project_root(&state).await?;
+    client.list_share_links(&root).await
+}
+
+#[tauri::command]
+pub async fn create_share_link(
+    state: State<'_, ProjectState>,
+    client: State<'_, ServerClient>,
+    target: MemberTarget,
+    expires: String,
+) -> Result<serde_json::Value, AppError> {
+    let root = project_root(&state).await?;
+    client.create_share_link(&root, target, &expires).await
+}
+
+#[tauri::command]
+pub async fn revoke_share_link(
+    state: State<'_, ProjectState>,
+    client: State<'_, ServerClient>,
+    link_id: String,
+) -> Result<serde_json::Value, AppError> {
+    let root = project_root(&state).await?;
+    client.revoke_share_link(&root, &link_id).await
+}
