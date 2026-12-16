@@ -4,7 +4,8 @@ import path from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import * as Y from "yjs";
 import { buildCollabCases, type CollabCase, RANDOM_COUNT } from "./collabCases";
-import { collabExtensions, localExtensions } from "./editorExtensions";
+import { collabExtensions } from "./collabExtensions";
+import { localExtensions } from "./editorExtensions";
 
 type YCase = { name: string; update: string; json: JSONContent; canonical: string };
 
