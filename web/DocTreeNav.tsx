@@ -67,7 +67,7 @@ export function DocTreeNav({ projectId, docs, current, onOpen }: DocTreeNavProps
                   event.preventDefault();
                   onOpen(doc.docId);
                 }}
-                className="block rounded-md px-2 py-1 break-all hover:bg-muted aria-[current=page]:bg-muted aria-[current=page]:font-medium"
+                className="block rounded-r-md border-l-2 border-transparent px-2 py-1 break-all hover:bg-muted aria-[current=page]:border-l-primary aria-[current=page]:bg-muted aria-[current=page]:font-medium"
               >
                 {doc.title}
               </a>

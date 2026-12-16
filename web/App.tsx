@@ -45,10 +45,11 @@ export function App() {
         setPath(next);
       };
       // Why: 문서 화면에 보내지 않은 변경이 있으면 떠나기 전에 묻는다. [이동]을 고르면 그때 옮긴다.
+      // 문서 화면이 지금 칸의 주소를 되돌려 두므로 기록을 쌓지 않고 그 칸을 다시 바꾼다.
       const guarded =
         next !== shownPath.current &&
         leaveGuard.current?.(() => {
-          window.history.pushState(null, "", target);
+          window.history.replaceState(null, "", target);
           go();
         }, true);
       if (!guarded) go();

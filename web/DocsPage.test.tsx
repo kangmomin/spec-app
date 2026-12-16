@@ -73,9 +73,9 @@ async function joinOf(socket: FakeWebSocket, docId: string) {
   });
 }
 
-async function openDoc(options: { docId?: string; editable?: boolean; server?: Y.Doc } = {}) {
+async function openDoc(options: { docId?: string; editable?: boolean; server?: Y.Doc; tree?: () => Response } = {}) {
   const { docId = "PAY-001", editable = true, server = serverDoc() } = options;
-  treeRoutes();
+  const fetchMock = treeRoutes(options.tree);
   const view = renderDocs(`?doc=${docId}`);
   const socket = await connected();
   const join = await joinOf(socket, docId);
@@ -85,7 +85,30 @@ async function openDoc(options: { docId?: string; editable?: boolean; server?: Y
     socket.receive(frameOf("saved", docId, null, new Uint8Array(), Y.encodeStateVector(server)));
   });
   await screen.findByRole("textbox", { name: "문서 본문" });
-  return { ...view, socket, server };
+  return { ...view, socket, server, fetchMock };
+}
+
+/** 편집 → update 보냄 → FORBIDDEN → 다시 받기까지 마쳐 "보내지 못한 변경"이 남은 상태 */
+async function lostByForbidden() {
+  const ctx = await openDoc();
+  await ctx.user.type(versionInput(), "9");
+  const update = await waitFor(() => {
+    const [first] = sentUpdates(ctx.socket);
+    if (!first) throw new Error("update 없음");
+    return first;
+  });
+  ctx.socket.sent = [];
+  act(() =>
+    ctx.socket.receive(frameOf("error", "PAY-001", { code: "FORBIDDEN", message: "x", seq: (update.json as { seq: number }).seq })),
+  );
+  const rejoin = await joinOf(ctx.socket, "PAY-001");
+  act(() => ctx.socket.receive(joinedFrame("PAY-001", ctx.server, rejoin.sv)));
+  await screen.findByText("보내지 못한 변경이 있습니다");
+  return ctx;
+}
+
+function statusTexts(): string[] {
+  return screen.queryAllByRole("status").map((el) => el.textContent ?? "");
 }
 
 function sentUpdates(socket: FakeWebSocket) {
@@ -408,5 +431,161 @@ describe("DocsPage 끊김·보내지 않은 변경", () => {
     await user.click(screen.getByRole("button", { name: "내 변경 복사" }));
     await waitFor(async () => expect(await navigator.clipboard.readText()).toBe(BODY));
     expect(server).toBeDefined();
+  }, 10_000);
+});
+
+describe("DocsPage 트리 다시 읽기·복사·알림", () => {
+  it("트리를 다시 읽다 실패해도 연 문서와 보내지 않은 변경을 그대로 둔다", async () => {
+    let fail = false;
+    const { socket, user, fetchMock } = await openDoc({ tree: () => (fail ? emptyResponse(500) : jsonResponse(200, tree)) });
+    await user.type(versionInput(), "9");
+    fail = true;
+    act(() => socket.receive(frameOf("tree", "", { head: "y" })));
+    await waitFor(() => expect(requestsTo(fetchMock, TREE)).toBe(2));
+    expect(await screen.findByText("문서 목록을 읽지 못했습니다")).toBeInTheDocument();
+    expect(screen.getByRole("textbox", { name: "문서 본문" })).toBeInTheDocument();
+    expect(socket.kinds()).not.toContain("leave");
+    const unload = new Event("beforeunload", { cancelable: true });
+    window.dispatchEvent(unload);
+    expect(unload.defaultPrevented).toBe(true);
+  });
+
+  it("트리를 다시 읽다 401이면 묻고, 대화상자 안에서 내 변경을 복사하고 결과를 알린다", async () => {
+    let signedOut = false;
+    const { socket, user, navigate } = await openDoc({ tree: () => (signedOut ? emptyResponse(401) : jsonResponse(200, tree)) });
+    await user.type(versionInput(), "9");
+    signedOut = true;
+    act(() => socket.receive(frameOf("tree", "", { head: "y" })));
+
+    const dialog = await screen.findByRole("alertdialog");
+    expect(navigate).not.toHaveBeenCalled();
+    await user.click(within(dialog).getByRole("button", { name: "내 변경 복사" }));
+    await waitFor(async () => expect(await navigator.clipboard.readText()).toBe(BODY));
+    expect(await within(dialog).findByRole("status")).toHaveTextContent("복사했습니다");
+  });
+
+  it("대화상자 안에서 복사하지 못하면 대화상자 안에 알리고 글을 보인다", async () => {
+    const { socket, user } = await openDoc();
+    await user.type(versionInput(), "9");
+    act(() => socket.serverClose(4401));
+    const dialog = await screen.findByRole("alertdialog");
+    vi.spyOn(navigator.clipboard, "writeText").mockRejectedValueOnce(new Error("거부"));
+    await user.click(within(dialog).getByRole("button", { name: "내 변경 복사" }));
+    expect(await within(dialog).findByRole("alert")).toHaveTextContent("복사하지 못했습니다. 아래 글을 직접 복사하십시오");
+    expect(within(dialog).getByRole("textbox", { name: "내 변경" })).toHaveValue(BODY);
+  });
+
+  it("복사 결과는 따로 알리고 다른 문서로 가면 지운다. [닫기] 뒤 포커스는 제목이다", async () => {
+    const { user } = await lostByForbidden();
+    await user.click(screen.getByRole("button", { name: "내 변경 복사" }));
+    await waitFor(() => expect(statusTexts()).toContain("복사했습니다"));
+
+    await user.click(screen.getByRole("button", { name: "닫기" }));
+    expect(document.activeElement).toBe(screen.getByRole("heading", { level: 1, name: "결제 흐름" }));
+
+    const nav = screen.getByRole("navigation", { name: "문서" });
+    await user.click(within(nav).getByRole("link", { name: "환불 규칙" }));
+    expect(await screen.findByText("문서를 받는 중입니다")).toBeInTheDocument();
+    expect(statusTexts()).not.toContain("복사했습니다");
+  });
+
+  it("알림 영역은 바뀐 문구만 읽는다", async () => {
+    treeRoutes();
+    renderDocs();
+    await screen.findByRole("navigation", { name: "문서" });
+    const alert = screen.getByRole("alert");
+    expect(alert).toHaveAttribute("aria-atomic", "false");
+    expect(alert).toHaveAttribute("aria-relevant", "additions text");
+  });
+
+  it("편집하다 읽기 전용이 되면 이유를 한 번 알리고, 처음 열 때는 알리지 않는다", async () => {
+    const { socket } = await openDoc();
+    expect(statusTexts().join()).not.toContain("이제 편집할 수 없습니다");
+    act(() => socket.receive(frameOf("access", "PAY-001", { editable: false })));
+    await waitFor(() => expect(statusTexts()).toContain("이제 편집할 수 없습니다. 읽기 전용입니다. 편집 권한이 없습니다"));
+  });
+
+  it("viewer로 처음 열면 읽기 전용 이유를 상태로 알리지 않는다", async () => {
+    await openDoc({ editable: false });
+    expect(statusTexts().join()).not.toContain("이제 편집할 수 없습니다");
+  });
+
+  it("대화상자에서 [이동]을 고르면 닫힘 애니메이션 뒤에도 포커스는 새 문서의 제목이다", async () => {
+    const { socket, user } = await openDoc();
+    act(() => socket.serverClose(1006));
+    await user.type(versionInput(), "9");
+    const nav = screen.getByRole("navigation", { name: "문서" });
+    await user.click(within(nav).getByRole("link", { name: "환불 규칙" }));
+    const dialog = await screen.findByRole("alertdialog");
+    // 브라우저처럼 닫힘 애니메이션이 끝난 뒤에 포커스를 되돌리게 한다
+    const animation = { finished: new Promise((resolve) => setTimeout(resolve, 100)), effect: { getTiming: () => ({ duration: 100, iterations: 1 }) } };
+    Object.defineProperty(dialog, "getAnimations", { configurable: true, value: () => [animation] });
+    await user.click(within(dialog).getByRole("button", { name: "이동" }));
+    await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(document.activeElement).toBe(screen.getByRole("heading", { level: 1 }));
+  });
+
+  it("뒤로 가기를 되돌리고 [이동]해도 방문 기록이 늘지 않는다", async () => {
+    const { socket, user } = await openDoc();
+    act(() => socket.serverClose(1006));
+    await user.type(versionInput(), "9");
+    act(() => window.history.pushState(null, "", `/p/${PROJECT}?doc=PAY-002`));
+    const length = window.history.length;
+    act(() => window.dispatchEvent(new PopStateEvent("popstate")));
+    await user.click(within(await screen.findByRole("alertdialog")).getByRole("button", { name: "이동" }));
+    await waitFor(() => expect(window.location.search).toBe("?doc=PAY-002"));
+    expect(window.history.length).toBe(length);
+  });
+
+  it("대화상자 버튼은 보이는 순서와 Tab 순서가 같다", async () => {
+    const { socket, user } = await openDoc();
+    await user.type(versionInput(), "9");
+    act(() => socket.serverClose(4401));
+    const dialog = await screen.findByRole("alertdialog");
+    const footer = within(dialog).getByRole("button", { name: "이동" }).parentElement;
+    expect(footer?.className).not.toContain("flex-col-reverse");
+    expect(footer?.className).toContain("flex-col");
+  });
+
+  it("본문으로 건너뛰기 링크는 제목으로 포커스를 옮긴다", async () => {
+    const { user } = await openDoc();
+    await user.click(screen.getByRole("link", { name: "본문으로 건너뛰기" }));
+    expect(document.activeElement).toBe(screen.getByRole("heading", { level: 1, name: "결제 흐름" }));
+    expect(window.location.hash).toBe("");
+  });
+
+  it("트리의 지금 문서는 왼쪽 테두리로도 보인다", async () => {
+    await openDoc();
+    const nav = screen.getByRole("navigation", { name: "문서" });
+    expect(within(nav).getByRole("link", { name: "결제 흐름" }).className).toContain("aria-[current=page]:border-l");
+  });
+
+  it("로그인을 미루고 보내지 않은 변경이 있으면 그렇게 알린다", async () => {
+    const { socket, user } = await openDoc();
+    await user.type(versionInput(), "9");
+    act(() => socket.serverClose(4401));
+    await user.click(within(await screen.findByRole("alertdialog")).getByRole("button", { name: "머무르기" }));
+    expect(await screen.findByText("보내지 않은 변경이 있습니다", { selector: "[role=alert] p" })).toBeInTheDocument();
+  });
+
+  it("gone hidden 때 보내지 않은 변경이 있으면 내 변경을 복사할 수 있다", async () => {
+    const { socket, user } = await openDoc();
+    act(() => socket.serverClose(1006));
+    await user.type(versionInput(), "9");
+    const next = await waitFor(
+      () => {
+        const latest = FakeWebSocket.latest();
+        if (latest === socket) throw new Error("다시 연결 전");
+        return latest;
+      },
+      { timeout: 3000 },
+    );
+    act(() => next.open());
+    await joinOf(next, "PAY-001");
+    act(() => next.receive(frameOf("gone", "PAY-001", { reason: "hidden" })));
+    expect(await screen.findByText("보내지 못한 변경이 있습니다")).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "내 변경 복사" }));
+    await waitFor(async () => expect(await navigator.clipboard.readText()).toBe(BODY));
   }, 10_000);
 });
