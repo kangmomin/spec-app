@@ -12,7 +12,7 @@ const HEADING = "사람";
 const WHOLE_PROJECT = "프로젝트 전체";
 const REMOVE = "제거";
 const LABEL: Record<Role, string> = { owner: "소유자", admin: "관리자", editor: "편집자", viewer: "열람자" };
-const PENDING = /대기/;
+const PENDING = "초대 대기";
 const INVITE = "초대";
 const EMAIL_FIELD = "이메일";
 const ME = "(나)";
@@ -96,11 +96,11 @@ describe("ShareView 사람 절", () => {
     expect(within(rowOf(editor.email)).getByText(PENDING)).toBeInTheDocument();
     expect(rowOf(admin.email)).not.toHaveTextContent(PENDING);
     const folderRow = rowOf(folder.email);
-    expect(folderRow).toHaveTextContent("결제");
+    expect(folderRow).toHaveTextContent("폴더: 결제");
     expect(folderRow).toHaveTextContent(LABEL.editor);
   });
 
-  it("owner 행은 역할 선택·제거가 없고, folder·doc 행은 역할 선택과 제거가 있다", async () => {
+  it("owner 행은 역할 선택·제거가 없고, folder 행은 역할 선택과 제거가 있다", async () => {
     renderSection("owner", [{ ...owner, isMe: true }, folder]);
 
     await screen.findByText(folder.email);
@@ -108,9 +108,9 @@ describe("ShareView 사람 절", () => {
     expect(within(me).queryByRole("combobox")).not.toBeInTheDocument();
     expect(within(me).queryByRole("button", { name: REMOVE })).not.toBeInTheDocument();
     const folderRow = rowOf(folder.email);
-    // Why: 폴더·문서 행도 역할(편집자·열람자)을 바꿀 수 있게 되었다.
+    // Why: 폴더 행도 역할(편집자·열람자)을 바꿀 수 있게 되었다.
     expect(within(folderRow).getByRole("combobox")).toBeInTheDocument();
-    expect(within(folderRow).getByRole("button", { name: REMOVE })).toBeEnabled();
+    expect(within(folderRow).getByRole("button", { name: REMOVE })).not.toHaveAttribute("aria-disabled");
   });
 
   it("owner가 보면 project 행 역할 선택지는 관리자·편집자·열람자이고 바꾸면 invite_member 결과로 바꾼다", async () => {
@@ -138,7 +138,7 @@ describe("ShareView 사람 절", () => {
     expect(isInactive(adminSelect)).toBe(true);
     const reasonId = adminSelect.getAttribute("aria-describedby");
     expect(reasonId).toBeTruthy();
-    expect(document.getElementById(reasonId!)?.textContent?.trim()).toBeTruthy();
+    expect(document.getElementById(reasonId!)?.textContent?.trim()).toBe("관리자는 소유자만 바꿀 수 있습니다");
     expect(isInactive(within(adminRow).getByRole("button", { name: REMOVE }))).toBe(true);
 
     expect(await optionsOf(user, within(rowOf(editor.email)).getByRole("combobox"))).toEqual([
@@ -212,3 +212,30 @@ function mockCommandsForHidden(value: ServerLink | null) {
   renderWithClient(<ShareView />);
   return ipc;
 }
+
+describe("ShareView 서버 연결 정보", () => {
+  it("읽지 못하면 권한 없음과 다른 문구와 다시 시도를 보이고, 다시 시도가 성공하면 제목으로 포커스를 옮긴다", async () => {
+    let fail = true;
+    const { calls } = mockCommands({
+      ...serverHandlers(link("owner")),
+      get_server_link: () => {
+        if (fail) throw appError("SERVER_UNREACHABLE", "offline");
+        return link("owner");
+      },
+      list_members: () => [owner],
+      get_server_manifest: () => manifest,
+    });
+    const user = userEvent.setup();
+    renderWithClient(<ShareView />);
+
+    expect(await screen.findByRole("alert")).toHaveTextContent("서버 연결 정보를 읽지 못했습니다");
+    expect(screen.queryByText("이 프로젝트의 사람을 관리할 권한이 없습니다")).not.toBeInTheDocument();
+
+    fail = false;
+    await user.click(screen.getByRole("button", { name: "다시 시도" }));
+
+    await waitFor(() => expect(screen.getByRole("heading", { name: "공유·권한" })).toHaveFocus());
+    expect(callsOf(calls, "get_server_link")).toHaveLength(2);
+    expect(await screen.findByRole("heading", { name: HEADING })).toBeInTheDocument();
+  });
+});

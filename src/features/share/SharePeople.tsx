@@ -53,6 +53,7 @@ export function SharePeople({ api, myRole, onMyAccessChanged, queryScope, headin
   const errorId = `${id}-error`;
   const membersErrorId = `${id}-members-error`;
   const targetsErrorId = `${id}-targets-error`;
+  const targetHelpId = `${id}-target-help`;
   const queryClient = useQueryClient();
   const membersKey = [...queryKeys.share, queryScope, "members"];
   const members = useQuery({ queryKey: membersKey, queryFn: () => api.listMembers() });
@@ -79,6 +80,8 @@ export function SharePeople({ api, myRole, onMyAccessChanged, queryScope, headin
   const options: ShareTargetOption[] = targets.isSuccess ? targets.data : [PROJECT_TARGET];
   const selected = options.find((o) => targetKey(o) === selectedKey) ?? PROJECT_TARGET;
   const inviteRoles = roleItems(allowedRoles(myRole, selected.type));
+  // Why: 내 역할이 낮아지면 고른 역할(관리자)이 허용 밖이 될 수 있다. 보이는 값과 보내는 값을 같게 편집자로 돌린다.
+  const inviteRole: Role = inviteRoles.some((item) => item.value === role) ? role : "editor";
 
   // Why: 다시 읽은 대상 목록에 고른 대상이 없으면(이름 변경·삭제) 서버가 거부할 대상을 계속 보이지 않게 한다.
   useEffect(() => {
@@ -100,6 +103,8 @@ export function SharePeople({ api, myRole, onMyAccessChanged, queryScope, headin
     setNotice(change.progress);
     try {
       const next = await change.call();
+      // Why: 앞선 오류 뒤 다시 읽기가 진행 중이면, 늦게 끝난 옛 목록이 이 결과를 덮는다.
+      await queryClient.cancelQueries({ queryKey: membersKey });
       queryClient.setQueryData(membersKey, next);
       setNotice(change.done);
       // Why: 바뀐 행이 나이면 내 권한이 바뀌었을 수 있다.
@@ -133,7 +138,7 @@ export function SharePeople({ api, myRole, onMyAccessChanged, queryScope, headin
     const target = { type: selected.type, path: selected.path };
     const next = await run({
       op: "invite",
-      call: () => api.invite(invited, role, target),
+      call: () => api.invite(invited, inviteRole, target),
       progress: "초대하는 중입니다",
       done: "초대했습니다",
       mine: (list) => list.some((m) => m.isMe && m.email.toLowerCase() === invited.toLowerCase()),
@@ -198,7 +203,7 @@ export function SharePeople({ api, myRole, onMyAccessChanged, queryScope, headin
           }}
         >
           <SelectPrimitive.Label className="text-sm font-medium">대상</SelectPrimitive.Label>
-          <SelectTrigger ref={targetTriggerRef} className="w-72 max-w-full">
+          <SelectTrigger ref={targetTriggerRef} className="w-72 max-w-full" aria-describedby={targetHelpId}>
             <SelectValue />
           </SelectTrigger>
           <SelectContent>
@@ -209,7 +214,9 @@ export function SharePeople({ api, myRole, onMyAccessChanged, queryScope, headin
             ))}
           </SelectContent>
         </Select>
-        <p className="text-sm text-muted-foreground">초대할 때 권한을 줄 범위입니다.</p>
+        <p id={targetHelpId} className="text-sm text-muted-foreground">
+          초대할 때 권한을 줄 범위입니다.
+        </p>
         {targets.isError && (
           <Button
             type="button"
@@ -251,7 +258,7 @@ export function SharePeople({ api, myRole, onMyAccessChanged, queryScope, headin
           <div className="grid justify-items-start gap-2">
             <Select
               items={inviteRoles}
-              value={role}
+              value={inviteRole}
               onValueChange={(next) => {
                 if (next !== null) setRole(next);
               }}
@@ -291,6 +298,7 @@ export function SharePeople({ api, myRole, onMyAccessChanged, queryScope, headin
         {members.data && (
           <MemberTable
             idPrefix={id}
+            headingId={headingId}
             myRole={myRole}
             members={members.data}
             busy={busy}
@@ -323,6 +331,7 @@ export function SharePeople({ api, myRole, onMyAccessChanged, queryScope, headin
 
 type MemberTableProps = {
   idPrefix: string;
+  headingId: string;
   myRole: ManagerRole;
   members: Member[];
   busy: boolean;
@@ -331,17 +340,17 @@ type MemberTableProps = {
   onRemove: (member: Member) => void;
 };
 
-function MemberTable({ idPrefix, myRole, members, busy, removeButtons, onRoleChange, onRemove }: MemberTableProps) {
+function MemberTable({ idPrefix, headingId, myRole, members, busy, removeButtons, onRoleChange, onRemove }: MemberTableProps) {
   const reasonId = (reason: string) => `${idPrefix}-lock-${LOCK_REASONS.indexOf(reason)}`;
   const locks = new Map(members.map((m) => [m.id, rowLock(myRole, m, members)]));
-  // Why: 소유자 행은 조작 요소가 없어 이유를 연결할 곳이 없다. 조작 요소가 있는 잠긴 행의 이유만 적는다.
+  // Why: 소유자 행은 조작 요소가 없어 역할 칸에 이유를 직접 둔다. 여기에는 조작 요소가 있는 잠긴 행의 이유만 적는다.
   const shownReasons = LOCK_REASONS.filter((reason) =>
     members.some((m) => m.role !== "owner" && locks.get(m.id) === reason),
   );
 
   return (
     <div className="grid gap-2">
-      <table className="w-full text-sm">
+      <table aria-labelledby={headingId} className="w-full text-sm">
         <thead className="text-left text-muted-foreground">
           <tr>
             <th scope="col" className="py-1 font-medium">
@@ -370,7 +379,7 @@ function MemberTable({ idPrefix, myRole, members, busy, removeButtons, onRoleCha
             const items = roleItems([...allowedRoles(myRole, member.target.type), member.role]);
             return (
               <tr key={member.id} className="border-t align-middle">
-                <td className="py-2 pr-2 break-all">
+                <th scope="row" className="py-2 pr-2 text-left font-normal break-all">
                   {member.name ? <span>{member.name}</span> : <span id={personId}>{member.email}</span>}
                   {member.isMe && <span className="ml-1">(나)</span>}
                   {member.name && (
@@ -378,22 +387,28 @@ function MemberTable({ idPrefix, myRole, members, busy, removeButtons, onRoleCha
                       {member.email}
                     </span>
                   )}
-                </td>
+                </th>
                 <td className="py-2 pr-2">
                   {owner ? (
-                    ROLE_LABEL[member.role]
+                    <>
+                      {ROLE_LABEL[member.role]}
+                      <span className="sr-only"> {LOCK_OWNER}</span>
+                    </>
                   ) : (
+                    // Why: disabled는 포커스를 빼서 키보드 사용자가 잠금 이유를 듣지 못한다. readOnly로 값만 막는다.
                     <Select
                       items={items}
                       value={member.role}
-                      disabled={lock !== null}
+                      readOnly={lock !== null || busy}
                       onValueChange={(next) => {
-                        if (next !== null && next !== member.role && !busy) onRoleChange(member, next);
+                        if (next !== null && next !== member.role && lock === null && !busy) onRoleChange(member, next);
                       }}
                     >
                       <SelectTrigger
                         size="sm"
+                        className="aria-disabled:cursor-not-allowed aria-disabled:opacity-50"
                         aria-label={`${member.email} ${label} 역할`}
+                        aria-disabled={lock !== null || busy || undefined}
                         aria-describedby={lock ? reasonId(lock) : undefined}
                       >
                         <SelectValue />

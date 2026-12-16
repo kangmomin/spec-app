@@ -21,6 +21,7 @@ export function rowLock(myRole: ManagerRole, row: Member, members: Member[]): st
   if (row.role === "owner") return LOCK_OWNER;
   if (myRole !== "admin") return null;
   const email = row.email.toLowerCase();
-  const projectRole = members.find((m) => m.target.type === "project" && m.email.toLowerCase() === email)?.role;
-  return isManager(projectRole) ? LOCK_ADMIN : null;
+  // Why: 같은 사람의 프로젝트 행이 여러 개일 수 있다. 서버처럼 가장 높은 역할로 판정한다.
+  const projectRoles = members.filter((m) => m.target.type === "project" && m.email.toLowerCase() === email);
+  return projectRoles.some((m) => isManager(m.role)) ? LOCK_ADMIN : null;
 }

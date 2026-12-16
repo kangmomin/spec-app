@@ -136,3 +136,21 @@ describe("SharePage (CT-05)", () => {
     await waitFor(() => expect(requestsTo(fetchMock, "GET /api/projects")).toBe(2));
   });
 });
+
+describe("SharePage 다시 시도", () => {
+  it("프로젝트 목록 다시 시도가 성공하면 h1으로 포커스를 옮긴다", async () => {
+    let fail = true;
+    mockFetch({
+      ...okRoutes(),
+      "GET /api/projects": () => (fail ? jsonResponse(500, { code: "INTERNAL", message: "x" }) : jsonResponse(200, projectsList)),
+    });
+    const { user } = renderPage();
+
+    await screen.findByText("프로젝트 목록을 불러오지 못했습니다");
+    fail = false;
+    await user.click(screen.getByRole("button", { name: "다시 시도" }));
+
+    await waitFor(() => expect(screen.getByRole("heading", { level: 1, name: "공유·권한" })).toHaveFocus());
+    expect(screen.queryByRole("button", { name: "다시 시도" })).not.toBeInTheDocument();
+  });
+});

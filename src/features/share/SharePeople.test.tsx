@@ -362,3 +362,125 @@ describe("SharePeople 오류 (CT-02)", () => {
     expect(screen.getByText("lee@example.com")).toBeInTheDocument();
   });
 });
+
+describe("SharePeople 경합과 접근성", () => {
+  it("오류 뒤 다시 읽기가 늦게 끝나도 뒤이은 변경 결과를 덮지 않는다", async () => {
+    const stale = deferred<Member[]>();
+    const invited = member("9", "new@example.com", "viewer");
+    const listMembers = vi.fn().mockResolvedValueOnce([owner, folderEditor]).mockReturnValueOnce(stale.promise);
+    const { api, user } = renderPeople({
+      api: {
+        listMembers,
+        remove: vi.fn(async () => {
+          throw new ShareError("FORBIDDEN", "no");
+        }),
+        invite: vi.fn(async () => [owner, folderEditor, invited]),
+      },
+    });
+    await ready();
+
+    await user.click(within(rowOf("lee@example.com")).getByRole("button", { name: "제거" }));
+    await waitFor(() => expect(listMembers).toHaveBeenCalledTimes(2));
+    await user.type(emailField(), "new@example.com");
+    await user.click(screen.getByRole("button", { name: "초대" }));
+    await waitFor(() => expect(api.invite).toHaveBeenCalledTimes(1));
+    expect(await screen.findByText("new@example.com")).toBeInTheDocument();
+
+    await act(async () => stale.resolve([owner, folderEditor]));
+    await waitBriefly();
+
+    expect(screen.getByText("new@example.com")).toBeInTheDocument();
+  });
+
+  it("내 역할이 낮아져 고른 역할이 허용 밖이면 편집자로 보낸다", async () => {
+    const api = {
+      listMembers: vi.fn(async () => [owner, folderEditor]),
+      invite: vi.fn(async () => [owner, folderEditor]),
+      remove: vi.fn(async () => [owner, folderEditor]),
+      listTargets: vi.fn(async () => manifest),
+    };
+    const user = userEvent.setup();
+    const view = (role: "owner" | "admin") => (
+      <SharePeople api={api} myRole={role} onMyAccessChanged={() => {}} queryScope="p1" />
+    );
+    const { rerender } = renderWithClient(view("owner"));
+    await ready();
+    await choose(user, roleSelect(), "관리자");
+
+    rerender(view("admin"));
+    expect(roleSelect()).toHaveTextContent("편집자");
+    await user.type(emailField(), "new@example.com");
+    await user.click(screen.getByRole("button", { name: "초대" }));
+
+    await waitFor(() => expect(api.invite).toHaveBeenCalledWith("new@example.com", "editor", PROJECT));
+  });
+
+  it("잠긴 행의 역할 선택은 포커스를 받고 이유를 알리며 값을 바꾸지 않는다", async () => {
+    const me = member("5", "me@example.com", "admin", { isMe: true });
+    const otherAdmin = member("6", "boss@example.com", "admin");
+    const { api, user } = renderPeople({ myRole: "admin", members: [owner, me, otherAdmin, folderEditor] });
+    await ready();
+
+    const select = within(rowOf("boss@example.com")).getByRole("combobox");
+    expect(select).not.toHaveAttribute("disabled");
+    expect(select).toHaveAttribute("aria-disabled", "true");
+    expect(select).toHaveAccessibleDescription("관리자는 소유자만 바꿀 수 있습니다");
+    select.focus();
+    expect(select).toHaveFocus();
+
+    await user.click(select);
+    const option = screen.queryByRole("option", { name: "편집자" });
+    if (option) await user.click(option);
+    await waitBriefly();
+    expect(api.invite).not.toHaveBeenCalled();
+    expect(select).toHaveTextContent("관리자");
+  });
+
+  it("작업 중이면 행 역할 선택이 aria-disabled이고 바꾸어도 보내지 않는다", async () => {
+    const pending = deferred<Member[]>();
+    const invite = vi.fn(() => pending.promise);
+    const { user } = renderPeople({ api: { invite } });
+    await ready();
+
+    await user.type(emailField(), "new@example.com");
+    await user.click(screen.getByRole("button", { name: "초대" }));
+    const select = within(rowOf("lee@example.com")).getByRole("combobox");
+    await waitFor(() => expect(select).toHaveAttribute("aria-disabled", "true"));
+
+    await user.click(select);
+    const option = screen.queryByRole("option", { name: "열람자" });
+    if (option) await user.click(option);
+    await waitBriefly();
+    expect(invite).toHaveBeenCalledTimes(1);
+
+    await act(async () => pending.resolve([owner, folderEditor]));
+    await waitFor(() => expect(select).not.toHaveAttribute("aria-disabled"));
+  });
+
+  it("소유자 행의 역할 칸에 바꿀 수 없는 이유를 화면 읽기 프로그램용으로 둔다", async () => {
+    renderPeople();
+    await ready();
+
+    const reason = within(rowOf("(나)")).getByText("소유자는 바꿀 수 없습니다");
+    expect(reason).toHaveClass("sr-only");
+  });
+
+  it("표 이름은 사람 절 제목이고 사람 칸은 행 머리글이다", async () => {
+    renderPeople();
+    await ready();
+
+    const table = screen.getByRole("table", { name: "사람" });
+    expect(within(table).getByRole("rowheader", { name: /lee@example\.com/ })).toBeInTheDocument();
+  });
+
+  it("대상 선택은 도움말을 설명으로 가진다", async () => {
+    renderPeople();
+    await ready();
+
+    expect(targetSelect()).toHaveAccessibleDescription("초대할 때 권한을 줄 범위입니다.");
+  });
+});
+
+async function waitBriefly() {
+  await act(() => new Promise((resolve) => setTimeout(resolve, 50)));
+}

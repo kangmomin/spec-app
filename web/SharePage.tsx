@@ -1,5 +1,5 @@
 import { useQuery } from "@tanstack/react-query";
-import { useEffect, useMemo, type MouseEvent } from "react";
+import { useEffect, useMemo, useRef, type MouseEvent } from "react";
 import { Button } from "@/components/ui/button";
 import { isManager } from "@/features/share/roles";
 import { SharePeople } from "@/features/share/SharePeople";
@@ -17,10 +17,19 @@ export function SharePage({ projectId, navigate }: SharePageProps) {
   const loggedOut = projects.data === null;
   const project = projects.data?.find((p) => p.id === projectId) ?? null;
   const missing = projects.isSuccess && projects.data !== null && project === null;
+  const headingRef = useRef<HTMLHeadingElement>(null);
 
   useEffect(() => {
     if (loggedOut) navigate("/login");
   }, [loggedOut, navigate]);
+
+  function retry() {
+    if (projects.isFetching) return;
+    void projects.refetch().then((result) => {
+      // Why: 성공하면 다시 시도 버튼이 사라진다. 포커스를 제목으로 옮긴다.
+      if (result.isSuccess) headingRef.current?.focus();
+    });
+  }
 
   function backToList(event: MouseEvent<HTMLAnchorElement>) {
     // Why: 새 탭·새 창으로 여는 클릭은 브라우저에 맡긴다.
@@ -37,7 +46,7 @@ export function SharePage({ projectId, navigate }: SharePageProps) {
         </a>
       </div>
       <div className="grid gap-1">
-        <h1 tabIndex={-1} className="font-heading text-2xl font-semibold outline-none">
+        <h1 ref={headingRef} tabIndex={-1} className="font-heading text-2xl font-semibold outline-none">
           공유·권한
         </h1>
         {project && <p className="text-sm text-muted-foreground">{project.name}</p>}
@@ -55,9 +64,7 @@ export function SharePage({ projectId, navigate }: SharePageProps) {
             type="button"
             variant="outline"
             aria-disabled={projects.isFetching || undefined}
-            onClick={() => {
-              if (!projects.isFetching) void projects.refetch();
-            }}
+            onClick={retry}
           >
             다시 시도
           </Button>

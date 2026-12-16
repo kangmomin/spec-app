@@ -143,6 +143,17 @@ describe("rowLock", () => {
     expect(rowLock("owner", otherAdminFolder, members)).toBeNull();
     expect(rowLock("owner", me, members)).toBeNull();
   });
+
+  it("같은 이메일의 project 행이 여러 개면 가장 높은 역할로 판정한다", () => {
+    const low = member("8", "two@example.com", "viewer");
+    const high = member("9", "TWO@example.com", "admin");
+    const folderRow = member("10", "two@example.com", "editor", { target: { type: "folder", path: "결제" } });
+    const rows = [owner, low, high, folderRow];
+    const reason = "관리자는 소유자만 바꿀 수 있습니다";
+    expect(rowLock("admin", low, rows)).toBe(reason);
+    expect(rowLock("admin", folderRow, rows)).toBe(reason);
+    expect(rowLock("admin", folderRow, [owner, folderRow, low, high])).toBe(reason);
+  });
 });
 
 describe("shareErrorMessage", () => {
