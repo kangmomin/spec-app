@@ -11,13 +11,16 @@ use axum::body::Bytes;
 use serde_json::json;
 use sha2::{Digest, Sha256};
 use spec_core::collab::frame::{Frame, FrameKind};
-use spec_core::collab::ydoc;
+use spec_core::collab::{Node, markdown, ydoc};
+use spec_core::docs::{EditableMeta, frontmatter, sha256_hex};
 use sqlx::PgPool;
 use tokio::sync::{Notify, mpsc};
 use tokio_util::sync::CancellationToken;
 use yrs::updates::decoder::Decode;
 use yrs::updates::encoder::Encode;
-use yrs::{Doc, ReadTxn, StateVector, Transact, Update};
+use yrs::{Any, Doc, Map, ReadTxn, StateVector, Transact, Update};
+
+use crate::records::{Skip, render_ydoc};
 
 pub type ConnId = u64;
 
@@ -284,6 +287,36 @@ pub enum Applied {
     Broken,
 }
 
+pub struct Replacement<'a> {
+    pub user_id: i64,
+    pub base_hash: &'a str,
+    pub body: &'a Node,
+    pub body_len: usize,
+    pub meta: &'a EditableMeta,
+    pub head: &'a [u8],
+    pub doc_max: u64,
+    pub max_state: usize,
+}
+
+#[derive(Debug, PartialEq, Eq)]
+pub enum Replaced {
+    Done { written: bool, hash: String },
+    Conflict,
+    TooLarge,
+    Unsupported,
+    Gone,
+    Broken,
+}
+
+impl From<Skip> for Replaced {
+    fn from(skip: Skip) -> Self {
+        match skip {
+            Skip::TooLarge => Replaced::TooLarge,
+            Skip::Unsupported => Replaced::Unsupported,
+        }
+    }
+}
+
 /// 기록할 때 쓰는 방 상태 사본.
 pub struct Snapshot {
     pub state: Vec<u8>,
@@ -466,6 +499,10 @@ impl Room {
         Some(info)
     }
 
+    pub fn member_count(&self) -> usize {
+        self.lock().members.len()
+    }
+
     pub fn leave(&self, conn: ConnId) {
         let mut s = self.lock();
         if s.members.remove(&conn).is_none() {
@@ -558,6 +595,84 @@ impl Room {
         drop(s);
         self.wake.notify_one();
         Applied::Ok
+    }
+
+    // Why: hash 확인부터 적용까지 방 잠금 1번 안에서 해야, 확인한 내용과 덮는 내용 사이에 사람 편집이 끼지 않는다.
+    pub fn replace_doc(&self, r: &Replacement) -> Replaced {
+        let mut s = self.lock();
+        if s.deleted || s.closed {
+            return Replaced::Gone;
+        }
+        let current = if s.edit_seq > s.recorded_seq {
+            match render_ydoc(r.head, &s.doc, r.doc_max, &self.doc_id) {
+                Ok(bytes) => bytes,
+                Err(skip) => return skip.into(),
+            }
+        } else {
+            r.head.to_vec()
+        };
+        let current_hash = sha256_hex(&current);
+        if current_hash != r.base_hash {
+            return Replaced::Conflict;
+        }
+        let Ok(parsed) = frontmatter::parse(r.head) else {
+            return Replaced::Unsupported;
+        };
+        let fallback = EditableMeta::from(&parsed.meta);
+        let next = match frontmatter::render_doc(r.head, r.meta, &markdown::serialize(r.body)) {
+            Ok(bytes) => bytes,
+            Err(_) => return Replaced::Unsupported,
+        };
+        let meta_len = meta_bytes(r.meta);
+        let grown = self.state_len() + r.body_len + meta_len;
+        if next.len() as u64 > r.doc_max || grown > r.max_state {
+            return Replaced::TooLarge;
+        }
+        let before = s.doc.transact().state_vector();
+        let doc = &s.doc;
+        let changed = std::panic::catch_unwind(AssertUnwindSafe(|| {
+            let body = ydoc::replace_body(doc, r.body);
+            let meta = write_changed_meta(doc, r.meta, &fallback);
+            body || meta
+        }));
+        match changed {
+            Err(_) => {
+                s.closed = true;
+                self.release_budget();
+                return Replaced::Broken;
+            }
+            Ok(false) => {
+                return Replaced::Done {
+                    written: false,
+                    hash: current_hash,
+                };
+            }
+            Ok(true) => {}
+        }
+        let diff = s.doc.transact().encode_state_as_update_v1(&before);
+        self.state_len.fetch_add(diff.len(), Ordering::AcqRel);
+        self.budget.force_add(diff.len());
+        let now = Instant::now();
+        s.edit_seq += 1;
+        let seq = s.edit_seq;
+        s.editors.insert(r.user_id, seq);
+        s.last_editor_id = Some(r.user_id);
+        s.last_edit_at = Some(now_epoch());
+        s.last_update = now;
+        s.unsaved_since.get_or_insert(now);
+        let hash = render_ydoc(r.head, &s.doc, r.doc_max, &self.doc_id)
+            .map_or_else(|_| sha256_hex(&next), |b| sha256_hex(&b));
+        let frame = Frame::new(FrameKind::Update, &self.doc_id).with_bin(diff);
+        let bytes = frame_bytes(&frame);
+        for m in s.members.values() {
+            m.send(Cmd::Frame(bytes.clone()));
+        }
+        drop(s);
+        self.wake.notify_one();
+        Replaced::Done {
+            written: true,
+            hash,
+        }
     }
 
     /// 기록용 사본(blocking: 상태 전체를 encode한다). 지워진 방이면 None.
@@ -714,6 +829,60 @@ impl Room {
     pub(crate) fn encoded_len(&self) -> usize {
         ydoc::encode_state(&self.lock().doc).len()
     }
+}
+
+fn meta_bytes(meta: &EditableMeta) -> usize {
+    let list = |items: &[String]| items.iter().map(String::len).sum::<usize>();
+    meta.version.len() + list(&meta.features) + list(&meta.related) + list(&meta.qa)
+}
+
+// Why: 바뀐 항목만 쓴다. 같은 값을 다시 쓰면 다른 사람이 동시에 바꾼 그 항목을 덮는다.
+fn write_changed_meta(doc: &Doc, meta: &EditableMeta, fallback: &EditableMeta) -> bool {
+    let now = ydoc::read_meta(doc, fallback);
+    let differs = |key: &str, same: bool| !same || now.invalid.contains(&key);
+    let text = |s: &str| Any::String(Arc::from(s));
+    let list = |items: &[String]| {
+        Any::Array(
+            items
+                .iter()
+                .map(|s| Any::String(Arc::from(s.as_str())))
+                .collect::<Vec<_>>()
+                .into(),
+        )
+    };
+    let writes = [
+        (
+            ydoc::META_STATUS,
+            now.meta.status == meta.status,
+            text(meta.status.as_str()),
+        ),
+        (
+            ydoc::META_VERSION,
+            now.meta.version == meta.version,
+            text(&meta.version),
+        ),
+        (
+            ydoc::META_FEATURES,
+            now.meta.features == meta.features,
+            list(&meta.features),
+        ),
+        (
+            ydoc::META_RELATED,
+            now.meta.related == meta.related,
+            list(&meta.related),
+        ),
+        (ydoc::META_QA, now.meta.qa == meta.qa, list(&meta.qa)),
+    ];
+    let map = doc.get_or_insert_map(ydoc::META);
+    let mut txn = doc.transact_mut();
+    let mut changed = false;
+    for (key, same, value) in writes {
+        if differs(key, same) {
+            map.insert(&mut txn, key, value);
+            changed = true;
+        }
+    }
+    changed
 }
 
 impl Drop for Room {

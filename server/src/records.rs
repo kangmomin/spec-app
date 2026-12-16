@@ -157,11 +157,11 @@ impl Skip {
     }
 }
 
-fn text_ok(s: &str) -> bool {
+pub(crate) fn text_ok(s: &str) -> bool {
     s.chars().count() <= META_TEXT_MAX_CHARS
 }
 
-fn list_ok(items: &[String]) -> bool {
+pub(crate) fn list_ok(items: &[String]) -> bool {
     items.len() <= META_LIST_MAX_ITEMS && items.iter().all(|s| text_ok(s))
 }
 
@@ -200,14 +200,23 @@ pub(crate) fn render(head: &[u8], state: &[u8], doc_max: u64, doc: &str) -> Resu
         eprintln!("문서 {doc}: 상태를 읽지 못했습니다: {e}");
         Skip::Unsupported
     })?;
+    render_ydoc(head, &ydoc, doc_max, doc)
+}
+
+pub(crate) fn render_ydoc(
+    head: &[u8],
+    ydoc: &yrs::Doc,
+    doc_max: u64,
+    doc: &str,
+) -> Result<Vec<u8>, Skip> {
     let parsed = frontmatter::parse(head).map_err(|e| {
         eprintln!("문서 {doc}: 기록 전 파일의 속성을 읽지 못했습니다: {e}");
         Skip::Unsupported
     })?;
     let fallback = EditableMeta::from(&parsed.meta);
-    let read = ydoc::read_meta(&ydoc, &fallback);
+    let read = ydoc::read_meta(ydoc, &fallback);
     let meta = bounded_meta(read.meta, &fallback, &read.invalid, doc);
-    let body = collab::to_markdown(&ydoc);
+    let body = collab::to_markdown(ydoc);
     let bytes = frontmatter::render_doc(head, &meta, &body).map_err(|e| {
         eprintln!("문서 {doc}: 파일을 만들지 못했습니다: {}", e.message);
         Skip::Unsupported
@@ -386,14 +395,14 @@ struct RecordBody {
 }
 
 #[derive(Serialize)]
-struct SkippedDoc {
+pub(crate) struct SkippedDoc {
     path: String,
     code: &'static str,
 }
 
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
-struct RecordResponse {
+pub(crate) struct RecordResponse {
     commit_id: String,
     file_count: usize,
     #[serde(skip_serializing_if = "Vec::is_empty")]
@@ -412,39 +421,58 @@ async fn record(
     }
     let user = user?;
     let m = member_or_404(&state, &id, user.user_id).await?;
-    let index = state.heads.get(&state.config, &id).await?;
-    let editable: HashSet<&str> = index
+    let editable = editable_ids(&state, &id, &m).await?;
+    let JsonBody(body) = body?;
+    let reason = clean_reason(&body.reason)?;
+    let targets = dirty_targets(&state, &id, &editable).await?;
+    let author = author_of(&user.name, &user.email)?;
+
+    let body = detached(record_write(state, id, m, targets, reason, author)).await?;
+    Ok((StatusCode::CREATED, Json(body)).into_response())
+}
+
+pub(crate) async fn editable_ids(
+    state: &AppState,
+    id: &str,
+    m: &Membership,
+) -> Result<HashSet<String>, ApiError> {
+    let index = state.heads.get(&state.config, id).await?;
+    let editable: HashSet<String> = index
         .docs()
         .filter(|d| access(m.role, &m.grants, &d.rel) >= Access::Edit)
-        .map(|d| d.doc_id.as_str())
+        .map(|d| d.doc_id.clone())
         .collect();
     if editable.is_empty() {
         return Err(ApiError::new(ErrorCode::Forbidden));
     }
-    let JsonBody(body) = body?;
-    let reason = clean_reason(&body.reason)?;
-    let dirty = dirty_ids(&state, &id).await?;
-    let targets: BTreeSet<String> = dirty
+    Ok(editable)
+}
+
+pub(crate) async fn dirty_targets(
+    state: &AppState,
+    id: &str,
+    editable: &HashSet<String>,
+) -> Result<BTreeSet<String>, ApiError> {
+    let targets: BTreeSet<String> = dirty_ids(state, id)
+        .await?
         .into_iter()
-        .filter(|d| editable.contains(d.as_str()))
+        .filter(|d| editable.contains(d))
         .collect();
     if targets.is_empty() {
         return Err(ApiError::new(ErrorCode::NoChanges));
     }
-    let author = author_of(&user.name, &user.email)?;
-
-    detached(record_write(state, id, m, targets, reason, author)).await
+    Ok(targets)
 }
 
 /// 쓰기 잠금 아래의 수동 기록(요청과 떼어 실행된다).
-async fn record_write(
+pub(crate) async fn record_write(
     state: AppState,
     id: String,
     m: Membership,
     targets: BTreeSet<String>,
     reason: String,
     author: Author,
-) -> Result<Response, ApiError> {
+) -> Result<RecordResponse, ApiError> {
     let mut session = WriteSession::begin(&state, &id).await?;
     let result = record_locked(&state, &mut session, &id, &m, targets, reason, author).await;
     match result {
@@ -469,12 +497,11 @@ async fn record_write(
                 mark_recorded_mem(&state, &id, &doc_id, seq);
             }
             after_commit(&state, &id, head).await;
-            let body = RecordResponse {
+            Ok(RecordResponse {
                 commit_id: head.to_string(),
                 file_count,
                 skipped,
-            };
-            Ok((StatusCode::CREATED, Json(body)).into_response())
+            })
         }
         Err(e) => {
             session.abort().await;

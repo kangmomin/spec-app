@@ -128,6 +128,10 @@ impl HeadIndex {
         self.docs().filter(|d| is_valid_doc_id(&d.doc_id))
     }
 
+    pub fn doc_title(&self, oid: Oid) -> Option<&str> {
+        self.parsed.get(&oid)?.as_ref().map(|i| i.title.as_str())
+    }
+
     pub fn entry(&self, path: &str) -> Option<&IndexEntry> {
         self.by_path.get(path).map(|i| &self.entries[*i])
     }

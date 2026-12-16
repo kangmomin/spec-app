@@ -93,7 +93,7 @@ pub struct Writes {
 }
 
 #[derive(Default)]
-struct Slot {
+pub(crate) struct Slot {
     /// 이 서버 상태에서 작업 폴더를 새로 만든 뒤 쓰기가 실패 없이 끝났다.
     ready: bool,
 }
@@ -120,7 +120,8 @@ impl Writes {
         Self::with_permits(write_permits(pool.options().get_max_connections()))
     }
 
-    fn slot(&self, project_id: &str) -> Arc<tokio::sync::Mutex<Slot>> {
+    // Why: 쓰기 세션 밖에서도(MCP 문서 고치기) 같은 차례를 잡아 기록·트리 조작과 겹치지 않게 한다.
+    pub(crate) fn slot(&self, project_id: &str) -> Arc<tokio::sync::Mutex<Slot>> {
         self.slots
             .lock()
             .unwrap_or_else(|e| e.into_inner())

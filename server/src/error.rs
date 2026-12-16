@@ -28,6 +28,8 @@ pub enum ErrorCode {
     ReasonEmpty,
     Unsupported,
     InvalidInput,
+    Conflict,
+    Busy,
     Internal,
 }
 
@@ -54,6 +56,8 @@ impl ErrorCode {
             Self::ReasonEmpty => "REASON_EMPTY",
             Self::Unsupported => "UNSUPPORTED",
             Self::InvalidInput => "INVALID_INPUT",
+            Self::Conflict => "CONFLICT",
+            Self::Busy => "BUSY",
             Self::Internal => "INTERNAL",
         }
     }
@@ -78,7 +82,9 @@ impl ErrorCode {
             | Self::PathNotEmpty
             | Self::PrefixDuplicate
             | Self::NoChanges
-            | Self::Unsupported => StatusCode::CONFLICT,
+            | Self::Unsupported
+            | Self::Conflict => StatusCode::CONFLICT,
+            Self::Busy => StatusCode::SERVICE_UNAVAILABLE,
             Self::TooLarge => StatusCode::PAYLOAD_TOO_LARGE,
             Self::Internal => StatusCode::INTERNAL_SERVER_ERROR,
         }
@@ -106,6 +112,8 @@ impl ErrorCode {
             Self::ReasonEmpty => "변경 사유를 입력하십시오",
             Self::Unsupported => "이 문서는 편집기가 표시할 수 없는 형식이 있습니다",
             Self::InvalidInput => "입력 값이 올바르지 않습니다",
+            Self::Conflict => "문서가 그 사이에 바뀌었습니다. 다시 읽고 시도하십시오",
+            Self::Busy => "서버가 바빠 문서를 열 수 없습니다. 잠시 뒤 다시 시도하십시오",
             Self::Internal => "서버에서 오류가 생겼습니다",
         }
     }
