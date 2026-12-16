@@ -675,10 +675,10 @@ impl Room {
         }
     }
 
-    /// 기록용 사본(blocking: 상태 전체를 encode한다). 지워진 방이면 None.
+    /// 기록용 사본(blocking: 상태 전체를 encode한다). 지워졌거나 닫힌 방이면 None.
     pub fn snapshot(&self) -> Option<Snapshot> {
         let s = self.lock();
-        if s.deleted {
+        if s.deleted || s.closed {
             return None;
         }
         let recorded = s.recorded_seq;
@@ -695,6 +695,11 @@ impl Room {
             last_editor_id: s.last_editor_id,
             last_edit_at: s.last_edit_at,
         })
+    }
+
+    /// 삭제·저장 불가·panic으로 닫혔는지(유휴로 내린 방은 아님).
+    pub fn is_deleted(&self) -> bool {
+        self.lock().deleted
     }
 
     pub fn dirty_info(&self) -> DirtyInfo {
@@ -1023,6 +1028,15 @@ mod tests {
             title: "a".into(),
         };
         Room::new("p", "A-1", loaded, loc, r).expect("방")
+    }
+
+    #[test]
+    fn closed_room_has_no_snapshot() {
+        let budget = Arc::new(Budget::new(10, 4096));
+        let room = test_room(&budget);
+        assert!(room.snapshot().is_some());
+        room.lock().closed = true;
+        assert!(room.snapshot().is_none(), "닫힌 방의 사본은 쓰지 않음");
     }
 
     fn paragraph_update(doc: &Doc, text: &str) -> Vec<u8> {

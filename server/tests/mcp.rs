@@ -299,6 +299,48 @@ async fn ct02_requests_are_limited_per_key_and_update_last_used() {
 
 #[tokio::test]
 #[ignore = "TEST_DATABASE_URL 필요"]
+async fn ct02_requests_are_limited_per_ip_before_key_check() {
+    let p = live_setup(|c| c.mcp_ip_rate_limit = 2).await;
+    let key = make_key(&p, "full").await;
+    let ping = rpc_body("ping", json!({}));
+    let anonymous = || {
+        mcp_req(&p.id, None)
+            .body(Body::from(ping.to_string()))
+            .unwrap()
+    };
+    assert_unauthorized(&post_raw(&p.app, anonymous()).await);
+    assert_unauthorized(&post_raw(&p.app, anonymous()).await);
+    assert_api_error(
+        &post_raw(&p.app, anonymous()).await,
+        StatusCode::TOO_MANY_REQUESTS,
+        "RATE_LIMITED",
+    );
+    assert_api_error(
+        &mcp(&p, &key, &ping).await,
+        StatusCode::TOO_MANY_REQUESTS,
+        "RATE_LIMITED",
+    );
+    let api = get_as(&p.app, &p.uri("keys"), &p.owner).await;
+    assert_eq!(api.status, StatusCode::OK, "/api 한도와 따로 센다");
+}
+
+#[tokio::test]
+#[ignore = "TEST_DATABASE_URL 필요"]
+async fn ct02_cookie_without_origin_reaches_mcp_handler() {
+    let p = live_setup(|_| {}).await;
+    let r = post_raw(
+        &p.app,
+        mcp_req(&p.id, None)
+            .header(header::COOKIE, sid_cookie("whatever"))
+            .body(Body::from(rpc_body("ping", json!({})).to_string()))
+            .unwrap(),
+    )
+    .await;
+    assert_unauthorized(&r);
+}
+
+#[tokio::test]
+#[ignore = "TEST_DATABASE_URL 필요"]
 async fn ct02_protocol_errors() {
     let p = live_setup(|_| {}).await;
     let key = make_key(&p, "full").await;
@@ -950,6 +992,49 @@ async fn ct03_update_during_record_keeps_human_edit() {
     assert!(
         p.app.state.hub.loaded_room(&p.id, REFUND_ID).is_some(),
         "연결이 있는 방은 내리지 않음"
+    );
+}
+
+#[tokio::test]
+#[ignore = "TEST_DATABASE_URL 필요"]
+async fn ct03_update_that_cannot_be_saved_is_conflict() {
+    let p = live_setup(|_| {}).await;
+    let key = make_key(&p, "full").await;
+    let server = p.serve().await;
+    let mut a = connect(&server, &p.id, &p.owner).await;
+    a.join(REFUND_ID).await;
+    a.close().await;
+    let room = p
+        .app
+        .state
+        .hub
+        .loaded_room(&p.id, REFUND_ID)
+        .expect("연결이 나간 뒤에도 방은 남음");
+    let deadline = std::time::Instant::now() + WAIT;
+    while room.member_count() > 0 && std::time::Instant::now() < deadline {
+        tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+    }
+    assert_eq!(room.member_count(), 0);
+    // Why: 다른 서버가 행을 새로 만든 경우처럼 gen을 바꿔 방의 저장이 갈 곳을 잃게 한다.
+    sqlx::query(
+        "UPDATE doc_states SET gen = gen_random_uuid() WHERE project_id = $1 AND doc_id = $2",
+    )
+    .bind(&p.id)
+    .bind(REFUND_ID)
+    .execute(&p.app.pool)
+    .await
+    .unwrap();
+
+    let doc = read(&p, &key, REFUND).await;
+    assert_eq!(
+        tool_error(
+            &p,
+            &key,
+            "update_doc",
+            update_args(&doc, "저장 못 할 문단\n")
+        )
+        .await,
+        "CONFLICT"
     );
 }
 

@@ -19,7 +19,7 @@ use super::{INTERNAL_ERROR, INVALID_PARAMS, RpcError};
 use crate::AppState;
 use crate::error::{ApiError, ErrorCode, internal};
 use crate::keys::{KeyPrincipal, Scope};
-use crate::live::hub::OpenError;
+use crate::live::hub::{OpenError, Saved};
 use crate::live::room::{Replaced, Replacement};
 use crate::manifest::{DocEntry, EntryKind, HeadIndex, IndexEntry};
 use crate::projects::{Membership, repo_dir};
@@ -803,10 +803,14 @@ impl UpdateJob {
             })
             .await
             .map_err(|e| internal("문서 고치기 작업 실패", e))?;
+            let mut written_now = false;
             let out = match replaced {
                 // Why: 다른 MCP 요청이 그 사이 방을 내렸다. 새로 열어 1번 더 한다.
                 Replaced::Gone => continue,
-                Replaced::Done { written, hash } => Ok(json!({ "written": written, "hash": hash })),
+                Replaced::Done { written, hash } => {
+                    written_now = written;
+                    Ok(json!({ "written": written, "hash": hash }))
+                }
                 Replaced::Conflict => Err(ApiError::new(ErrorCode::Conflict)),
                 Replaced::TooLarge => Err(ApiError::new(ErrorCode::TooLarge)),
                 Replaced::Unsupported => Err(skip_error(Skip::Unsupported)),
@@ -815,9 +819,17 @@ impl UpdateJob {
                     Err(internal("문서 고치기 실패", "방이 깨졌습니다"))
                 }
             };
-            if room.member_count() == 0 {
-                state.hub.save_room(&room).await;
-                state.hub.unload_now(&room).await;
+            let idle = room.member_count() == 0;
+            // Why: 종료 중이면 방 작업이 마지막 저장을 이미 끝냈을 수 있어 적용한 내용을 직접 한 번 더 저장한다.
+            if idle || state.hub.cancel_token().is_cancelled() {
+                let saved = state.hub.save_room(&room).await;
+                if idle {
+                    state.hub.unload_now(&room).await;
+                }
+                // Why: 방 작업이 먼저 저장하다 행을 잃었으면 이 저장은 Nothing이고 방만 닫혀 있다.
+                if written_now && (saved == Saved::Lost || room.is_deleted()) {
+                    return Err(ApiError::new(ErrorCode::Conflict));
+                }
             }
             return out;
         }
