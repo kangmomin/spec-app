@@ -34,7 +34,7 @@ describe("SettingsView", () => {
     expect(callsOf(calls, "set_author")[0].args).toEqual({ name: "김기획", email: "planner@example.com" });
   });
 
-  it("CT-12 서버 프로젝트의 admin 이상이면 설정에 '서버 프로젝트 멤버' 절을 보인다", async () => {
+  it("CT-04 서버 프로젝트의 admin 이상이어도 설정에는 사람 절이 없다(공유·권한 화면으로 옮김)", async () => {
     const link: ServerLink = {
       serverUrl: "https://spec.example.com",
       projectId: "Ab3dEf6hIj9kLm2nOp5qRs",
@@ -42,7 +42,7 @@ describe("SettingsView", () => {
       grants: [],
       state: "fresh",
     };
-    mockCommands({
+    const { calls } = mockCommands({
       ...accountHandlers(),
       ...serverHandlers(link),
       get_project: () => project,
@@ -51,6 +51,10 @@ describe("SettingsView", () => {
     });
     renderWithClient(<SettingsView />);
 
-    expect(await screen.findByRole("heading", { name: "서버 프로젝트 멤버" })).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { name: "작성자" })).toBeInTheDocument();
+    await waitFor(() => expect(callsOf(calls, "get_author")).toHaveLength(1));
+    expect(screen.queryByRole("heading", { name: "서버 프로젝트 멤버" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("heading", { name: "사람" })).not.toBeInTheDocument();
+    expect(callsOf(calls, "list_members")).toHaveLength(0);
   });
 });

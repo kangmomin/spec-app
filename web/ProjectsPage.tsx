@@ -1,7 +1,8 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState, type MouseEvent } from "react";
 import { Button } from "@/components/ui/button";
+import { ROLE_LABEL } from "@/features/share/roles";
 import { getMe, listProjects, logout, type Me, type Project, type ProjectRole } from "./api";
-import type { Path } from "./App";
+import { sharePath, type Path } from "./routes";
 
 type ProjectsPageProps = { navigate: (path: Path) => void };
 
@@ -128,11 +129,14 @@ export function ProjectsPage({ navigate }: ProjectsPageProps) {
   );
 }
 
-const ROLE_LABEL: Record<ProjectRole, string> = { owner: "소유자", admin: "관리자", editor: "편집자", viewer: "열람자" };
-
 // Why: role이 null이면 프로젝트 전체가 아니라 폴더·문서 권한만 있다.
 function roleText(role: ProjectRole | null): string {
   return role === null ? "일부 문서" : ROLE_LABEL[role];
+}
+
+// Why: 새 탭·새 창으로 여는 클릭(수정 키, 가운데 버튼)은 브라우저에 맡긴다. 일반 왼쪽 클릭만 화면 안에서 옮긴다.
+function plainLeftClick(event: MouseEvent): boolean {
+  return event.button === 0 && !event.metaKey && !event.ctrlKey && !event.shiftKey && !event.altKey;
 }
 
 type Projects = { kind: "ready"; projects: Project[] } | { kind: "failed" };
@@ -156,6 +160,7 @@ type ProjectListProps = {
 };
 
 function ProjectList({ initial, navigate, retrying, setRetrying, onLoaded }: ProjectListProps) {
+  const id = useId();
   const [state, setState] = useState<Projects>(initial);
 
   async function retry() {
@@ -188,12 +193,35 @@ function ProjectList({ initial, navigate, retrying, setRetrying, onLoaded }: Pro
   }
   return (
     <ul aria-label="프로젝트 목록" className="grid gap-2">
-      {state.projects.map((project) => (
-        <li key={project.id} className="flex items-center justify-between gap-3 rounded-lg border px-4 py-3 text-sm">
-          <span className="min-w-0 truncate font-medium">{project.name}</span>
-          <span className="shrink-0 text-muted-foreground">{roleText(project.role)}</span>
-        </li>
-      ))}
+      {state.projects.map((project) => {
+        const nameId = `${id}-${project.id}`;
+        const href = sharePath(project.id);
+        return (
+          <li key={project.id} className="flex items-center justify-between gap-3 rounded-lg border px-4 py-3 text-sm">
+            <span id={nameId} className="min-w-0 truncate font-medium">
+              {project.name}
+            </span>
+            <span className="flex shrink-0 items-center gap-3">
+              <span className="text-muted-foreground">{roleText(project.role)}</span>
+              {(project.role === "owner" || project.role === "admin") && (
+                // Why: 행마다 같은 링크 이름이다. 어느 프로젝트인지 이름 칸으로 설명한다.
+                <a
+                  href={href}
+                  aria-describedby={nameId}
+                  className="underline underline-offset-4"
+                  onClick={(event) => {
+                    if (!plainLeftClick(event)) return;
+                    event.preventDefault();
+                    navigate(href);
+                  }}
+                >
+                  공유·권한
+                </a>
+              )}
+            </span>
+          </li>
+        );
+      })}
     </ul>
   );
 }

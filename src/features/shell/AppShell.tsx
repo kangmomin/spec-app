@@ -11,13 +11,12 @@ import { CurrentDocProvider, useCurrentDoc } from "./CurrentDocContext";
 import { DocHeader } from "./DocHeader";
 import { takeMainFocusRequest } from "./mainFocus";
 import { useFlushBeforeAction } from "./SaveFailedDialog";
-import { Sidebar } from "./Sidebar";
+import { ShareView } from "./ShareView";
+import { Sidebar, type ShellView } from "./Sidebar";
 import { useDocsChanged } from "./useDocsChanged";
 
-type View = "doc" | "settings";
-
 export function AppShell({ project }: { project: ProjectInfo }) {
-  const [view, setView] = useState<View>("doc");
+  const [view, setView] = useState<ShellView>("doc");
   const showDoc = useCallback(() => setView("doc"), []);
 
   return (
@@ -29,8 +28,8 @@ export function AppShell({ project }: { project: ProjectInfo }) {
 
 type ShellLayoutProps = {
   project: ProjectInfo;
-  view: View;
-  onViewChange: (view: View) => void;
+  view: ShellView;
+  onViewChange: (view: ShellView) => void;
 };
 
 function ShellLayout({ project, view, onViewChange }: ShellLayoutProps) {
@@ -52,9 +51,9 @@ function ShellLayout({ project, view, onViewChange }: ShellLayoutProps) {
     if (takeMainFocusRequest() && path === null) mainRef.current?.focus();
   }, [path]);
 
-  async function openSettings() {
-    if (view === "settings") return;
-    if (await flushBeforeAction()) onViewChange("settings");
+  async function openView(next: Exclude<ShellView, "doc">) {
+    if (view === next) return;
+    if (await flushBeforeAction()) onViewChange(next);
   }
 
   function backToDoc() {
@@ -65,17 +64,22 @@ function ShellLayout({ project, view, onViewChange }: ShellLayoutProps) {
 
   return (
     <div className="flex h-screen overflow-hidden bg-background text-foreground">
-      <Sidebar project={project} settingsOpen={view === "settings"} onOpenSettings={() => void openSettings()} />
+      <Sidebar
+        project={project}
+        view={view}
+        onOpenSettings={() => void openView("settings")}
+        onOpenShare={() => void openView("share")}
+      />
       <main ref={mainRef} tabIndex={-1} className="flex min-w-0 flex-1 flex-col outline-none">
         <SyncNotices />
-        {view === "settings" ? (
+        {view !== "doc" ? (
           <div className="grid min-h-0 flex-1 content-start gap-4 overflow-auto p-6">
             <div>
               <Button variant="ghost" onClick={backToDoc}>
                 문서로 돌아가기
               </Button>
             </div>
-            <SettingsView />
+            {view === "settings" ? <SettingsView /> : <ShareView />}
           </div>
         ) : (
           <>

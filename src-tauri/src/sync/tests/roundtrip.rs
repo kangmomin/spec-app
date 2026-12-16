@@ -9,7 +9,7 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use super::*;
 use crate::commands::ProjectState;
-use crate::server::read_link;
+use crate::server::{MemberTarget, read_link};
 use crate::server::transfer::{download_project, upload_project};
 use crate::sync::to_docs_rel;
 
@@ -244,7 +244,8 @@ impl Pair {
         record_changes(&a_ctx, "문서 추가", Some(&author)).unwrap();
         let a_state = ProjectState(Arc::new(tokio::sync::Mutex::new(Some(a_ctx.clone()))));
         let link = within(upload_project(&a.client, &a_state)).await.expect("A가 프로젝트 올리기");
-        within(a.client.invite_member(&a.root(), &b_email, Role::Editor)).await.expect("A가 B를 editor로 초대");
+        let project_target = MemberTarget { object_type: spec_core::access::ObjectType::Project, path: String::new() };
+        within(a.client.invite_member(&a.root(), &b_email, Role::Editor, project_target)).await.expect("A가 B를 editor로 초대");
 
         fs::create_dir(b.root()).unwrap();
         let b_state = ProjectState(Arc::new(tokio::sync::Mutex::new(None)));

@@ -615,3 +615,33 @@ async fn ct06_rules_1_and_2_come_before_body_format_400() {
         assert_api_error(&resp, StatusCode::BAD_REQUEST, "BAD_REQUEST");
     }
 }
+
+// --- 계약 사례: 폴더 대상 초대 본문 ---
+
+#[tokio::test]
+#[ignore = "TEST_DATABASE_URL 필요"]
+async fn ct06_contract_folder_invite_body_returns_201_and_bad_email_matches_error_case() {
+    let p = setup().await;
+    let body = include_str!("../../contract/http/members_invite_folder.json");
+    let request: Value = serde_json::from_str(body).unwrap();
+
+    let resp = raw_invite(&p, &p.owner, "application/json", body).await;
+
+    assert_eq!(resp.status, StatusCode::CREATED, "{}", resp.text());
+    let email = request["email"].as_str().unwrap();
+    let invited = row(&resp.json(), email).clone();
+    assert_same_shape(&invited, &contract_member(1));
+    assert_eq!(invited["role"], request["role"]);
+    assert_eq!(invited["target"], request["target"]);
+
+    let mut bad = request.clone();
+    bad["email"] = json!("no-at-sign");
+    let resp = raw_invite(&p, &p.owner, "application/json", &bad.to_string()).await;
+    let expected: Value =
+        serde_json::from_str(include_str!("../../contract/http/error_bad_request.json")).unwrap();
+    assert_api_error(
+        &resp,
+        StatusCode::BAD_REQUEST,
+        expected["code"].as_str().unwrap(),
+    );
+}

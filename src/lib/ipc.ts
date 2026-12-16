@@ -1,3 +1,4 @@
+import type { ServerManifest } from "@/features/share/types";
 import { Channel, invoke } from "@tauri-apps/api/core";
 import { decodeFrame, encodeFrame } from "@/features/collab/frame";
 
@@ -224,7 +225,9 @@ export const uploadProject = () => invoke<ServerLink>("upload_project");
 export const downloadProject = (projectId: string, path: string) =>
   invoke<ProjectInfo>("download_project", { projectId, path });
 export const listMembers = () => invoke<Member[]>("list_members");
-export const inviteMember = (email: string, role: Role) => invoke<Member[]>("invite_member", { email, role });
+export const inviteMember = (email: string, role: Role, target: { type: GrantType; path: string }) =>
+  invoke<Member[]>("invite_member", { email, role, target });
+export const getServerManifest = () => invoke<ServerManifest>("get_server_manifest");
 export const setMemberRole = (memberId: string, role: Role) => invoke<Member[]>("set_member_role", { memberId, role });
 export const removeMember = (memberId: string) => invoke<Member[]>("remove_member", { memberId });
 

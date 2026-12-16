@@ -110,6 +110,7 @@ pub fn run() {
             commands::server::download_project,
             commands::server::list_members,
             commands::server::invite_member,
+            commands::server::get_server_manifest,
             commands::server::set_member_role,
             commands::server::remove_member,
             commands::sync::get_sync_status,

@@ -1,4 +1,4 @@
-import { render, screen, waitFor } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import unauthenticated from "../contract/http/error_unauthenticated.json";
@@ -156,5 +156,71 @@ describe("ProjectsPage", () => {
     const { navigate } = renderPage();
 
     await waitFor(() => expect(navigate).toHaveBeenCalledWith("/login"));
+  });
+});
+
+describe("ProjectsPage 공유·권한 링크 (CT-05)", () => {
+  function routes(list: unknown) {
+    return {
+      "GET /api/me": () => jsonResponse(200, meOk),
+      "GET /api/projects": () => jsonResponse(200, list),
+    };
+  }
+
+  it("CT-05 owner·admin 행에만 /p/{id}/share 링크가 있다", async () => {
+    const list = [
+      ...projectsList,
+      { id: "Mn4bVc7xZa1sDf3gHj5kLq", name: "관리 문서", role: "admin", access: "full" },
+      { id: "Po9iUy8tRe7wQa6sDf5gHj", name: "읽기 문서", role: "viewer", access: "full" },
+    ];
+    mockFetch(routes(list));
+
+    renderPage();
+
+    await screen.findByText(projectsList[0].name);
+    const links = screen.getAllByRole("link", { name: "공유·권한" });
+    expect(links.map((a) => a.getAttribute("href"))).toEqual([
+      `/p/${projectsList[0].id}/share`,
+      "/p/Mn4bVc7xZa1sDf3gHj5kLq/share",
+    ]);
+    expect(links[0]).toHaveAccessibleDescription(projectsList[0].name);
+  });
+
+  it("CT-05 일반 왼쪽 클릭은 화면 안에서 이동한다", async () => {
+    mockFetch(routes(projectsList));
+    const { navigate, user } = renderPage();
+
+    await user.click(await screen.findByRole("link", { name: "공유·권한" }));
+
+    expect(navigate).toHaveBeenCalledWith(`/p/${projectsList[0].id}/share`);
+  });
+
+  it.each([
+    ["Ctrl", { ctrlKey: true }],
+    ["Cmd", { metaKey: true }],
+    ["Shift", { shiftKey: true }],
+    ["가운데 버튼", { button: 1 }],
+  ])("CT-05 %s 클릭은 브라우저 기본 동작에 맡긴다", async (_, init) => {
+    mockFetch(routes(projectsList));
+    const { navigate } = renderPage();
+    const link = await screen.findByRole("link", { name: "공유·권한" });
+    let prevented: boolean | null = null;
+    // Why: React 처리기 뒤에 기본 동작이 막혔는지 기록하고, jsdom이 실제로 이동하지 않게 막는다.
+    const record = (event: Event) => {
+      prevented = event.defaultPrevented;
+      event.preventDefault();
+    };
+    window.addEventListener("click", record);
+    window.addEventListener("auxclick", record);
+    try {
+      fireEvent.click(link, init);
+      if ("button" in init) fireEvent(link, new MouseEvent("auxclick", { bubbles: true, cancelable: true, button: 1 }));
+    } finally {
+      window.removeEventListener("click", record);
+      window.removeEventListener("auxclick", record);
+    }
+
+    expect(prevented).toBe(false);
+    expect(navigate).not.toHaveBeenCalled();
   });
 });

@@ -6,7 +6,6 @@ import { getAuthor, setAuthor, toAppError, type AppError, type Author } from "@/
 import { queryKeys } from "@/lib/queryKeys";
 import { AccountSection } from "./AccountSection";
 import { McpSection } from "./McpSection";
-import { MembersSection } from "./MembersSection";
 import { RemoteSection } from "./RemoteSection";
 
 export function SettingsView() {
@@ -18,7 +17,6 @@ export function SettingsView() {
         설정
       </h2>
       <AccountSection />
-      <MembersSection />
       <AuthorSection />
       <McpSection />
       <RemoteSection />
