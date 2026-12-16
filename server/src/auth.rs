@@ -632,6 +632,9 @@ mod tests {
             live_room_idle_secs: 60,
             link_max_per_project: 100,
             link_fail_limit: 30,
+            key_max_per_project: 20,
+            key_fail_limit: 30,
+            mcp_rate_limit: 120,
             fault_point: None,
         }
     }

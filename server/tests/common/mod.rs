@@ -69,6 +69,9 @@ pub fn test_config(web_dir: &TempDir) -> Config {
         link_max_per_project: 100,
         // Why: 한 테스트가 같은 IP로 토큰 실패를 여러 번 낸다. 실패 상한 테스트만 작게 바꾼다.
         link_fail_limit: 10_000,
+        key_max_per_project: 20,
+        key_fail_limit: 10_000,
+        mcp_rate_limit: 10_000,
         fault_point: None,
     }
 }
