@@ -53,15 +53,7 @@ impl RateLimiter {
             return true;
         }
 
-        if slots.len() >= self.capacity {
-            let window = self.window;
-            slots.retain(|_, s| now.saturating_duration_since(s.started) < window);
-            if slots.len() >= self.capacity
-                && let Some(oldest) = slots.iter().min_by_key(|(_, s)| s.started).map(|(k, _)| *k)
-            {
-                slots.remove(&oldest);
-            }
-        }
+        self.make_room(&mut slots, now);
         if self.limit == 0 {
             return false;
         }
@@ -73,6 +65,48 @@ impl RateLimiter {
             },
         );
         true
+    }
+
+    pub fn blocked(&self, key: IpAddr, now: Instant) -> bool {
+        if self.limit == 0 {
+            return true;
+        }
+        let slots = self.slots.lock().unwrap_or_else(|e| e.into_inner());
+        slots.get(&key).is_some_and(|slot| {
+            now.saturating_duration_since(slot.started) < self.window && slot.count >= self.limit
+        })
+    }
+
+    pub fn record(&self, key: IpAddr, now: Instant) {
+        let mut slots = self.slots.lock().unwrap_or_else(|e| e.into_inner());
+        if let Some(slot) = slots.get_mut(&key) {
+            if now.saturating_duration_since(slot.started) >= self.window {
+                slot.started = now;
+                slot.count = 0;
+            }
+            slot.count = slot.count.saturating_add(1);
+            return;
+        }
+        self.make_room(&mut slots, now);
+        slots.insert(
+            key,
+            Slot {
+                started: now,
+                count: 1,
+            },
+        );
+    }
+
+    fn make_room(&self, slots: &mut HashMap<IpAddr, Slot>, now: Instant) {
+        if slots.len() >= self.capacity {
+            let window = self.window;
+            slots.retain(|_, s| now.saturating_duration_since(s.started) < window);
+            if slots.len() >= self.capacity
+                && let Some(oldest) = slots.iter().min_by_key(|(_, s)| s.started).map(|(k, _)| *k)
+            {
+                slots.remove(&oldest);
+            }
+        }
     }
 
     pub fn len(&self) -> usize {
@@ -266,6 +300,60 @@ mod tests {
         let later = t0 + Duration::from_secs(1);
         assert!(!l.check(last, later), "가장 새 항목은 남아 있어야 함");
         assert!(l.check(first, later), "가장 오래된 항목은 버려져야 함");
+    }
+
+    #[test]
+    fn blocked_does_not_count_and_record_counts_failures_only() {
+        let l = RateLimiter::new(3, WINDOW, MAX_ENTRIES);
+        let t0 = Instant::now();
+        let k = ip("203.0.113.9");
+        for _ in 0..10 {
+            assert!(!l.blocked(k, t0), "확인만으로는 세지 않음");
+        }
+        for i in 0..3 {
+            assert!(!l.blocked(k, t0), "{i}번째 실패 전");
+            l.record(k, t0);
+        }
+        assert!(l.blocked(k, t0 + Duration::from_secs(1)));
+        l.record(k, t0 + Duration::from_secs(2));
+        assert!(l.blocked(k, t0 + Duration::from_secs(59)));
+        assert!(
+            !l.blocked(k, t0 + Duration::from_secs(61)),
+            "창이 지나면 풀림"
+        );
+        assert!(!l.blocked(ip("203.0.113.10"), t0), "다른 키는 따로 센다");
+    }
+
+    #[test]
+    fn record_starts_new_window_after_expiry() {
+        let l = RateLimiter::new(1, WINDOW, MAX_ENTRIES);
+        let t0 = Instant::now();
+        let k = ip("203.0.113.11");
+        l.record(k, t0);
+        assert!(l.blocked(k, t0));
+        l.record(k, t0 + Duration::from_secs(61));
+        assert!(l.blocked(k, t0 + Duration::from_secs(62)), "새 창에서 1번");
+        assert!(!l.blocked(k, t0 + Duration::from_secs(122)));
+    }
+
+    #[test]
+    fn record_keeps_table_capped() {
+        let l = RateLimiter::new(1, WINDOW, 2);
+        let t0 = Instant::now();
+        let (a, b, c) = (
+            ip("198.51.100.21"),
+            ip("198.51.100.22"),
+            ip("198.51.100.23"),
+        );
+        l.record(a, t0);
+        l.record(b, t0 + Duration::from_secs(1));
+        l.record(c, t0 + Duration::from_secs(2));
+        assert_eq!(l.len(), 2);
+        assert!(
+            !l.blocked(a, t0 + Duration::from_secs(3)),
+            "가장 오래된 항목은 버려짐"
+        );
+        assert!(l.blocked(c, t0 + Duration::from_secs(3)));
     }
 
     #[test]

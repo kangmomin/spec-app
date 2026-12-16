@@ -1,4 +1,4 @@
-//! `POST /api/projects/{id}/tree/ops`: 서버 작업 폴더에서 `spec_core` 트리 조작 + commit 1개 + tuple 경로 갱신.
+//! `POST /api/projects/{id}/tree/ops`: 서버 작업 폴더에서 `spec_core` 트리 조작 + commit 1개 + tuple·공유 링크 경로 갱신.
 
 use std::collections::HashSet;
 
@@ -229,41 +229,73 @@ fn run_git(
     }
 }
 
-async fn delete_tuples(
+#[derive(Clone, Copy)]
+enum PathTable {
+    Tuples,
+    Links,
+}
+
+const PATH_TABLES: [PathTable; 2] = [PathTable::Tuples, PathTable::Links];
+
+// Why: LIKE를 쓰면 경로 안의 `_`·`%`가 와일드카드가 된다. 표 이름은 바인딩할 수 없어 SQL을 표마다 둔다.
+const DELETE_TUPLES: &str = "DELETE FROM tuples WHERE project_id = $1 \
+     AND object_type IN ('folder', 'doc') \
+     AND (object_path = $2 OR left(object_path, length($2) + 1) = $2 || '/')";
+const DELETE_LINKS: &str = "DELETE FROM links WHERE project_id = $1 \
+     AND (object_path = $2 OR left(object_path, length($2) + 1) = $2 || '/')";
+const MOVE_TUPLES: &str = "UPDATE tuples SET object_path = $3 || substr(object_path, length($2) + 1) \
+     WHERE project_id = $1 AND object_type IN ('folder', 'doc') \
+     AND (object_path = $2 OR left(object_path, length($2) + 1) = $2 || '/')";
+const MOVE_LINKS: &str = "UPDATE links SET object_path = $3 || substr(object_path, length($2) + 1) \
+     WHERE project_id = $1 \
+     AND (object_path = $2 OR left(object_path, length($2) + 1) = $2 || '/')";
+
+impl PathTable {
+    fn delete_sql(self) -> &'static str {
+        match self {
+            Self::Tuples => DELETE_TUPLES,
+            Self::Links => DELETE_LINKS,
+        }
+    }
+
+    fn move_sql(self) -> &'static str {
+        match self {
+            Self::Tuples => MOVE_TUPLES,
+            Self::Links => MOVE_LINKS,
+        }
+    }
+}
+
+async fn delete_paths(
     tx: &mut Transaction<'static, Postgres>,
     project_id: &str,
     path: &str,
 ) -> Result<(), sqlx::Error> {
-    // Why: LIKE를 쓰면 경로 안의 `_`·`%`가 와일드카드가 된다.
-    sqlx::query(
-        "DELETE FROM tuples WHERE project_id = $1 AND object_type IN ('folder', 'doc') \
-         AND (object_path = $2 OR left(object_path, length($2) + 1) = $2 || '/')",
-    )
-    .bind(project_id)
-    .bind(path)
-    .execute(&mut **tx)
-    .await?;
+    for table in PATH_TABLES {
+        sqlx::query(table.delete_sql())
+            .bind(project_id)
+            .bind(path)
+            .execute(&mut **tx)
+            .await?;
+    }
     Ok(())
 }
 
-/// 경로가 바뀐 조작: 새 경로와 그 아래의 남은 tuple을 지우고, 이전 경로 접두어를 새 경로로 바꾼다.
-async fn move_tuples(
+async fn move_paths(
     tx: &mut Transaction<'static, Postgres>,
     project_id: &str,
     old: &str,
     new: &str,
 ) -> Result<(), sqlx::Error> {
-    delete_tuples(tx, project_id, new).await?;
-    sqlx::query(
-        "UPDATE tuples SET object_path = $3 || substr(object_path, length($2) + 1) \
-         WHERE project_id = $1 AND object_type IN ('folder', 'doc') \
-         AND (object_path = $2 OR left(object_path, length($2) + 1) = $2 || '/')",
-    )
-    .bind(project_id)
-    .bind(old)
-    .bind(new)
-    .execute(&mut **tx)
-    .await?;
+    delete_paths(tx, project_id, new).await?;
+    for table in PATH_TABLES {
+        sqlx::query(table.move_sql())
+            .bind(project_id)
+            .bind(old)
+            .bind(new)
+            .execute(&mut **tx)
+            .await?;
+    }
     Ok(())
 }
 
@@ -353,17 +385,17 @@ async fn tree_op_write(
     let db = async {
         match op.as_ref() {
             Op::CreateFolder { .. } | Op::CreateDoc { .. } => {
-                delete_tuples(tx, &id, &done.path).await
+                delete_paths(tx, &id, &done.path).await
             }
             Op::Rename { path, .. } | Op::Move { path, .. } => {
                 if path != &done.path {
-                    move_tuples(tx, &id, path, &done.path).await
+                    move_paths(tx, &id, path, &done.path).await
                 } else {
                     Ok(())
                 }
             }
             Op::Delete { path } => {
-                delete_tuples(tx, &id, path).await?;
+                delete_paths(tx, &id, path).await?;
                 sqlx::query("DELETE FROM doc_states WHERE project_id = $1 AND doc_id = ANY($2)")
                     .bind(&id)
                     .bind(&gone_ids)
@@ -376,7 +408,7 @@ async fn tree_op_write(
     .await;
     if let Err(e) = db {
         session.abort().await;
-        return Err(internal("트리 조작 tuple 갱신 실패", e));
+        return Err(internal("트리 조작 tuple·링크 갱신 실패", e));
     }
 
     let is_delete = matches!(op.as_ref(), Op::Delete { .. });

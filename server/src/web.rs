@@ -24,10 +24,36 @@ pub fn is_api_or_auth(path: &str) -> bool {
     })
 }
 
+const LINK_PREFIXES: [&str; 2] = ["/s/", "/api/s/"];
+
+pub fn is_link_path(path: &str) -> bool {
+    LINK_PREFIXES.iter().any(|p| path.starts_with(p))
+}
+
+pub fn redact_path(path: &str) -> String {
+    for prefix in LINK_PREFIXES {
+        if let Some(rest) = path.strip_prefix(prefix) {
+            let tail = rest.find('/').map_or("", |i| &rest[i..]);
+            return format!("{prefix}***{tail}");
+        }
+    }
+    path.to_string()
+}
+
 pub async fn security_headers(request: Request, next: Next) -> Response {
-    let api_or_auth = is_api_or_auth(request.uri().path());
+    let path = request.uri().path();
+    let api_or_auth = is_api_or_auth(path);
+    let link = is_link_path(path);
     let mut resp = next.run(request).await;
     let headers = resp.headers_mut();
+    // Why: 링크 화면에서 밖으로 나가는 요청의 Referer에 토큰 주소가 실리지 않게 한다.
+    headers.insert(
+        header::REFERRER_POLICY,
+        HeaderValue::from_static("no-referrer"),
+    );
+    if link {
+        headers.insert("x-robots-tag", HeaderValue::from_static("noindex"));
+    }
     headers.insert(header::X_FRAME_OPTIONS, HeaderValue::from_static("DENY"));
     headers.insert(
         header::X_CONTENT_TYPE_OPTIONS,
@@ -54,10 +80,10 @@ pub async fn security_headers(request: Request, next: Next) -> Response {
     resp
 }
 
-// Why: 쿼리와 Authorization에는 코드·토큰이 들어가므로 경로만 남긴다.
+// Why: 쿼리와 Authorization에는 코드·토큰이 들어가므로 경로만 남기고, 경로 속 링크 토큰도 가린다.
 pub async fn log_request(request: Request, next: Next) -> Response {
     let method = request.method().clone();
-    let path = request.uri().path().to_string();
+    let path = redact_path(request.uri().path());
     let started = std::time::Instant::now();
     let resp = next.run(request).await;
     println!(

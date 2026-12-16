@@ -66,6 +66,9 @@ pub fn test_config(web_dir: &TempDir) -> Config {
         auto_record_idle_secs: 300,
         auto_record_scan_secs: 30,
         live_room_idle_secs: 60,
+        link_max_per_project: 100,
+        // Why: 한 테스트가 같은 IP로 토큰 실패를 여러 번 낸다. 실패 상한 테스트만 작게 바꾼다.
+        link_fail_limit: 10_000,
         fault_point: None,
     }
 }
