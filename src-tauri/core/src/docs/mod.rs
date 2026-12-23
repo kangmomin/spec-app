@@ -1,6 +1,7 @@
 pub mod frontmatter;
 pub mod ids;
 pub mod ops;
+pub mod planning;
 pub mod search;
 pub mod tree;
 
