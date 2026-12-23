@@ -31,6 +31,10 @@ const INSTRUCTIONS: &str = "Planning documents of a spec-app project on its serv
     Paths are relative to the docs folder, use '/', and '' means the docs folder itself. \
     Reads show the live documents, including edits that are not recorded yet. \
     Call read_doc before update_doc and pass its hash as baseHash. \
+    Documents are planning documents. Write planning content only: goals, user scenarios, rules, screens, and policies. \
+    Do not write development details such as code, file paths, function or API names, PR or issue numbers, \
+    links to PRs, issues, or commits, or commit hashes. \
+    Saves that contain PR or issue numbers, such links, or commit hashes are refused with INVALID_INPUT. \
     update_doc changes the live document that other people may have open; \
     the server records it in the project history a few minutes after the last edit, or call record_changes. \
     Folder and document operations (create, rename, move, delete) are recorded at once. \

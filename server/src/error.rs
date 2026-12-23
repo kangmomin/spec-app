@@ -225,6 +225,7 @@ pub fn core_error(err: spec_core::AppError) -> ApiError {
         Core::ReasonEmpty => ErrorCode::ReasonEmpty,
         Core::Unsupported => ErrorCode::Unsupported,
         Core::NotFound => ErrorCode::NotFound,
+        Core::InvalidInput => ErrorCode::InvalidInput,
         _ => {
             return internal(
                 "spec_core 처리 실패",

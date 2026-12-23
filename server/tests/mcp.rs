@@ -775,6 +775,85 @@ async fn ct03_update_doc_input_errors() {
 
 #[tokio::test]
 #[ignore = "TEST_DATABASE_URL 필요"]
+async fn ct03_write_tools_reject_dev_refs() {
+    let p = live_setup(|_| {}).await;
+    let key = make_key(&p, "full").await;
+    let doc = read(&p, &key, REFUND).await;
+    let head = p.head();
+
+    let mut meta_ref = update_args(&doc, "본문\n");
+    meta_ref["meta"]["features"] = json!(["d03e23b 반영"]);
+    let rejected = [
+        ("update_doc", update_args(&doc, "PR #12에서 바꿈\n")),
+        ("update_doc", meta_ref),
+        (
+            "create_doc",
+            json!({ "folderPath": "", "title": "이슈 #3" }),
+        ),
+        (
+            "create_folder",
+            json!({ "parentPath": "", "name": "PR 4", "prefix": "PRF" }),
+        ),
+        (
+            "rename_entry",
+            json!({ "path": REFUND, "newName": "1a2b3c4 정리" }),
+        ),
+        (
+            "record_changes",
+            json!({ "reason": "https://github.com/o/r/pull/5 반영" }),
+        ),
+    ];
+    for (name, args) in rejected {
+        assert_eq!(
+            tool_error(&p, &key, name, args).await,
+            "INVALID_INPUT",
+            "{name}"
+        );
+    }
+
+    assert_eq!(p.head(), head, "거부한 요청은 기록하지 않음");
+    assert!(
+        doc_state(&p, REFUND_ID).await.is_none(),
+        "거부한 요청은 방을 열지 않음"
+    );
+    assert_eq!(
+        tool_error(
+            &p,
+            &key,
+            "update_doc",
+            update_args(&doc, "<div>PR #12</div>\n")
+        )
+        .await,
+        "INVALID_INPUT",
+        "Markdown 검사보다 먼저 거부"
+    );
+
+    // 기록할 편집이 있어도 사유가 틀리면 기록하지 않는다.
+    ok(&p, &key, "update_doc", update_args(&doc, "기획 본문\n")).await;
+    let pending = doc_state(&p, REFUND_ID).await;
+    assert_eq!(
+        tool_error(&p, &key, "record_changes", json!({ "reason": "PR 9 반영" })).await,
+        "INVALID_INPUT"
+    );
+    assert_eq!(p.head(), head);
+    assert_eq!(doc_state(&p, REFUND_ID).await, pending);
+    let init = rpc(
+        &p,
+        &key,
+        "initialize",
+        json!({ "protocolVersion": "2025-11-25" }),
+    )
+    .await;
+    assert!(
+        init["result"]["instructions"]
+            .as_str()
+            .is_some_and(|s| s.contains("planning content only")),
+        "{init}"
+    );
+}
+
+#[tokio::test]
+#[ignore = "TEST_DATABASE_URL 필요"]
 async fn ct03_write_tools_record_with_key_author() {
     let p = live_setup(|_| {}).await;
     let key = make_key(&p, "full").await;

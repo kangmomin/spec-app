@@ -8,6 +8,7 @@ use serde_json::{Value, json};
 use spec_core::access::{Access, access};
 use spec_core::collab::{self, Node};
 use spec_core::docs::ids::folder_prefix;
+use spec_core::docs::planning::{check_doc, check_planning};
 use spec_core::docs::search::MAX_MATCHES_PER_DOC;
 use spec_core::docs::{
     DocFile, DocStatus, EditableMeta, EntryKind as NodeKind, SearchHit, SearchMatch, TreeNode,
@@ -17,7 +18,7 @@ use spec_core::relpath::{RelPath, is_valid_segment};
 
 use super::{INTERNAL_ERROR, INVALID_PARAMS, RpcError};
 use crate::AppState;
-use crate::error::{ApiError, ErrorCode, internal};
+use crate::error::{ApiError, ErrorCode, core_error, internal};
 use crate::keys::{KeyPrincipal, Scope};
 use crate::live::hub::{OpenError, Saved};
 use crate::live::room::{Replaced, Replacement};
@@ -63,22 +64,22 @@ const INFO: [Info; 11] = [
     },
     Info {
         name: "create_folder",
-        description: "Create a folder and record it in the project history at once. Returns head and path.",
+        description: "Create a folder and record it in the project history at once. Returns head and path. Planning content only. PR or issue numbers, PR/issue/commit links, and commit hashes are refused with INVALID_INPUT.",
         destructive: false,
     },
     Info {
         name: "create_doc",
-        description: "Create an empty document with a new id and record it in the project history at once. Returns head, path, and id.",
+        description: "Create an empty document with a new id and record it in the project history at once. Returns head, path, and id. Planning content only. PR or issue numbers, PR/issue/commit links, and commit hashes are refused with INVALID_INPUT.",
         destructive: false,
     },
     Info {
         name: "update_doc",
-        description: "Replace the body and the properties status, version, features, related, and qa of a document. id and title do not change. The change goes into the live document at once, so people who have it open see it; it is recorded in the project history later. If the document changed after read_doc, returns error CONFLICT: read the document again and retry. A request larger than 4 MiB is rejected, so a document near that size may not fit. Returns the new hash and written (false when nothing changed).",
+        description: "Replace the body and the properties status, version, features, related, and qa of a document. id and title do not change. The change goes into the live document at once, so people who have it open see it; it is recorded in the project history later. If the document changed after read_doc, returns error CONFLICT: read the document again and retry. A request larger than 4 MiB is rejected, so a document near that size may not fit. Returns the new hash and written (false when nothing changed). Planning content only. PR or issue numbers, PR/issue/commit links, and commit hashes are refused with INVALID_INPUT.",
         destructive: true,
     },
     Info {
         name: "rename_entry",
-        description: "Rename a document or folder and record it in the project history at once. A document keeps its id and gets the new name as its title. Returns head and the new path.",
+        description: "Rename a document or folder and record it in the project history at once. A document keeps its id and gets the new name as its title. Returns head and the new path. Planning content only. PR or issue numbers, PR/issue/commit links, and commit hashes are refused with INVALID_INPUT.",
         destructive: false,
     },
     Info {
@@ -93,7 +94,7 @@ const INFO: [Info; 11] = [
     },
     Info {
         name: "record_changes",
-        description: "Record the edits that are not recorded yet in the project history with a reason. The author is this access key. Returns commitId and fileCount.",
+        description: "Record the edits that are not recorded yet in the project history with a reason. The author is this access key. Returns commitId and fileCount. Planning content only. PR or issue numbers, PR/issue/commit links, and commit hashes are refused with INVALID_INPUT.",
         destructive: false,
     },
 ];
@@ -273,6 +274,9 @@ pub(super) async fn call(
         "record_changes" => ctx.record_changes(args(a)?).await,
         "create_folder" => {
             let a: CreateFolderArgs = args(a)?;
+            if let Err(e) = check_planning([("name", a.name.as_str())]) {
+                return Ok(tool_error(&core_error(e)));
+            }
             ctx.tree_op(Op::CreateFolder {
                 parent_path: a.parent_path,
                 name: a.name,
@@ -282,6 +286,9 @@ pub(super) async fn call(
         }
         "create_doc" => {
             let a: CreateDocArgs = args(a)?;
+            if let Err(e) = check_planning([("title", a.title.as_str())]) {
+                return Ok(tool_error(&core_error(e)));
+            }
             ctx.tree_op(Op::CreateDoc {
                 folder_path: a.folder_path,
                 title: a.title,
@@ -290,6 +297,9 @@ pub(super) async fn call(
         }
         "rename_entry" => {
             let a: RenameArgs = args(a)?;
+            if let Err(e) = check_planning([("newName", a.new_name.as_str())]) {
+                return Ok(tool_error(&core_error(e)));
+            }
             ctx.tree_op(Op::Rename {
                 path: a.path,
                 new_name: a.new_name,
@@ -680,6 +690,7 @@ impl Ctx {
         self.require_live()?;
         let m = self.key.membership();
         let editable = records::editable_ids(&self.state, &self.project_id, &m).await?;
+        check_planning([("reason", a.reason.as_str())]).map_err(core_error)?;
         let reason = clean_reason(&a.reason)?;
         let targets = records::dirty_targets(&self.state, &self.project_id, &editable).await?;
         let author = author_of(&self.key.name, &self.key.email)?;
@@ -697,12 +708,6 @@ impl Ctx {
 
     async fn update_doc(self, a: UpdateDocArgs) -> Result<Value, ApiError> {
         self.require_live()?;
-        let body = collab::check(&a.body).map_err(|e| {
-            ApiError::with_message(
-                ErrorCode::Unsupported,
-                format!("편집기에서 쓸 수 없는 Markdown입니다: {}", e.0),
-            )
-        })?;
         let meta = EditableMeta {
             status: a.meta.status,
             version: a.meta.version,
@@ -710,6 +715,14 @@ impl Ctx {
             related: a.meta.related,
             qa: a.meta.qa,
         };
+        // Why: 앱 MCP와 같은 오류를 내도록 Markdown 검사보다 먼저 한다.
+        check_doc(&a.body, &meta).map_err(core_error)?;
+        let body = collab::check(&a.body).map_err(|e| {
+            ApiError::with_message(
+                ErrorCode::Unsupported,
+                format!("편집기에서 쓸 수 없는 Markdown입니다: {}", e.0),
+            )
+        })?;
         if !meta_input_ok(&meta) {
             return Err(ApiError::with_message(
                 ErrorCode::InvalidInput,

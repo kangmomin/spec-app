@@ -106,6 +106,23 @@ claude mcp add --transport http spec-app http://127.0.0.1:47600/mcp
 | `delete_entry` | 문서나, 문서만 있는 폴더를 삭제합니다 |
 | `record_changes` | 사유를 붙여 변경을 기록합니다 (로컬 Git commit, 작성자는 앱 설정의 값) |
 
+### 기획 내용만 쓰기
+
+AI 도구에게 기획 내용만 쓰라고 알립니다. 코드, 파일 경로, PR 번호 같은 개발 내용은 쓰지 않게 합니다.
+이 규칙은 앱 MCP, 원격 연결, 서버 MCP (`/mcp/{projectId}`)에 모두 같습니다.
+
+AI 도구가 아래 내용을 쓰면 저장하지 않고 `INVALID_INPUT` 오류를 돌려줍니다. 오류에는 어느 필드의 몇 번째 줄인지 나옵니다.
+
+| 막는 내용 | 예 |
+|-----------|----|
+| PR·이슈 번호 | `#12`, `owner/repo#12`, `PR 3`, `PR-7`, `pull request`, `merge request` |
+| PR·커밋·이슈 링크 | `https://github.com/…/pull/4`, `…/issues/…`, `…/commit/…`, `…/merge_requests/…` |
+| 커밋 해시 | 숫자와 `a`~`f`가 섞인 7~40자 소문자 단어 (`d03e23b`) |
+
+- 검사하는 입력: `update_doc`의 본문과 속성(`version`, `features`, `related`, `qa`), `create_doc`의 제목, `create_folder`와 `rename_entry`의 이름, `record_changes`의 사유.
+- 막지 않는 예: 색상 `#1A73E8`, 문서 안 위치 링크 `…/docs#1`, 숫자만 있는 단어 `5078997`, `related`의 문서 ID (`PR-001`).
+- 앱 화면에서 사람이 쓰는 내용은 검사하지 않습니다. 사람이 쓴 `#12`가 본문에 있으면, AI 도구는 그 줄을 지워야 저장할 수 있습니다.
+
 ### 보안 주의
 
 - 연결 키가 없습니다. 켜 두는 동안 이 PC의 다른 프로그램이 문서를 읽고, 바꾸고, 삭제하고, 변경을 기록할 수 있습니다. 쓰지 않을 때는 끄십시오.
