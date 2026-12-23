@@ -229,6 +229,38 @@ async fn mcp_update_doc_with_stale_hash_returns_conflict() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn mcp_write_tools_reject_dev_refs_without_changing_anything() {
+    let e = env(true);
+    let path = create_doc(&e, "", "개요").await;
+    let doc = call(e.port(), "read_doc", json!({ "path": path })).await.unwrap();
+    let before = snapshot(&e.root);
+    let head = git_head(&e.root);
+    let mut meta = doc["meta"].clone();
+    meta["qa"] = json!(["d03e23b 확인"]);
+
+    let rejected = [
+        ("update_doc", json!({ "path": path, "baseHash": doc["hash"], "body": "PR #12에서 바꿈\n", "meta": doc["meta"] })),
+        ("update_doc", json!({ "path": path, "baseHash": doc["hash"], "body": "기획\n", "meta": meta })),
+        ("update_doc", json!({ "path": path, "baseHash": doc["hash"], "body": "<div>PR #12</div>\n", "meta": doc["meta"] })),
+        ("create_doc", json!({ "folderPath": "", "title": "이슈 #3" })),
+        ("create_folder", json!({ "parentPath": "", "name": "PR 4", "prefix": "PRF" })),
+        ("rename_entry", json!({ "path": path, "newName": "1a2b3c4 정리" })),
+        ("record_changes", json!({ "reason": "https://github.com/o/r/pull/5 반영" })),
+    ];
+    for (name, args) in rejected {
+        let err = call(e.port(), name, args).await.unwrap_err();
+        assert_eq!(err["code"], "INVALID_INPUT", "{name}");
+    }
+
+    assert_eq!(snapshot(&e.root), before);
+    assert_eq!(git_head(&e.root), head, "거부한 요청은 기록하지 않는다");
+    assert_eq!(e.events().len(), 1, "생성 알림만 있어야 한다");
+    let response = rpc(e.port(), "initialize", json!({ "protocolVersion": "2025-06-18", "capabilities": {}, "clientInfo": { "name": "t", "version": "1" } })).await;
+    assert!(response["result"]["instructions"].as_str().is_some_and(|s| s.contains("planning content only")), "{response}");
+    e.server.stop().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn mcp_rejects_paths_outside_project() {
     let e = env(true);
     fs::write(e.root.join("밖.md"), "x").unwrap();

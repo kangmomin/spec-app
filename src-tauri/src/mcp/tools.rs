@@ -6,7 +6,8 @@ use rmcp::model::{CallToolResult, ContentBlock};
 use rmcp::{ErrorData, ServerHandler, schemars, tool, tool_handler, tool_router};
 use serde::{Deserialize, Serialize};
 use spec_core::author::AuthorSources;
-use spec_core::docs::{self, DocMeta, DocStatus};
+use spec_core::docs::planning::{check_doc, check_planning};
+use spec_core::docs::{self, DocMeta, DocStatus, EditableMeta};
 use spec_core::project::ProjectCtx;
 use spec_core::vcs::record;
 use spec_core::{AppError, ErrorCode};
@@ -314,10 +315,13 @@ impl SpecTools {
     }
 
     #[tool(
-        description = "Create a folder. Returns the new folder node.",
+        description = "Create a folder. Returns the new folder node. Planning content only. PR or issue numbers, PR/issue/commit links, and commit hashes are refused with INVALID_INPUT.",
         annotations(destructive_hint = false, open_world_hint = false)
     )]
     async fn create_folder(&self, Parameters(args): Parameters<CreateFolderArgs>) -> Result<CallToolResult, ErrorData> {
+        if let Err(e) = check_planning([("name", args.name.as_str())]) {
+            return to_result::<()>(Err(e));
+        }
         self.write(move |ctx| docs::create_folder(ctx, &args.parent_path, &args.name, &args.prefix), |node| {
             Some(vec![node.path.clone()])
         })
@@ -325,20 +329,26 @@ impl SpecTools {
     }
 
     #[tool(
-        description = "Create an empty document with a new id. Returns path and meta.",
+        description = "Create an empty document with a new id. Returns path and meta. Planning content only. PR or issue numbers, PR/issue/commit links, and commit hashes are refused with INVALID_INPUT.",
         annotations(destructive_hint = false, open_world_hint = false)
     )]
     async fn create_doc(&self, Parameters(args): Parameters<CreateDocArgs>) -> Result<CallToolResult, ErrorData> {
+        if let Err(e) = check_planning([("title", args.title.as_str())]) {
+            return to_result::<()>(Err(e));
+        }
         self.write(move |ctx| docs::create_doc(ctx, &args.folder_path, &args.title), |doc| Some(vec![doc.path.clone()])).await
     }
 
     #[tool(
-        description = "Replace the body and the properties status, version, features, related, and qa of a document. id and title do not change. If the file changed after read_doc, returns error CONFLICT: read the document again and retry. Returns the new hash and written (false when nothing changed).",
+        description = "Replace the body and the properties status, version, features, related, and qa of a document. id and title do not change. If the file changed after read_doc, returns error CONFLICT: read the document again and retry. Returns the new hash and written (false when nothing changed). Planning content only. PR or issue numbers, PR/issue/commit links, and commit hashes are refused with INVALID_INPUT.",
         annotations(destructive_hint = true, open_world_hint = false)
     )]
     async fn update_doc(&self, Parameters(args): Parameters<UpdateDocArgs>) -> Result<CallToolResult, ErrorData> {
         let path = args.path.clone();
         let meta = DocMeta::from(args.meta);
+        if let Err(e) = check_doc(&args.body, &EditableMeta::from(&meta)) {
+            return to_result::<()>(Err(e));
+        }
         self.write(move |ctx| docs::write_doc(ctx, &args.path, &meta, &args.body, &args.base_hash), move |r| {
             r.written.then(|| vec![path])
         })
@@ -346,10 +356,13 @@ impl SpecTools {
     }
 
     #[tool(
-        description = "Rename a document or folder. A document keeps its id and gets the new name as its title. Returns the new path.",
+        description = "Rename a document or folder. A document keeps its id and gets the new name as its title. Returns the new path. Planning content only. PR or issue numbers, PR/issue/commit links, and commit hashes are refused with INVALID_INPUT.",
         annotations(destructive_hint = false, open_world_hint = false)
     )]
     async fn rename_entry(&self, Parameters(args): Parameters<RenameArgs>) -> Result<CallToolResult, ErrorData> {
+        if let Err(e) = check_planning([("newName", args.new_name.as_str())]) {
+            return to_result::<()>(Err(e));
+        }
         let old = args.path.clone();
         self.write(move |ctx| docs::rename_entry(ctx, &args.path, &args.new_name), move |new| Some(vec![old, new.clone()])).await
     }
@@ -376,10 +389,13 @@ impl SpecTools {
     }
 
     #[tool(
-        description = "Record all current changes in the project history (a local Git commit) with a reason. The author comes from the app settings. Returns commitId and fileCount.",
+        description = "Record all current changes in the project history (a local Git commit) with a reason. The author comes from the app settings. Returns commitId and fileCount. Planning content only. PR or issue numbers, PR/issue/commit links, and commit hashes are refused with INVALID_INPUT.",
         annotations(destructive_hint = false, open_world_hint = false)
     )]
     async fn record_changes(&self, Parameters(args): Parameters<RecordArgs>) -> Result<CallToolResult, ErrorData> {
+        if let Err(e) = check_planning([("reason", args.reason.as_str())]) {
+            return to_result::<()>(Err(e));
+        }
         let sources = self.deps.sources.clone();
         self.write(move |ctx| record_with_author(ctx, &sources, &args.reason), |_| Some(Vec::new())).await
     }
@@ -391,6 +407,10 @@ impl SpecTools {
     instructions = "Planning documents of the project that is open in the spec-app desktop app. \
         Paths are relative to the docs folder, use '/', and '' means the docs folder itself. \
         Call read_doc before update_doc and pass its hash as baseHash. \
+        Documents are planning documents. Write planning content only: goals, user scenarios, rules, screens, and policies. \
+        Do not write development details such as code, file paths, function or API names, PR or issue numbers, \
+        links to PRs, issues, or commits, or commit hashes. \
+        Saves that contain PR or issue numbers, such links, or commit hashes are refused with INVALID_INPUT. \
         Changes are saved to files at once; call record_changes to record them in the project history. \
         Tool errors are JSON with code and message."
 )]
